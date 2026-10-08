@@ -1,16 +1,23 @@
+package autograder;
+
 import java.io.File;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 public class Main {
 
     public static void main(String[] args) {
 
-        File submissions = new File(
-                "C:\\Users\\sweem\\OneDrive - Singapore Management University\\Java-Auto-Grader-OOP\\data\\unzipped-student-sub");
+        // File submissions = new File(
+        // "Java-Auto-Grader-OOP\\data\\unzipped-student-sub");
 
-        File testers = new File(
-                "C:\\Users\\sweem\\OneDrive - Singapore Management University\\Java-Auto-Grader-OOP\\data\\Tester-Files");
+        // File testers = new File(
+        // "Java-Auto-Grader-OOP\\data\\Tester-Files");
 
-        for (File student : submissions.listFiles()) {
+        Path submissions = Paths.get("data", "unzipped-student-sub");
+        Path testers = Paths.get("data", "Tester-Files");
+
+        for (File student : submissions.toFile().listFiles()) {
 
             if (!student.isDirectory())
                 continue;
@@ -19,7 +26,7 @@ public class Main {
 
             TesterRunner.testStudent(
                     student.getPath(),
-                    testers.getPath());
+                    testers.toFile().getPath());
         }
     }
 }

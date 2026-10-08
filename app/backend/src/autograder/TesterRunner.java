@@ -1,3 +1,5 @@
+package autograder;
+
 import java.io.*;
 import java.nio.file.*;
 import java.util.ArrayList;
@@ -14,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 public class TesterRunner {
 
-    private static final int TEST_TIMEOUT = 3;
+    private static int TEST_TIMEOUT = 3;
 
     public static void testStudent(String studentPath, String testerPath) {
 
@@ -50,8 +52,6 @@ public class TesterRunner {
         Path tmpClasses = null;
         Path copiedTester = questionFolder.resolve(tester.getFileName());
 
-        // System.out.println("KI" + copiedTester);
-
         try {
             tmpClasses = Files.createTempDirectory("test-");
 
@@ -63,6 +63,8 @@ public class TesterRunner {
 
             // Copy compiled dependencies
             copyDependencies(questionFolder, tmpClasses);
+
+            // to clean
 
             File[] javaFiles = questionFolder.toFile().listFiles(
                     file -> file.getName().endsWith(".java"));
@@ -88,11 +90,11 @@ public class TesterRunner {
 
             Process compile = new ProcessBuilder(command)
                     .directory(questionFolder.toFile())
-                    .redirectErrorStream(true)
+                    // .redirectErrorStream(true)
                     .start();
 
             String compileOutput = readOutput(compile);
-            compile.waitFor();
+            // compile.waitFor();
 
             if (compile.exitValue() != 0) {
                 System.out.println("COMPILE FAILED");
@@ -120,7 +122,7 @@ public class TesterRunner {
 
                 System.out.println("TEST TIMEOUT");
                 test.destroyForcibly();
-                test.waitFor();
+                // test.waitFor();
 
             } else {
 
@@ -155,24 +157,6 @@ public class TesterRunner {
             return;
         }
 
-        // for (File file : files) {
-
-        // if (!file.getName().endsWith(".class")) {
-        // continue;
-        // }
-
-        // String javaName = file.getName()
-        // .replace(".class", ".java");
-
-        // if (!Files.exists(questionFolder.resolve(javaName))) {
-
-        // Files.copy(
-        // file.toPath(),
-        // classes.resolve(file.getName()),
-        // StandardCopyOption.REPLACE_EXISTING);
-        // }
-        // }
-
         for (File file : files) {
 
             if (file.getName().endsWith(".class")) {
@@ -184,14 +168,15 @@ public class TesterRunner {
         }
     }
 
-    private static String readOutput(Process process)
-            throws IOException {
+    private static String readOutput(Process process) throws IOException {
 
         BufferedReader reader = new BufferedReader(
                 new InputStreamReader(process.getInputStream()));
 
         StringBuilder output = new StringBuilder();
         String line;
+
+        // to clean
 
         while ((line = reader.readLine()) != null) {
             output.append(line).append("\n");
