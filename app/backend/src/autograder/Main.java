@@ -17,6 +17,13 @@ public class Main {
         Path submissions = Paths.get("data", "unzipped-student-sub");
         Path testers = Paths.get("data", "Tester-Files");
 
+        testers = FileChecker.findTesterFolder(Paths.get("data"));
+
+        if (testers == null) {
+            System.out.println("Tester-Files folder not found.");
+            return;
+        }
+
         for (File student : submissions.toFile().listFiles()) {
 
             if (!student.isDirectory())
