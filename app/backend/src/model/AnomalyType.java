@@ -11,6 +11,7 @@ public enum AnomalyType {
     EXTRA_NESTING("Question folders are nested deeper than expected"),
     WRONG_QUESTION_FOLDER_CASE("Question folder name has the wrong letter case"),
     MISSING_QUESTION_FOLDER("Question folder is missing"),
+    EMPTY_QUESTION_FOLDER("Question folder contains no submitted files"),
     MISPLACED_FILE("Java file was found outside its question folder"),
     MISSING_FILE("Required Java file is missing"),
     MISSING_HEADER("Java file has no name/email header"),
