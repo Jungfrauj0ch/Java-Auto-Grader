@@ -1,4 +1,4 @@
-package arrange;
+package validation;
 
 import model.AnomalyType;
 import model.Submission;

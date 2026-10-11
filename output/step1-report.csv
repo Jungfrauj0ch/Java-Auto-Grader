@@ -18,3 +18,5 @@ username,anomaly,detail,auto_fixed
 2023-2024-ping.lee.2023,WRONG_FOLDER_NAME,found 'ping.lee.2023',yes
 2023-2024-xing.yan.2023,INVALID_USERNAME,2023-2024-xing.yan.2023,no
 2023-2024-xing.yan.2023,WRONG_FOLDER_NAME,found 'xing.yan.2023',yes
+T2,INVALID_USERNAME,T2,no
+T2,PROCESSING_ERROR,java.nio.file.AccessDeniedException: output\work\T2\xing.yan.2023\Q3,no

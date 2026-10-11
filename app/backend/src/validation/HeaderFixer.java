@@ -1,4 +1,4 @@
-package arrange;
+package validation;
 
 import model.AnomalyType;
 import model.Submission;
@@ -8,8 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -27,14 +25,13 @@ public class HeaderFixer {
     private final int scanLines;
 
     public HeaderFixer(Map<String, List<String>> expectedFiles, String emailDomain, int scanLines) {
-        Map<String, List<String>> filesCopy = new LinkedHashMap<>();
-        expectedFiles.forEach((question, files) -> filesCopy.put(question, List.copyOf(files)));
-        this.expectedFiles = Collections.unmodifiableMap(filesCopy);
+        this.expectedFiles = ExpectedFilesSnapshot.copyOf(expectedFiles);
         this.emailDomain = emailDomain;
         this.scanLines = Math.max(0, scanLines);
     }
 
     public void fix(Path arrangedDir, Submission submission) throws IOException {
+
         for (Map.Entry<String, List<String>> entry : expectedFiles.entrySet()) {
             for (String fileName : entry.getValue()) {
                 Path file = arrangedDir.resolve(entry.getKey()).resolve(fileName);

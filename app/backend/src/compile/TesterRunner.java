@@ -1,4 +1,4 @@
-package autograder;
+package compile;
 
 import java.io.*;
 import java.nio.file.*;
@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 public class TesterRunner {
 
-    private static int TEST_TIMEOUT = 3;
+    private static final int TEST_TIMEOUT = 3;
 
     public static void testStudent(String studentPath, String testerPath) {
 
@@ -69,9 +69,10 @@ public class TesterRunner {
             File[] javaFiles = questionFolder.toFile().listFiles(
                     file -> file.getName().endsWith(".java"));
 
-            // if (javaFiles == null || javaFiles.length == 0) {
-            // return;
-            // }
+            if (javaFiles == null || javaFiles.length == 0) {
+                System.out.println("SKIPPED: no student Java files in " + questionFolder.getFileName());
+                return;
+            }
 
             System.out.println("\nTesting " + tester.getFileName());
 
@@ -93,8 +94,12 @@ public class TesterRunner {
                     // .redirectErrorStream(true)
                     .start();
 
+            if (!compile.waitFor(TEST_TIMEOUT, TimeUnit.SECONDS)) {
+                compile.destroyForcibly();
+                System.out.println("COMPILE TIMEOUT");
+                return;
+            }
             String compileOutput = readOutput(compile);
-            // compile.waitFor();
 
             if (compile.exitValue() != 0) {
                 System.out.println("COMPILE FAILED");
@@ -114,7 +119,7 @@ public class TesterRunner {
                     "-cp",
                     tmpClasses.toString(),
                     testerClass)
-                    // .directory(questionFolder.toFil)
+                    // .directory(questionFolder.toFile())
                     // .redirectErrorStream(true)
                     .start();
 
@@ -122,7 +127,7 @@ public class TesterRunner {
 
                 System.out.println("TEST TIMEOUT");
                 test.destroyForcibly();
-                // test.waitFor();
+                test.waitFor();
 
             } else {
 

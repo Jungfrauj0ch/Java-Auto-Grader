@@ -5,7 +5,6 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +44,22 @@ public final class AppConfig {
         return Path.of(required("report.file"));
     }
 
+    public Path testerSearchDir() {
+        return Path.of(required("tester.search.dir"));
+    }
+
+    public String testerFolderName() {
+        return required("tester.folder");
+    }
+
+    public String testerSuffix() {
+        return required("tester.suffix");
+    }
+
+    public int testerTimeoutSeconds() {
+        return Integer.parseInt(required("tester.timeout.seconds"));
+    }
+
     public String placeholderFolder() {
         return required("placeholder.folder");
     }
@@ -62,11 +77,18 @@ public final class AppConfig {
     }
 
     public Map<String, List<String>> expectedFiles() {
-        Map<String, List<String>> result = new LinkedHashMap<>();
-        for (String question : splitList(required("questions"))) {
-            result.put(question, splitList(required("question." + question)));
+        Map<String, List<String>> filesByQuestion = new LinkedHashMap<>();
+        for (String question : required("questions").split(",")) {
+            String name = question.trim();
+            if (!name.isEmpty()) {
+                List<String> files = Arrays.stream(required("question." + name).split(","))
+                        .map(String::trim)
+                        .filter(file -> !file.isEmpty())
+                        .collect(Collectors.toList());
+                filesByQuestion.put(name, files);
+            }
         }
-        return Collections.unmodifiableMap(result);
+        return Map.copyOf(filesByQuestion);
     }
 
     private String required(String key) {
@@ -77,10 +99,4 @@ public final class AppConfig {
         return value.trim();
     }
 
-    private static List<String> splitList(String csv) {
-        return Arrays.stream(csv.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .collect(Collectors.toList());
-    }
 }
