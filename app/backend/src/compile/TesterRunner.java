@@ -1,22 +1,33 @@
 package compile;
 
+import execution.ExecutionResult;
+import execution.ProcessRunner;
 import java.io.*;
 import java.nio.file.*;
+import java.time.Duration;
 import java.util.ArrayList;
-// import java.util.Comparator;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
-
 //  * Handles common issues such as:
 //  * - Mac double-nested directories (e.g., Tester-files/Tester-files/Q1Tester.java)
 //  * - macOS system files and folders (__MACOSX, .DS_Store)
 //  *
 //  * Only tester files (*Tester.java) are retained, and all other files are ignored.
-//  * The output is a flattened zip suitable for the grading pipeline.
+
+/**
+ * Copies each tester into the student's question folder, compiles it with the
+ * student's code, and runs it with a time limit via ProcessRunner.
+ */
+
 
 public class TesterRunner {
 
-    private static final int TEST_TIMEOUT = 3;
+    private static final Duration TEST_TIMEOUT = Duration.ofSeconds(3);
+    private static final Duration COMPILE_TIMEOUT = Duration.ofSeconds(30);
+    private static final int MAX_OUTPUT_BYTES = 1_000_000;
+    private static final String MAX_HEAP = "256m";
+
+    private static final ProcessRunner COMPILE_RUNNER = new ProcessRunner(COMPILE_TIMEOUT, MAX_OUTPUT_BYTES);
+    private static final ProcessRunner TEST_RUNNER = new ProcessRunner(TEST_TIMEOUT, MAX_OUTPUT_BYTES);
 
     public static void testStudent(String studentPath, String testerPath) {
 
@@ -64,7 +75,6 @@ public class TesterRunner {
             // Copy compiled dependencies
             copyDependencies(questionFolder, tmpClasses);
 
-            // to clean
 
             File[] javaFiles = questionFolder.toFile().listFiles(
                     file -> file.getName().endsWith(".java"));
@@ -76,34 +86,18 @@ public class TesterRunner {
 
             System.out.println("\nTesting " + tester.getFileName());
 
-            // Compile
-            List<String> command = new ArrayList<>();
-
-            command.add("javac");
-            command.add("-cp");
-            command.add(tmpClasses.toString());
-            command.add("-d");
-            command.add(tmpClasses.toString());
+            List<String> compileCommand = new ArrayList<>(List.of(
+                    "javac", "-cp", tmpClasses.toString(), "-d", tmpClasses.toString()));
 
             for (File file : javaFiles) {
-                command.add(file.getName());
+                compileCommand.add(file.getName());
             }
 
-            Process compile = new ProcessBuilder(command)
-                    .directory(questionFolder.toFile())
-                    // .redirectErrorStream(true)
-                    .start();
+            ExecutionResult compile = COMPILE_RUNNER.run(compileCommand, questionFolder);
 
-            if (!compile.waitFor(TEST_TIMEOUT, TimeUnit.SECONDS)) {
-                compile.destroyForcibly();
-                System.out.println("COMPILE TIMEOUT");
-                return;
-            }
-            String compileOutput = readOutput(compile);
-
-            if (compile.exitValue() != 0) {
-                System.out.println("COMPILE FAILED");
-                System.out.println(compileOutput);
+            if (!compile.succeeded()) {
+                System.out.println(compile.timedOut() ? "COMPILE TIMEOUT" : "COMPILE FAILED");
+                System.out.println(compile.stderr());
                 return;
             }
 
@@ -114,28 +108,18 @@ public class TesterRunner {
                     .toString()
                     .replace(".java", "");
 
-            Process test = new ProcessBuilder(
-                    "java",
-                    "-cp",
-                    tmpClasses.toString(),
-                    testerClass)
-                    // .directory(questionFolder.toFile())
-                    // .redirectErrorStream(true)
-                    .start();
+            ExecutionResult test = TEST_RUNNER.run(
+                    List.of("java", "-Xmx" + MAX_HEAP, "-cp", tmpClasses.toString(), testerClass),
+                    questionFolder);
 
-            if (!test.waitFor(TEST_TIMEOUT, TimeUnit.SECONDS)) {
-
-                System.out.println("TEST TIMEOUT");
-                test.destroyForcibly();
-                test.waitFor();
-
-            } else {
-
-                System.out.println("TESTER OUTPUT:");
-                System.out.println(readOutput(test));
+            if (test.timedOut()) {
+                System.out.println("TEST TIMEOUT after " + test.durationMs() + " ms");
             }
 
-        } catch (Exception e) {
+            System.out.println("TESTER OUTPUT:");
+            System.out.println(test.stdout());
+
+        } catch (IOException e) {
 
             System.out.println("ERROR: " + e.getMessage());
 
@@ -171,23 +155,6 @@ public class TesterRunner {
                         StandardCopyOption.REPLACE_EXISTING);
             }
         }
-    }
-
-    private static String readOutput(Process process) throws IOException {
-
-        BufferedReader reader = new BufferedReader(
-                new InputStreamReader(process.getInputStream()));
-
-        StringBuilder output = new StringBuilder();
-        String line;
-
-        // to clean
-
-        while ((line = reader.readLine()) != null) {
-            output.append(line).append("\n");
-        }
-
-        return output.toString();
     }
 
     private static void deleteFolder(Path folder) {
