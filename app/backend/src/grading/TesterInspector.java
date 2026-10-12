@@ -1,0 +1,94 @@
+package grading;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Reads a tester's source to find out how many test cases it has and how many
+ * marks it can award, so the maximum is known even for students whose code
+ * never compiles.
+ *
+ * <p>Marks are the sum of every {@code score += <number>} in the tester. If any
+ * increment is not a plain number the maximum is reported as unknown (NaN) and
+ * must be set with {@code grading.max.<part>} in the config.
+ */
+public final class TesterInspector {
+
+    private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
+    private static final Pattern LINE_COMMENT = Pattern.compile("//[^\\n]*");
+    private static final Pattern SCORE_INCREMENT = Pattern.compile("\\bscore\\s*\\+=\\s*([^;]+);");
+    private static final Pattern TEST_PRINT = Pattern.compile("\"Test\\s+%d");
+    private static final Pattern NUMBER = Pattern.compile("\\d+(\\.\\d+)?");
+    private static final Pattern QUESTION_PREFIX = Pattern.compile("^([A-Za-z]+\\d+)");
+
+    private final String testerSuffix;
+
+    /** @param testerSuffix file-name suffix that marks a tester, e.g. {@code Tester.java} */
+    public TesterInspector(String testerSuffix) {
+        this.testerSuffix = testerSuffix;
+    }
+
+    public TesterSpec inspect(Path testerFile, Collection<String> knownQuestions) throws IOException {
+        String fileName = testerFile.getFileName().toString();
+        String testerName = fileName.replaceFirst("\\.java$", "");
+        String part = fileName.endsWith(testerSuffix)
+                ? fileName.substring(0, fileName.length() - testerSuffix.length())
+                : testerName;
+
+        String source = stripComments(Files.readString(testerFile, StandardCharsets.UTF_8));
+
+        int increments = 0;
+        double marks = 0;
+        Matcher m = SCORE_INCREMENT.matcher(source);
+        while (m.find()) {
+            increments++;
+            String amount = m.group(1).trim();
+            marks = NUMBER.matcher(amount).matches() && !Double.isNaN(marks)
+                    ? marks + Double.parseDouble(amount)
+                    : Double.NaN;
+        }
+
+        int testCount = count(TEST_PRINT, source);
+        if (testCount == 0) {
+            testCount = increments;
+        }
+        if (increments == 0) {
+            marks = Double.NaN;
+        }
+
+        return new TesterSpec(testerName, part, questionFor(part, knownQuestions), testerFile, testCount, marks);
+    }
+
+    /** Longest configured question that prefixes the part (Q10a -> Q10, not Q1), else Q&lt;n&gt;. */
+    static String questionFor(String part, Collection<String> knownQuestions) {
+        String lower = part.toLowerCase(Locale.ROOT);
+        return knownQuestions.stream()
+                .filter(q -> lower.startsWith(q.toLowerCase(Locale.ROOT)))
+                .filter(q -> lower.length() == q.length() || !Character.isDigit(lower.charAt(q.length())))
+                .max(Comparator.comparingInt(String::length))
+                .orElseGet(() -> {
+                    Matcher m = QUESTION_PREFIX.matcher(part);
+                    return m.find() ? m.group(1) : part;
+                });
+    }
+
+    private static String stripComments(String source) {
+        return LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(source).replaceAll(" ")).replaceAll("");
+    }
+
+    private static int count(Pattern pattern, String text) {
+        int n = 0;
+        Matcher m = pattern.matcher(text);
+        while (m.find()) {
+            n++;
+        }
+        return n;
+    }
+}
