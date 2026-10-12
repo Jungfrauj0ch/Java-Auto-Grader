@@ -50,6 +50,7 @@ public final class ResultStore {
 
     /** Writes the run into a new folder under the results root and returns that folder. */
     public Path save(GradingRun run) throws IOException {
+        validateNumbers(run);
         Path dir = root.resolve(run.runId());
         for (int n = 2; Files.exists(dir); n++) {
             dir = root.resolve(run.runId() + "-" + n);
@@ -86,6 +87,7 @@ public final class ResultStore {
      * penalty, total, maximum, percentage and review status.
      */
     public void writeScores(GradingRun run, Path file) throws IOException {
+        validateNumbers(run);
         List<String> parts = run.parts();
         List<String> questions = run.questions();
 
@@ -100,7 +102,7 @@ public final class ResultStore {
             List<String> row = new ArrayList<>(List.of(s.username(), s.section()));
             parts.forEach(p -> row.add(s.part(p).map(r -> MarkMath.format(r.awarded())).orElse("")));
             questions.forEach(q -> row.add(s.question(q).map(r -> MarkMath.format(r.awarded())).orElse("")));
-            row.add(MarkMath.format(s.penalty()));
+            row.add(Double.toString(s.penalty()));
             row.add(MarkMath.format(s.total()));
             row.add(MarkMath.format(s.maxTotal()));
             row.add(String.format("%.1f", s.percent()));
@@ -119,8 +121,8 @@ public final class ResultStore {
         for (StudentResult s : run.students()) {
             for (QuestionResult q : s.questions()) {
                 for (PartResult p : q.parts()) {
-                    lines.add(Csv.row(s.username(), q.question(), MarkMath.format(q.weight()), p.part(),
-                            p.testerName(), MarkMath.format(p.maxMarks()), MarkMath.format(p.awarded()),
+                    lines.add(Csv.row(s.username(), q.question(), Double.toString(q.weight()), p.part(),
+                            p.testerName(), Double.toString(p.maxMarks()), Double.toString(p.awarded()),
                             p.status().name(), p.passedTests(), p.totalTests(), String.join("\n", p.remarks())));
                 }
             }
@@ -160,7 +162,7 @@ public final class ResultStore {
         if (Files.isRegularFile(testsFile)) {
             for (Map<String, String> r : records(testsFile)) {
                 testsByPart.computeIfAbsent(r.get("username") + "\u0000" + r.get("part"), k -> new ArrayList<>())
-                        .add(new TestCaseResult(parseInt(r.get("test")), r.get("description"), r.get("expected"),
+                        .add(new TestCaseResult(requiredInt(r, "test", testsFile), r.get("description"), r.get("expected"),
                                 r.get("actual"), TestOutcome.valueOf(r.get("outcome")), r.get("detail")));
             }
         }
@@ -168,29 +170,42 @@ public final class ResultStore {
         // username -> question -> parts, keeping file order
         Map<String, Map<String, List<PartResult>>> parts = new LinkedHashMap<>();
         Map<String, Double> weights = new HashMap<>(); // username + question -> weight
-        for (Map<String, String> r : records(dir.resolve("parts.csv"))) {
+        Path partsFile = dir.resolve("parts.csv");
+        for (Map<String, String> r : records(partsFile)) {
             String user = r.get("username");
             String part = r.get("part");
             String raw = readRaw(dir, user, part);
             List<String> remarks = splitLines(r.get("remarks"));
             PartResult result = new PartResult(part, r.get("question"), r.get("tester"),
-                    parseDouble(r.get("max")), parseDouble(r.get("awarded")), GradeStatus.valueOf(r.get("status")),
+                    requiredNumber(r, "max", partsFile), requiredNumber(r, "awarded", partsFile),
+                    GradeStatus.valueOf(r.get("status")),
                     testsByPart.getOrDefault(user + "\u0000" + part, List.of()), remarks, raw);
             parts.computeIfAbsent(user, u -> new LinkedHashMap<>())
                     .computeIfAbsent(r.get("question"), q -> new ArrayList<>()).add(result);
-            weights.put(user + " " + r.get("question"), parseDouble(r.get("weight")));
+            String weightKey = user + "\u0000" + r.get("question");
+            double weight = requiredNumber(r, "weight", partsFile);
+            Double previousWeight = weights.putIfAbsent(weightKey, weight);
+            if (previousWeight != null && previousWeight.doubleValue() != weight) {
+                throw new IOException("Conflicting weight in " + partsFile + " for student '" + user
+                        + "', question '" + r.get("question") + "'");
+            }
         }
 
         List<StudentResult> students = new ArrayList<>();
-        for (Map<String, String> r : records(dir.resolve("scores.csv"))) {
+        Path scoresFile = dir.resolve("scores.csv");
+        for (Map<String, String> r : records(scoresFile)) {
             String user = r.get("username");
             List<QuestionResult> questions = parts.getOrDefault(user, Map.of()).entrySet().stream()
                     .map(e -> new QuestionResult(e.getKey(),
-                            weights.getOrDefault(user + " " + e.getKey(), 1.0), e.getValue()))
+                            weights.get(user + "\u0000" + e.getKey()), e.getValue()))
                     .collect(Collectors.toList());
-            students.add(new StudentResult(user, r.getOrDefault("section", Roster.UNASSIGNED), questions,
-                    parseDouble(r.getOrDefault("penalty", "0")), splitLines(r.get("penalty_reasons")),
-                    splitLines(r.get("flags"))));
+            StudentResult student = new StudentResult(user, r.getOrDefault("section", Roster.UNASSIGNED), questions,
+                    r.containsKey("penalty") ? requiredNumber(r, "penalty", scoresFile) : 0,
+                    splitLines(r.get("penalty_reasons")), splitLines(r.get("flags")));
+            validateNumbers(student);
+            verifyStoredMark(r, "total", student.total(), scoresFile);
+            verifyStoredMark(r, "max", student.maxTotal(), scoresFile);
+            students.add(student);
         }
 
         String runId = meta.getProperty("run.id", dir.getFileName().toString());
@@ -257,19 +272,84 @@ public final class ResultStore {
         return text == null || text.isEmpty() ? List.of() : Arrays.asList(text.split("\n"));
     }
 
-    private static double parseDouble(String value) {
-        try {
-            return value == null || value.isBlank() ? 0 : Double.parseDouble(value);
-        } catch (NumberFormatException e) {
-            return 0;
+    // AI-assisted (OpenAI Codex): reject invalid model inputs before rounding can hide NaN or overflow.
+    private static void validateNumbers(GradingRun run) throws IOException {
+        for (StudentResult student : run.students()) {
+            validateNumbers(student);
         }
     }
 
-    private static int parseInt(String value) {
+    private static void validateNumbers(StudentResult student) throws IOException {
+        String context = "student '" + student.username() + "'";
+        finiteNonNegative(student.penalty(), "penalty", context);
+        double total = 0;
+        double maximum = 0;
+        for (QuestionResult question : student.questions()) {
+            String questionContext = context + ", question '" + question.question() + "'";
+            finiteNonNegative(question.weight(), "weight", questionContext);
+            double awarded = 0;
+            double max = 0;
+            for (PartResult part : question.parts()) {
+                String partContext = context + ", part '" + part.part() + "'";
+                finiteNonNegative(part.maxMarks(), "max", partContext);
+                finiteNonNegative(part.awarded(), "awarded", partContext);
+                awarded += part.awarded();
+                max += part.maxMarks();
+            }
+            finiteNonNegative(awarded * question.weight(), "weighted awarded", questionContext);
+            finiteNonNegative(max * question.weight(), "weighted max", questionContext);
+            total += question.awarded();
+            maximum += question.maxMarks();
+        }
+        finiteNonNegative(total, "question total", context);
+        finiteNonNegative(maximum, "question maximum", context);
+    }
+
+    private static void finiteNonNegative(double value, String field, String context) throws IOException {
+        if (!Double.isFinite(value) || value < 0) {
+            throw new IOException("Invalid " + field + " for " + context + ": " + value
+                    + " (expected a finite, non-negative number)");
+        }
+    }
+
+    // AI-assisted (OpenAI Codex): numeric fields used to reconstruct saved marks must never default to zero.
+    private static double requiredNumber(Map<String, String> row, String field, Path file) throws IOException {
+        String value = row.get(field);
         try {
-            return Integer.parseInt(value.trim());
-        } catch (RuntimeException e) {
-            return 0;
+            double parsed = Double.parseDouble(value == null ? "" : value.trim());
+            if (Double.isFinite(parsed)) {
+                return parsed;
+            }
+        } catch (NumberFormatException ignored) {
+            // Report the file, student and field below, including absent and blank fields.
+        }
+        throw invalidNumber(row, field, value, file, "a finite number");
+    }
+
+    private static int requiredInt(Map<String, String> row, String field, Path file) throws IOException {
+        String value = row.get(field);
+        try {
+            return Integer.parseInt(value == null ? "" : value.trim());
+        } catch (NumberFormatException e) {
+            throw invalidNumber(row, field, value, file, "a whole number");
+        }
+    }
+
+    private static IOException invalidNumber(Map<String, String> row, String field, String value,
+            Path file, String expected) {
+        return new IOException("Invalid '" + field + "' in " + file + " for student '" + row.get("username")
+                + (row.containsKey("part") ? "', part '" + row.get("part") : "")
+                + "': " + (value == null ? "<missing>" : "'" + value + "'") + " (expected " + expected + ")");
+    }
+
+    // AI-assisted (OpenAI Codex): detect old rounded inputs or damaged files instead of silently changing marks.
+    private static void verifyStoredMark(Map<String, String> row, String field, double reconstructed,
+            Path file) throws IOException {
+        double stored = requiredNumber(row, field, file);
+        if (Math.abs(stored - reconstructed) > MarkMath.EPSILON) {
+            throw new IOException("Saved '" + field + "' in " + file + " for student '" + row.get("username")
+                    + "' is " + stored + " but reconstructs to " + reconstructed
+                    + ". Saved model inputs may have lost precision or been edited; regrade from the original inputs.");
         }
     }
 
