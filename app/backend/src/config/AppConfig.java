@@ -91,6 +91,20 @@ public final class AppConfig {
         return Map.copyOf(filesByQuestion);
     }
 
+    /** Value for an optional key, or {@code defaultValue} when it is absent or blank. */
+    public String optional(String key, String defaultValue) {
+        String value = props.getProperty(key);
+        return value == null || value.isBlank() ? defaultValue : value.trim();
+    }
+
+    /** A copy of this config with one key replaced, used for command-line and GUI overrides. */
+    public AppConfig with(String key, String value) {
+        Properties copy = new Properties();
+        copy.putAll(props);
+        copy.setProperty(key, value);
+        return new AppConfig(copy);
+    }
+
     private String required(String key) {
         String value = props.getProperty(key);
         if (value == null || value.isBlank()) {
