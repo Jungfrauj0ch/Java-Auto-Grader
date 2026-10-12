@@ -68,6 +68,7 @@ public final class GraderGui extends JFrame {
     private final JButton gradeButton = new JButton("Grade submissions");
     private final JButton openButton = new JButton("Open saved run...");
     private final JButton exportButton = new JButton("Export marks CSV...");
+    private final JButton courseExportButton = new JButton("Export course scoresheet...");
     private final JButton cancelButton = new JButton("Cancel");
     private final JProgressBar progress = new JProgressBar();
     private final JLabel status = new JLabel(" ");
@@ -80,6 +81,7 @@ public final class GraderGui extends JFrame {
     private final JTextArea log = new JTextArea();
 
     private transient GradingRun currentRun;
+    private transient Path currentRunFolder;
     private transient SwingWorker<GradingPipeline.Result, Object> worker;
     private final AtomicBoolean cancelRequested = new AtomicBoolean();
     private boolean updatingSections;
@@ -130,6 +132,9 @@ public final class GraderGui extends JFrame {
         gradeButton.addActionListener(e -> grade());
         openButton.addActionListener(e -> openSavedRun());
         exportButton.addActionListener(e -> exportCsv());
+        courseExportButton.addActionListener(e -> exportCourseScoresheet());
+        exportButton.setEnabled(false);
+        courseExportButton.setEnabled(false);
         cancelButton.addActionListener(e -> {
             cancelRequested.set(true);
             status.setText("Cancelling after the current tester finishes...");
@@ -164,14 +169,16 @@ public final class GraderGui extends JFrame {
         addRow(panel, c, 2, "Config:", configField, "Properties file with paths, timeouts and marking options",
                 () -> browse(configField, false, "Choose the config file"));
 
-        JPanel buttons = new JPanel(new java.awt.GridLayout(3, 1, 0, 6));
+        JPanel buttons = new JPanel(new java.awt.GridLayout(4, 1, 0, 6));
         gradeButton.setFont(Ui.bold(gradeButton.getFont(), gradeButton.getFont().getSize2D()));
         gradeButton.setMnemonic(KeyEvent.VK_G);
         openButton.setMnemonic(KeyEvent.VK_O);
         exportButton.setMnemonic(KeyEvent.VK_E);
+        courseExportButton.setToolTipText("Fill a course template using every student in the current run; section filters do not apply");
         buttons.add(gradeButton);
         buttons.add(openButton);
         buttons.add(exportButton);
+        buttons.add(courseExportButton);
         c.gridx = 3;
         c.gridy = 0;
         c.gridheight = 3;
@@ -249,7 +256,7 @@ public final class GraderGui extends JFrame {
             ResultStore store = new ResultStore(GraderSettings.from(config).resultsDir());
             var latest = store.latestRun();
             if (latest.isPresent()) {
-                showRun(store.load(latest.get()));
+                showRun(store.load(latest.get()), latest.get());
                 status.setText("Showing the latest saved run. Press Grade submissions to run again.");
             } else {
                 status.setText("Choose submissions and testers (or drop them on the window), then press Grade.");
@@ -351,7 +358,7 @@ public final class GraderGui extends JFrame {
                 setBusy(false);
                 try {
                     GradingPipeline.Result result = get();
-                    showRun(result.run());
+                    showRun(result.run(), result.savedTo());
                     long seconds = (System.currentTimeMillis() - started) / 1000;
                     status.setText("Graded " + result.run().students().size() + " student(s) in " + seconds
                             + "s. Saved to " + result.savedTo().toAbsolutePath());
@@ -389,7 +396,8 @@ public final class GraderGui extends JFrame {
                 chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
                 chooser.setDialogTitle("No runs in " + store.root() + " - choose a run folder");
                 if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-                    showRun(store.load(chooser.getSelectedFile().toPath()));
+                    Path runFolder = chooser.getSelectedFile().toPath();
+                    showRun(store.load(runFolder), runFolder);
                 }
                 return;
             }
@@ -397,7 +405,8 @@ public final class GraderGui extends JFrame {
             Object choice = JOptionPane.showInputDialog(this, "Saved runs (newest first):", "Open saved run",
                     JOptionPane.PLAIN_MESSAGE, null, names, names[0]);
             if (choice != null) {
-                showRun(store.load(store.root().resolve(choice.toString())));
+                Path runFolder = store.root().resolve(choice.toString());
+                showRun(store.load(runFolder), runFolder);
                 status.setText("Opened run " + choice + ".");
             }
         } catch (IOException | RuntimeException e) {
@@ -433,10 +442,31 @@ public final class GraderGui extends JFrame {
         }
     }
 
+    private void exportCourseScoresheet() {
+        if (currentRun == null) {
+            error("Nothing to export", "Grade submissions or open a saved run first.");
+            return;
+        }
+        try {
+            // Capture the whole immutable run and its actual saved folder before opening the dialog.
+            GradingRun run = currentRun;
+            Path runFolder = currentRunFolder;
+            Path configPath = Path.of(configField.getText().trim());
+            ScoresheetExportDialog.open(this, run, runFolder, configPath, file -> {
+                status.setText("Course scoresheet saved to " + file.toAbsolutePath());
+                appendLog("Exported course scoresheet for whole run " + run.runId() + " to "
+                        + file.toAbsolutePath());
+            });
+        } catch (RuntimeException e) {
+            error("Cannot export course scoresheet", e.getMessage());
+        }
+    }
+
     // --------------------------------------------------------------- rendering
 
-    private void showRun(GradingRun run) {
+    private void showRun(GradingRun run, Path storedRunFolder) {
         currentRun = run;
+        currentRunFolder = storedRunFolder;
         updatingSections = true;
         Object previous = sectionBox.getSelectedItem();
         sectionBox.removeAllItems();
@@ -446,6 +476,7 @@ public final class GraderGui extends JFrame {
         updatingSections = false;
         runLabel.setText("Run " + run.runId() + "  |  " + run.students().size() + " student(s)");
         exportButton.setEnabled(true);
+        courseExportButton.setEnabled(true);
         refreshViews();
     }
 
@@ -455,6 +486,7 @@ public final class GraderGui extends JFrame {
             questions.show(null);
             students.setRun(null, null, null);
             exportButton.setEnabled(false);
+            courseExportButton.setEnabled(false);
             return;
         }
         String section = ALL_SECTIONS.equals(sectionBox.getSelectedItem()) ? null
@@ -572,6 +604,7 @@ public final class GraderGui extends JFrame {
         gradeButton.setEnabled(!busy);
         openButton.setEnabled(!busy);
         exportButton.setEnabled(!busy && currentRun != null);
+        courseExportButton.setEnabled(!busy && currentRun != null);
         cancelButton.setEnabled(busy);
         sectionBox.setEnabled(!busy);
         if (!busy) {
