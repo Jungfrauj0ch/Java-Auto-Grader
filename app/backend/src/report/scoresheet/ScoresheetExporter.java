@@ -6,8 +6,10 @@ import grading.MarkMath;
 import grading.PartResult;
 import grading.QuestionResult;
 import grading.StudentResult;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -21,6 +23,13 @@ public final class ScoresheetExporter {
     // MarkMath uses Math.round(value * 100); values beyond this cannot be represented safely.
     private static final double MAX_ROUNDABLE = Long.MAX_VALUE / 100.0;
     private static final String UNKNOWN_MAX = "Review: maximum marks unknown;";
+
+    /** Writes exactly the validated preview; protected directories contain saved grading runs. */
+    // AI-assisted with Codex: expose one shared write operation to CLI and GUI callers.
+    public void write(ExportPreview preview, Path destination, List<Path> protectedDirectories,
+            boolean replaceExisting) throws IOException {
+        ScoresheetWriter.write(preview, destination, List.copyOf(protectedDirectories), replaceExisting);
+    }
 
     // AI-assisted with Codex: deterministic reconciliation of template identities and computed marks.
     public ExportPreview preview(GradingRun run, ScoresheetTemplate template) {
@@ -118,7 +127,7 @@ public final class ScoresheetExporter {
                     return part.part() + " has unknown maximum marks; configure its maximum and regrade";
                 }
                 if (!valid(part.awarded()) || !valid(part.maxMarks())
-                        || part.awarded() > part.maxMarks() + EPSILON) {
+                        || part.awarded() > Math.max(part.maxMarks(), MarkMath.round(part.maxMarks())) + EPSILON) {
                     return "invalid awarded/maximum marks for " + part.part();
                 }
                 awarded += part.awarded(); max += part.maxMarks();

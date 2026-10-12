@@ -111,6 +111,9 @@ public final class ScoresheetReconciliationTest {
         check(preview(root, List.of(rounded), student("amy", 10)).canExport(), "denominator comparison uses engine precision");
         rounded.set(6, "20.005");
         blocked(preview(root, List.of(rounded), student("amy", 10)), "differs from grading maximum");
+        List<String> tiny = row("#amy", ""); tiny.set(6, "0.01");
+        check(preview(root, List.of(tiny), model(1, 0.005, 0.01, 0, GradeStatus.FULL_MARKS,
+                List.of(), List.of())).canExport(), "engine rounding of sub-cent maximum remains exportable");
 
         Locale previous = Locale.getDefault();
         try {
