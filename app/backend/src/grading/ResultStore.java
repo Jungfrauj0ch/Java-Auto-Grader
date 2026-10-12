@@ -11,11 +11,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -192,9 +195,15 @@ public final class ResultStore {
         }
 
         List<StudentResult> students = new ArrayList<>();
+        Set<String> scoredUsers = new HashSet<>();
         Path scoresFile = dir.resolve("scores.csv");
         for (Map<String, String> r : records(scoresFile)) {
             String user = r.get("username");
+            // AI-assisted with Codex: duplicate rows must not become duplicate student results.
+            if (!scoredUsers.add(user)) {
+                throw new IOException("Duplicate student '" + user + "' in " + scoresFile
+                        + "; the saved run may have been edited. Regrade from the original inputs.");
+            }
             List<QuestionResult> questions = parts.getOrDefault(user, Map.of()).entrySet().stream()
                     .map(e -> new QuestionResult(e.getKey(),
                             weights.get(user + "\u0000" + e.getKey()), e.getValue()))
@@ -207,6 +216,16 @@ public final class ResultStore {
             verifyStoredMark(r, "max", student.maxTotal(), scoresFile);
             students.add(student);
         }
+
+        // AI-assisted with Codex: detect lost student rows before a partial run can be exported.
+        Set<String> orphaned = new LinkedHashSet<>(parts.keySet());
+        orphaned.removeAll(scoredUsers);
+        if (!orphaned.isEmpty()) {
+            throw new IOException("Students " + orphaned + " have records in " + partsFile
+                    + " but no row in " + scoresFile
+                    + "; the saved run is incomplete. Regrade from the original inputs.");
+        }
+        verifyStudentCount(meta, students.size(), metaFile);
 
         String runId = meta.getProperty("run.id", dir.getFileName().toString());
         LocalDateTime created = meta.containsKey("created")
@@ -350,6 +369,29 @@ public final class ResultStore {
             throw new IOException("Saved '" + field + "' in " + file + " for student '" + row.get("username")
                     + "' is " + stored + " but reconstructs to " + reconstructed
                     + ". Saved model inputs may have lost precision or been edited; regrade from the original inputs.");
+        }
+    }
+
+    // AI-assisted with Codex: use saved counts to detect students missing from both CSV files.
+    private static void verifyStudentCount(Properties meta, int actual, Path metaFile) throws IOException {
+        String value = meta.getProperty("students");
+        if (value == null) {
+            return; // Older saved runs need not have student-count metadata.
+        }
+        int expected;
+        try {
+            expected = Integer.parseInt(value.trim());
+            if (expected < 0) {
+                throw new NumberFormatException();
+            }
+        } catch (NumberFormatException e) {
+            throw new IOException("Invalid saved student count '" + value + "' in " + metaFile
+                    + "; expected a non-negative whole number. Regrade from the original inputs.");
+        }
+        if (expected != actual) {
+            throw new IOException("Saved student count in " + metaFile + " is " + expected
+                    + " but scores.csv contains " + actual
+                    + "; the saved run is incomplete or edited. Regrade from the original inputs.");
         }
     }
 

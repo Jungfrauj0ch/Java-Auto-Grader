@@ -56,6 +56,7 @@ grade [command] [options]
   student <username>   one student's marks, test by test (part of a name is enough)
   runs                 list saved runs
   export <file.csv>    write a run's marks sheet
+  export-scoresheet <file.csv>  fill the course template from a saved run
   gui                  open the GUI
 
   -c, --config <file>       config file (default app/backend/config/app.properties)
@@ -147,12 +148,98 @@ analytics.pass.percent=50
 Text that looks like a spreadsheet formula is prefixed with `'` so opening the CSV in Excel
 cannot run anything a student printed.
 
+## Course scoresheet export
+
+`export` remains the detailed marks report. `export-scoresheet` fills the supplied course
+template from an existing run without executing student code again. The same exporter is
+available through the GUI's **Export course scoresheet...** action and menu option 10.
+
+```powershell
+# Select a saved run from the IDs printed here.
+.\grade.bat runs
+# Check the template and proposed changes without writing a file.
+.\grade.bat export-scoresheet output/course-marks.csv --template "path/to/IS442-ScoreSheet.csv" --run <run-id> --check
+# Export once the preview has no blocking conflicts.
+.\grade.bat export-scoresheet output/course-marks.csv --template "path/to/IS442-ScoreSheet.csv" --run <run-id>
+```
+
+Replace `<run-id>` with an actual ID (omit `--run` to use the latest saved run).
+On macOS/Linux use `./grade.sh` with the same arguments. Paths containing spaces must be
+quoted. `scoresheet.template` in `app/backend/config/app.properties` provides an optional
+template default; `--template` overrides it. Relative paths use the project working directory.
+The template is only read when this export is requested. Keep the original template separately.
+
+The supported header is exactly these eight columns, in this order:
+
+```csv
+OrgDefinedId,Username,Last Name,First Name,Email,Calculated Final Grade Numerator,Calculated Final Grade Denominator,End-of-Line Indicator
+```
+
+Identity cells, row order, denominator text and the final `#` are preserved. Only matched blank
+numerators are filled, using the engine's final total including penalties. Output is UTF-8 CSV
+with CRLF records. Quoting may change, but parsed cell text is preserved, including apostrophes
+and formula-like text already present in the instructor's template. Unlike diagnostic reports,
+this template export does not add spreadsheet formula guards to those existing cells.
+
+| Case | Export behaviour |
+|---|---|
+| Matching | Ignore surrounding whitespace/case for lookup, remove one template username `#` and only a leading `YYYY-YYYY-` submission prefix. No name/email guessing. |
+| Existing mark equals computed mark | Preserve original text, including decimal places. |
+| Existing mark differs or is nonnumeric for a matched student | Block; review the template and result. There is no automatic mark override. |
+| Template student has no result | Warn and preserve the existing mark or blank; do not invent zero. |
+| Result has no template student, or identity is duplicated | Block and list the conflict. Select the correct assessment/template or correct the source roster. |
+| Denominator differs from result maximum at two decimal places | Block; no implicit mark rescaling or denominator rewriting. |
+| Compile error, missing source, timeout or other review flag | Preserve the engine's computed marks and display warnings. |
+| Incomplete grading, unknown maximum or invalid numerical data | Block; resolve configuration/grading and produce a complete result first. |
+
+Both interfaces export the **entire selected run**, regardless of the analytics section filter.
+CLI output identifies the run, template, matches, changes and warnings/conflicts. `--check`
+checks content only: it does not test destination permissions or create output. Usage errors
+exit 2; conflicts/file failures exit 1; a successful content check or write exits 0.
+Existing destinations require `--overwrite` in the CLI or explicit replacement in the GUI/menu.
+That option replaces the output file, not conflicting marks in the template. Export never writes
+into the configured results storage, the selected run folder, or the source template.
+Replacement requires filesystem support for atomic moves; otherwise choose a new filename.
+
+In the GUI, select the template and click **Preview**, review the changes and warnings, then
+**Save as...**. File operations run in the background. Changing the template path invalidates
+the preview. A preview captures the loaded run and template values; click Preview again after
+editing the template file externally if you want those changes included.
+
+Saved numerical inputs now retain full precision. If an older run's stored totals disagree
+with totals reconstructed from rounded/edited inputs, loading reports the discrepancy instead
+of exporting changed marks. Regrade from the original inputs; the lost precision cannot be
+recovered from that historical file.
+
+The repository's default submission directory also contains `T2.zip`. For a six-student course
+template demonstration, select a folder containing only the corresponding six term-prefixed
+student ZIPs. Additional unmatched results correctly block this export.
+
 ## Tests
 
 `test-grading.bat` / `./test-grading.sh` compiles `app/backend/src` with `app/backend/test` and
-runs `grading.GradingSelfTest`: tester-output parsing, tester inspection (including the real
-course testers), every grading rule, statistics, histogram and analytics maths, CSV and result
-round trips, and the executor against real JVMs (compile error, infinite loop, `System.exit`).
+runs each test entry point, stopping on failure. Existing grading tests cover tester parsing,
+marking rules, analytics and real JVM execution (compile error, infinite loop, `System.exit`).
+Additional suites cover saved-run precision/corruption, raw CSV syntax, template validation,
+matching and eligibility, protected writes, six-student save/reopen/export consistency and CLI
+behaviour. Tests use synthetic identities and temporary files; no real roster is checked into
+the new fixtures.
+
+Manual GUI acceptance: open a saved run, export a valid template, preview a conflicting mark,
+cancel both choosers, refuse/accept file replacement, try an unwritable or protected destination,
+and confirm the UI remains responsive and usable after errors. Automated checks do not prove
+interactive chooser behaviour or acceptance by the university's LMS; test the generated file
+through the instructor's import workflow separately.
+
+## AI use for course scoresheet export
+
+OpenAI Codex assisted with this feature's design, code, tests and documentation. Major prompts
+asked it to plan course-format export in small/medium commits, preserve existing grading/storage
+behaviour, and then implement the approved sequence. The resulting design separates raw CSV
+handling, template validation, immutable reconciliation previews and file writing; both UIs
+consume the same exporter. Saved numeric precision was corrected to keep reopened exports
+consistent. Substantive methods carry AI-assistance comments. Team members should review these
+decisions and explain them in the presentation's AI Use appendix.
 
 ## Layout
 
@@ -167,7 +254,8 @@ app/backend/src/
   grading/      grading engine and result storage
   analytics/    class analytics
   pipeline/     GradingPipeline controller
-  report/       arrangement report
+  csv/          raw CSV syntax (grading adds its own spreadsheet guards)
+  report/       arrangement report and course scoresheet export
   ui/cli/       command line
   ui/gui/       Swing GUI
 app/backend/test/grading/GradingSelfTest.java

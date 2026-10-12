@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Properties;
 
 /** AI-assisted (OpenAI Codex): focused regressions for saved marks and invalid numeric inputs. */
 public final class ResultStoreIntegrityTest {
@@ -24,6 +25,7 @@ public final class ResultStoreIntegrityTest {
             mismatchedMarks(root.resolve("mismatches"));
             legacyPenalty(root.resolve("legacy"));
             invalidModelNumbers(root.resolve("invalid-model"));
+            studentRows(root.resolve("student-rows"));
             System.out.println("ResultStoreIntegrityTest: " + checks + " checks passed.");
         } finally {
             try (var paths = Files.walk(root)) {
@@ -136,6 +138,66 @@ public final class ResultStoreIntegrityTest {
         rejects(() -> store.writeScores(simpleRun(1, 10, Double.NaN, 0), root.resolve("export.csv")),
                 "awarded", "amy");
         check(!Files.exists(root), "invalid models rejected before output is created");
+    }
+
+    // AI-assisted with Codex: incomplete history must not look like ordinary unmatched roster students.
+    private static void studentRows(Path root) throws IOException {
+        ResultStore store = new ResultStore(root);
+        StudentResult amy = simpleRun(1, 20, 10, 0).students().get(0);
+        StudentResult ben = new StudentResult("ben", "G2", amy.questions(), 0, List.of(), List.of());
+        GradingRun pair = new GradingRun("20261012-120000", LocalDateTime.of(2026, 10, 12, 12, 0),
+                "student-row fixture", List.of(amy, ben));
+
+        Path missingScore = store.save(pair);
+        removeStudent(missingScore.resolve("scores.csv"), "ben");
+        rejects(() -> store.load(missingScore), "ben", "parts.csv", "scores.csv", "Regrade");
+
+        Path duplicateScore = store.save(pair);
+        List<List<String>> duplicate = mutableRows(duplicateScore.resolve("scores.csv"));
+        duplicate.add(new ArrayList<>(duplicate.get(1)));
+        writeRows(duplicateScore.resolve("scores.csv"), duplicate);
+        rejects(() -> store.load(duplicateScore), "Duplicate student", "amy", "scores.csv", "Regrade");
+
+        Path missingBoth = store.save(pair);
+        removeStudent(missingBoth.resolve("scores.csv"), "ben");
+        removeStudent(missingBoth.resolve("parts.csv"), "ben");
+        rejects(() -> store.load(missingBoth), "student count", "is 2", "contains 1", "Regrade");
+
+        for (String count : List.of("", "NaN", "-1", "1.5", "2147483648")) {
+            Path invalidCount = store.save(pair);
+            setStudentCount(invalidCount, count);
+            rejects(() -> store.load(invalidCount), "Invalid saved student count", "run.properties", "Regrade");
+        }
+        Path wrongCount = store.save(pair);
+        setStudentCount(wrongCount, "3");
+        rejects(() -> store.load(wrongCount), "student count", "is 3", "contains 2", "Regrade");
+
+        Path legacy = store.save(pair);
+        setStudentCount(legacy, null);
+        check(store.load(legacy).students().size() == 2, "legacy metadata without student count remains supported");
+    }
+
+    private static void removeStudent(Path file, String username) throws IOException {
+        List<List<String>> rows = mutableRows(file);
+        int column = rows.get(0).indexOf("username");
+        rows.subList(1, rows.size()).removeIf(row -> row.get(column).equals(username));
+        writeRows(file, rows);
+    }
+
+    private static void setStudentCount(Path directory, String count) throws IOException {
+        Path file = directory.resolve("run.properties");
+        Properties meta = new Properties();
+        try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            meta.load(reader);
+        }
+        if (count == null) {
+            meta.remove("students");
+        } else {
+            meta.setProperty("students", count);
+        }
+        try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            meta.store(writer, "Student-count integrity fixture");
+        }
     }
 
     private static void replaceCell(Path file, int rowNumber, String field, String value) throws IOException {
