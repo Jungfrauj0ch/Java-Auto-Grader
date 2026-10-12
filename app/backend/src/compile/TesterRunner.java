@@ -1,16 +1,17 @@
 package compile;
 
+import config.AppConfig;
 import execution.ExecutionResult;
 import execution.ProcessRunner;
 import grading.ScoreParser;
 import grading.ScoreResult;
-import config.AppConfig;
 
 import java.io.*;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+
 /**
  * Copies each tester into the student's question folder, compiles it with the
  * student's code, and runs it with a time limit via ProcessRunner.
@@ -124,7 +125,6 @@ public class TesterRunner {
             ScoreResult score = scoreParser.parse(test);
             System.out.println("SCORE: " + score.score()
                     + (score.complete() ? "" : " (partial: only cases that finished before the program stopped)"));
-
 
         } catch (IOException e) {
 
