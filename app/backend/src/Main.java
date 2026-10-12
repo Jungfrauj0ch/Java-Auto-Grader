@@ -57,128 +57,129 @@ import report.ArrangementReport;
 
 public class Main {
 
-        private static final String DEFAULT_CONFIG = "config/app.properties";
+    private static final String DEFAULT_CONFIG = "config/app.properties";
 
-        public static void main(String[] args) {
-                Path configFile = Paths.get(
-                                args.length > 0 ? args[0] : DEFAULT_CONFIG);
+    public static void main(String[] args) {
+        Path configFile = Paths.get(
+                args.length > 0 ? args[0] : DEFAULT_CONFIG);
 
-                AppConfig config;
+        AppConfig config;
 
-                try {
-                        config = AppConfig.load(configFile);
-                } catch (IOException e) {
-                        System.err.println(
-                                        "Cannot read config file '"
-                                                        + configFile.toAbsolutePath()
-                                                        + "': " + e.getMessage());
-                        System.exit(1);
-                        return;
-                }
-
-                try {
-                        run(config);
-                } catch (IllegalStateException | IOException e) {
-                        System.err.println("Error: " + e.getMessage());
-                        System.exit(1);
-                }
+        try {
+            config = AppConfig.load(configFile);
+        } catch (IOException e) {
+            System.err.println(
+                    "Cannot read config file '"
+                            + configFile.toAbsolutePath()
+                            + "': " + e.getMessage());
+            System.exit(1);
+            return;
         }
 
-        private static void run(AppConfig config)
-                        throws IOException {
+        try {
+            run(config);
+        } catch (IllegalStateException | IOException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.exit(1);
+        }
+    }
 
-                arrangeSubmissions(config);
+    private static void run(AppConfig config)
+            throws IOException {
+        TesterRunner testerRunner = new TesterRunner(config);
 
-                Path testers = FileChecker.findFolder(
-                                config.testerSearchDir(), config.testerFolderName());
+        arrangeSubmissions(config);
 
-                if (testers == null || !Files.isDirectory(testers)) {
-                        throw new IOException(
-                                        "Tester folder '" + config.testerFolderName()
-                                                        + "' not found under "
-                                                        + config.testerSearchDir().toAbsolutePath());
-                }
+        Path testers = FileChecker.findFolder(
+                config.testerSearchDir(), config.testerFolderName());
 
-                Path submissions = config.arrangedDir();
-
-                if (!Files.isDirectory(submissions)) {
-                        throw new IOException(
-                                        "Arranged submissions folder not found: "
-                                                        + submissions.toAbsolutePath());
-                }
-
-                try (Stream<Path> students = Files.list(submissions)) {
-                        for (Path student : students.filter(Files::isDirectory).sorted().collect(Collectors.toList())) {
-                                System.out.println(
-                                                "\n===== Grading "
-                                                                + student.getFileName() + " =====");
-
-                                TesterRunner.testStudent(
-                                                student.toAbsolutePath().toString(),
-                                                testers.toAbsolutePath().toString());
-                        }
-                }
+        if (testers == null || !Files.isDirectory(testers)) {
+            throw new IOException(
+                    "Tester folder '" + config.testerFolderName()
+                            + "' not found under "
+                            + config.testerSearchDir().toAbsolutePath());
         }
 
-        private static void arrangeSubmissions(AppConfig config)
-                        throws IOException {
+        Path submissions = config.arrangedDir();
 
-                Path submissionsDir = config.submissionsDir();
+        if (!Files.isDirectory(submissions)) {
+            throw new IOException(
+                    "Arranged submissions folder not found: "
+                            + submissions.toAbsolutePath());
+        }
 
-                if (!Files.isDirectory(submissionsDir)) {
-                        throw new IOException(
-                                        "Submissions folder not found: "
-                                                        + submissionsDir.toAbsolutePath());
-                }
-
-                List<Path> archives = listArchives(submissionsDir);
-
-                if (archives.isEmpty()) {
-                        System.out.println(
-                                        "No submission archives found in "
-                                                        + submissionsDir.toAbsolutePath());
-                        return;
-                }
-
+        try (Stream<Path> students = Files.list(submissions)) {
+            for (Path student : students.filter(Files::isDirectory).sorted().collect(Collectors.toList())) {
                 System.out.println(
-                                "Arranging " + archives.size()
-                                                + " submission(s)...\n");
+                        "\n===== Grading "
+                                + student.getFileName() + " =====");
 
-                ArrangementPipeline pipeline = new ArrangementPipeline(config);
+                testerRunner.testStudent(
+                        student.toAbsolutePath().toString(),
+                        testers.toAbsolutePath().toString());
+            }
+        }
+    }
 
-                ArrangementReport report = new ArrangementReport(System.out);
+    private static void arrangeSubmissions(AppConfig config)
+            throws IOException {
 
-                List<Submission> results = new ArrayList<>();
+        Path submissionsDir = config.submissionsDir();
 
-                for (int i = 0; i < archives.size(); i++) {
-                        Submission submission = pipeline.process(archives.get(i));
-
-                        results.add(submission);
-
-                        report.printSubmission(
-                                        i + 1, archives.size(), submission);
-                }
-
-                report.printSummary(results);
-                report.writeCsv(results, config.reportFile());
-
-                System.out.println(
-                                "\nArranged submissions: "
-                                                + config.arrangedDir().toAbsolutePath());
-
-                System.out.println(
-                                "Report saved to: "
-                                                + config.reportFile().toAbsolutePath());
+        if (!Files.isDirectory(submissionsDir)) {
+            throw new IOException(
+                    "Submissions folder not found: "
+                            + submissionsDir.toAbsolutePath());
         }
 
-        private static List<Path> listArchives(Path dir)
-                        throws IOException {
+        List<Path> archives = listArchives(submissionsDir);
 
-                try (Stream<Path> files = Files.list(dir)) {
-                        return files
-                                        .filter(Files::isRegularFile)
-                                        .sorted()
-                                        .collect(Collectors.toList());
-                }
+        if (archives.isEmpty()) {
+            System.out.println(
+                    "No submission archives found in "
+                            + submissionsDir.toAbsolutePath());
+            return;
         }
+
+        System.out.println(
+                "Arranging " + archives.size()
+                        + " submission(s)...\n");
+
+        ArrangementPipeline pipeline = new ArrangementPipeline(config);
+
+        ArrangementReport report = new ArrangementReport(System.out);
+
+        List<Submission> results = new ArrayList<>();
+
+        for (int i = 0; i < archives.size(); i++) {
+            Submission submission = pipeline.process(archives.get(i));
+
+            results.add(submission);
+
+            report.printSubmission(
+                    i + 1, archives.size(), submission);
+        }
+
+        report.printSummary(results);
+        report.writeCsv(results, config.reportFile());
+
+        System.out.println(
+                "\nArranged submissions: "
+                        + config.arrangedDir().toAbsolutePath());
+
+        System.out.println(
+                "Report saved to: "
+                        + config.reportFile().toAbsolutePath());
+    }
+
+    private static List<Path> listArchives(Path dir)
+            throws IOException {
+
+        try (Stream<Path> files = Files.list(dir)) {
+            return files
+                    .filter(Files::isRegularFile)
+                    .sorted()
+                    .collect(Collectors.toList());
+        }
+    }
 }

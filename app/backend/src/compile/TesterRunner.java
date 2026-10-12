@@ -2,40 +2,42 @@ package compile;
 
 import execution.ExecutionResult;
 import execution.ProcessRunner;
+import grading.ScoreParser;
+import grading.ScoreResult;
+import config.AppConfig;
+
 import java.io.*;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-//  * Handles common issues such as:
-//  * - Mac double-nested directories (e.g., Tester-files/Tester-files/Q1Tester.java)
-//  * - macOS system files and folders (__MACOSX, .DS_Store)
-//  *
-//  * Only tester files (*Tester.java) are retained, and all other files are ignored.
-
 /**
  * Copies each tester into the student's question folder, compiles it with the
  * student's code, and runs it with a time limit via ProcessRunner.
  */
-
-
 public class TesterRunner {
 
-    private static final Duration TEST_TIMEOUT = Duration.ofSeconds(3);
-    private static final Duration COMPILE_TIMEOUT = Duration.ofSeconds(30);
-    private static final int MAX_OUTPUT_BYTES = 1_000_000;
-    private static final String MAX_HEAP = "256m";
+    private final ProcessRunner compileRunner;
+    private final ProcessRunner testRunner;
+    private final ScoreParser scoreParser = new ScoreParser();
+    private final String maxHeap;
+    private final String testerSuffix;
 
-    private static final ProcessRunner COMPILE_RUNNER = new ProcessRunner(COMPILE_TIMEOUT, MAX_OUTPUT_BYTES);
-    private static final ProcessRunner TEST_RUNNER = new ProcessRunner(TEST_TIMEOUT, MAX_OUTPUT_BYTES);
+    public TesterRunner(AppConfig config) {
+        int maxOutputBytes = config.maxOutputBytes();
+        this.compileRunner = new ProcessRunner(Duration.ofSeconds(config.compileTimeoutSeconds()), maxOutputBytes);
+        this.testRunner = new ProcessRunner(Duration.ofSeconds(config.testerTimeoutSeconds()), maxOutputBytes);
+        this.maxHeap = config.testerMaxHeap();
+        this.testerSuffix = config.testerSuffix();
+    }
 
-    public static void testStudent(String studentPath, String testerPath) {
+    public void testStudent(String studentPath, String testerPath) {
 
         Path studentFolder = Paths.get(studentPath);
         Path testerFolder = Paths.get(testerPath);
 
         File[] testers = testerFolder.toFile().listFiles(
-                file -> file.getName().endsWith("Tester.java"));
+                file -> file.getName().endsWith(testerSuffix));
 
         if (testers == null) {
             return;
@@ -58,7 +60,7 @@ public class TesterRunner {
         }
     }
 
-    private static void runTest(Path questionFolder, Path tester) {
+    private void runTest(Path questionFolder, Path tester) {
 
         Path tmpClasses = null;
         Path copiedTester = questionFolder.resolve(tester.getFileName());
@@ -93,7 +95,7 @@ public class TesterRunner {
                 compileCommand.add(file.getName());
             }
 
-            ExecutionResult compile = COMPILE_RUNNER.run(compileCommand, questionFolder);
+            ExecutionResult compile = compileRunner.run(compileCommand, questionFolder);
 
             if (!compile.succeeded()) {
                 System.out.println(compile.timedOut() ? "COMPILE TIMEOUT" : "COMPILE FAILED");
@@ -108,8 +110,8 @@ public class TesterRunner {
                     .toString()
                     .replace(".java", "");
 
-            ExecutionResult test = TEST_RUNNER.run(
-                    List.of("java", "-Xmx" + MAX_HEAP, "-cp", tmpClasses.toString(), testerClass),
+            ExecutionResult test = testRunner.run(
+                    List.of("java", "-Xmx" + maxHeap, "-cp", tmpClasses.toString(), testerClass),
                     questionFolder);
 
             if (test.timedOut()) {
@@ -118,6 +120,11 @@ public class TesterRunner {
 
             System.out.println("TESTER OUTPUT:");
             System.out.println(test.stdout());
+
+            ScoreResult score = scoreParser.parse(test);
+            System.out.println("SCORE: " + score.score()
+                    + (score.complete() ? "" : " (partial: only cases that finished before the program stopped)"));
+
 
         } catch (IOException e) {
 
