@@ -21,6 +21,9 @@ import grading.StudentResult;
 import pipeline.GraderSettings;
 import pipeline.GradingPipeline;
 import pipeline.PipelineListener;
+import report.scoresheet.ExportPreview;
+import report.scoresheet.ScoresheetExporter;
+import report.scoresheet.ScoresheetTemplate;
 import ui.gui.GraderGui;
 
 /**
@@ -45,6 +48,7 @@ public final class GraderCli {
             "  student <username>   One student's marks, test by test",
             "  runs                 List saved runs",
             "  export <file.csv>    Write a run's marks sheet to a CSV file",
+            "  export-scoresheet <file.csv>  Fill a course scoresheet template from a saved run",
             "  gui                  Open the graphical interface",
             "  help                 Show this message",
             "",
@@ -55,13 +59,21 @@ public final class GraderCli {
             "  -r, --results <dir>       Where runs are saved (default results.dir in the config)",
             "      --run <id>            Saved run to read (default: the latest)",
             "      --section <name>      Only include this section in analytics",
+            "      --template <file.csv> Course export template (fallback: scoresheet.template)",
+            "      --check               Preview course export without writing a file",
+            "      --overwrite           Allow course export to replace an existing destination",
+            "                           --template, --check and --overwrite require export-scoresheet",
             "  -v, --verbose             Show every sub-question while grading",
             "",
             "Examples:",
             "  grade run",
             "  grade run -s data/student-submission -t data/Tester-Files",
             "  grade student ping.lee.2023",
-            "  grade report --section G1");
+            "  grade report --section G1",
+            "  grade export-scoresheet output/course.csv --template course-template.csv --check",
+            "  grade export-scoresheet output/course.csv --template course-template.csv",
+            "",
+            "Course export uses the entire selected run; --section only affects analytics.");
 
     private final PrintStream out;
     private final PrintStream err;
@@ -75,6 +87,9 @@ public final class GraderCli {
     private String section;
     private boolean verbose;
     private boolean guiOpened;
+    private String scoresheetTemplate;
+    private boolean scoresheetCheck;
+    private boolean scoresheetOverwrite;
 
     GraderCli(PrintStream out, PrintStream err) {
         this.out = out;
@@ -104,6 +119,9 @@ public final class GraderCli {
                     case "-r", "--results" -> results = value(args, ++i, arg);
                     case "--run" -> runId = value(args, ++i, arg);
                     case "--section" -> section = value(args, ++i, arg);
+                    case "--template" -> scoresheetTemplate = value(args, ++i, arg);
+                    case "--check" -> scoresheetCheck = true;
+                    case "--overwrite" -> scoresheetOverwrite = true;
                     case "-v", "--verbose" -> verbose = true;
                     case "-h", "--help" -> positional.add(0, "help");
                     default -> {
@@ -116,6 +134,10 @@ public final class GraderCli {
             }
             String command = positional.isEmpty() ? "menu" : positional.get(0).toLowerCase(Locale.ROOT);
             List<String> rest = positional.isEmpty() ? List.of() : positional.subList(1, positional.size());
+            if (!command.equals("export-scoresheet")
+                    && (scoresheetTemplate != null || scoresheetCheck || scoresheetOverwrite)) {
+                throw new UsageException("--template, --check and --overwrite are only valid with export-scoresheet");
+            }
             return dispatch(command, rest);
 
         } catch (UsageException e) {
@@ -162,6 +184,13 @@ public final class GraderCli {
                 }
                 export(loadRun(), Path.of(rest.get(0)));
                 return 0;
+            case "export-scoresheet":
+                if (rest.size() != 1 || rest.get(0).isBlank()) {
+                    throw new UsageException("export-scoresheet needs one output file, e.g. "
+                            + "grade export-scoresheet output/course.csv --template course-template.csv");
+                }
+                return exportScoresheet(Path.of(rest.get(0)), scoresheetTemplate,
+                        scoresheetCheck, scoresheetOverwrite);
             case "gui":
                 openGui();
                 return 0;
@@ -223,6 +252,69 @@ public final class GraderCli {
         out.println("Marks sheet for run " + run.runId() + " written to " + file.toAbsolutePath());
     }
 
+    // AI-assisted with Codex: preview a separate course export without changing saved-run files.
+    private int exportScoresheet(Path destination, String templateOption, boolean checkOnly,
+            boolean replaceExisting) throws IOException {
+        PreparedScoresheet prepared = prepareScoresheet(templateOption);
+        printScoresheetPreview(prepared.preview());
+        if (!prepared.preview().canExport()) {
+            err.println("Course scoresheet export blocked by conflicts; no file was written.");
+            return 1;
+        }
+        if (checkOnly) {
+            out.println("Course scoresheet content check passed; no file was written.");
+            return 0;
+        }
+        writeScoresheet(prepared, destination, replaceExisting);
+        return 0;
+    }
+
+    // AI-assisted with Codex: resolve the selected saved run and protect both history locations.
+    private PreparedScoresheet prepareScoresheet(String templateOption) throws IOException {
+        AppConfig config = config();
+        String template = templateOption != null ? templateOption : config.optional("scoresheet.template", "");
+        if (template.isBlank()) {
+            throw new UsageException("Course export needs --template <file.csv> or scoresheet.template in the config");
+        }
+        ResultStore store = new ResultStore(GraderSettings.from(config).resultsDir());
+        Path selectedRun = runDirectory(store);
+        GradingRun run = store.load(selectedRun);
+        ExportPreview preview = new ScoresheetExporter().preview(run, ScoresheetTemplate.load(Path.of(template)));
+        return new PreparedScoresheet(preview, List.of(store.root(), selectedRun));
+    }
+
+    // AI-assisted with Codex: show every proposed mark change before the export is written.
+    private void printScoresheetPreview(ExportPreview preview) {
+        out.println("Course scoresheet preview for run " + preview.runId());
+        out.println("Template: " + preview.source());
+        out.println("Scope: entire selected run (all sections); --section only affects analytics.");
+        out.printf("Template rows: %d | matched: %d | changes: %d%n",
+                preview.rowCount(), preview.matchedCount(), preview.changes().size());
+        for (ExportPreview.Change change : preview.changes()) {
+            out.printf("  Row %d %s: %s -> %s%n", change.rowNumber(), visibleCell(change.username()),
+                    visibleCell(change.before()), visibleCell(change.after()));
+        }
+        preview.warnings().forEach(warning -> out.println("Warning: " + warning));
+        preview.conflicts().forEach(conflict -> err.println("Conflict: " + conflict));
+    }
+
+    // AI-assisted with Codex: require explicit replacement and report success only after writing.
+    private void writeScoresheet(PreparedScoresheet prepared, Path destination, boolean replaceExisting)
+            throws IOException {
+        new ScoresheetExporter().write(prepared.preview(), destination, prepared.protectedDirectories(), replaceExisting);
+        out.println("Course scoresheet for run " + prepared.preview().runId() + " written to "
+                + destination.toAbsolutePath());
+    }
+
+    private static String visibleCell(String value) {
+        return value.isEmpty() ? "(blank)" : "\"" + value.replace("\\", "\\\\")
+                .replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
+                .replace("\"", "\\\"") + "\"";
+    }
+
+    private record PreparedScoresheet(ExportPreview preview, List<Path> protectedDirectories) {
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private AppConfig config() throws IOException {
@@ -250,10 +342,13 @@ public final class GraderCli {
 
     private GradingRun loadRun() throws IOException {
         ResultStore store = store();
-        Path dir = runId != null ? store.resolveRun(runId)
+        return store.load(runDirectory(store));
+    }
+
+    private Path runDirectory(ResultStore store) throws IOException {
+        return runId != null ? store.resolveRun(runId)
                 : store.latestRun().orElseThrow(() -> new IOException(
                         "No saved runs in " + store.root().toAbsolutePath() + ". Grade first with 'grade run'."));
-        return store.load(dir);
     }
 
     private ClassAnalytics analytics(GradingRun run) throws IOException {
@@ -332,6 +427,7 @@ public final class GraderCli {
                 out.println("  7) Change submissions / testers folder");
                 out.println("  8) Export marks sheet (CSV)");
                 out.println("  9) Open the GUI");
+                out.println(" 10) Export course scoresheet (CSV)");
                 out.println("  0) Exit");
                 String choice = ask("Choose", "1");
                 if (choice == null || choice.equals("0") || choice.equalsIgnoreCase("q")) {
@@ -361,7 +457,8 @@ public final class GraderCli {
                             openGui();
                             out.println("GUI opened in a new window. It stays open after you exit the menu.");
                         }
-                        default -> err.println("Please enter a number from 0 to 9.");
+                        case "10" -> exportCourseScoresheet();
+                        default -> err.println("Please enter a number from 0 to 10.");
                     }
                 } catch (IOException | IllegalStateException | IllegalArgumentException e) {
                     err.println("Error: " + e.getMessage());
@@ -433,6 +530,33 @@ public final class GraderCli {
                     err.println("  Not found: " + Path.of(test.trim()).toAbsolutePath());
                 }
             }
+        }
+
+        // AI-assisted with Codex: keep course export separate and confirm after reviewing changes.
+        private void exportCourseScoresheet() throws IOException {
+            String template = ask("Course scoresheet template", config().optional("scoresheet.template", ""));
+            if (template == null) {
+                return;
+            }
+            String file = ask("Save course scoresheet as", "output/course-scoresheet.csv");
+            if (file == null) {
+                return;
+            }
+            PreparedScoresheet prepared = prepareScoresheet(template);
+            printScoresheetPreview(prepared.preview());
+            if (!prepared.preview().canExport()) {
+                err.println("Course scoresheet export blocked by conflicts; no file was written.");
+                return;
+            }
+            Path destination = Path.of(file);
+            boolean replacing = Files.exists(destination);
+            String answer = ask((replacing ? "Replace existing file " : "Write course scoresheet to ")
+                    + destination.toAbsolutePath() + "? (yes/no)", "no");
+            if (!"yes".equalsIgnoreCase(answer)) {
+                out.println("Course scoresheet export cancelled; no file was written.");
+                return;
+            }
+            writeScoresheet(prepared, destination, replacing);
         }
 
         /** Returns the answer, the default for an empty answer, or null at end of input. */
