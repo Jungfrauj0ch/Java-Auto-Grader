@@ -57,7 +57,19 @@ public final class AppConfig {
     }
 
     public int testerTimeoutSeconds() {
-        return Integer.parseInt(required("tester.timeout.seconds"));
+        return positiveInt("tester.timeout.seconds");
+    }
+
+    public int compileTimeoutSeconds() {
+        return positiveInt("compile.timeout.seconds");
+    }
+
+    public int maxOutputBytes() {
+        return positiveInt("tester.max.output.bytes");
+    }
+
+    public String testerMaxHeap() {
+        return required("tester.max.heap");
     }
 
     public String placeholderFolder() {
@@ -111,6 +123,20 @@ public final class AppConfig {
             throw new IllegalStateException("Missing config value: " + key);
         }
         return value.trim();
+    }
+    
+    private int positiveInt(String key) {
+        String value = required(key);
+        try {
+            int number = Integer.parseInt(value);
+            if (number > 0) {
+                return number;
+            }
+        } catch (NumberFormatException e) {
+            // fall through to the error below
+        }
+        throw new IllegalStateException(
+                "Config value '" + key + "' must be a positive whole number, but was: " + value);
     }
 
 }
