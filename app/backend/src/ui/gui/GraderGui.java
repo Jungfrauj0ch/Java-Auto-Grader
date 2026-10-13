@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -56,6 +57,8 @@ import pipeline.GradingPipeline;
 import pipeline.PipelineListener;
 import pipeline.PipelineStage;
 import pipeline.RunControl;
+import report.diagnostics.DiagnosticsIO;
+import report.diagnostics.RunDiagnostics;
 import ui.LaunchOptions;
 import ui.cli.GuiLauncher;
 
@@ -76,6 +79,7 @@ public final class GraderGui extends JFrame {
     private final JButton openButton = new JButton("Open saved run...");
     private final JButton exportButton = new JButton("Export marks CSV...");
     private final JButton courseExportButton = new JButton("Export course scoresheet...");
+    private final JButton diagnosticsButton = new JButton("View diagnostics...");
     private final JButton cancelButton = new JButton("Cancel");
     private final JProgressBar progress = new JProgressBar();
     private final JLabel status = new JLabel(" ");
@@ -94,6 +98,7 @@ public final class GraderGui extends JFrame {
     private transient Path currentResultsRoot;
     private transient GradingRun currentRun;
     private transient Path currentRunFolder;
+    private transient Path lastAttemptDiagnostics;
     private transient SwingWorker<GradingPipeline.Result, Object> worker;
     private transient RunControl runControl;
     private boolean busy;
@@ -162,8 +167,10 @@ public final class GraderGui extends JFrame {
         openButton.addActionListener(e -> openSavedRun());
         exportButton.addActionListener(e -> exportCsv());
         courseExportButton.addActionListener(e -> exportCourseScoresheet());
+        diagnosticsButton.addActionListener(e -> viewDiagnostics());
         exportButton.setEnabled(false);
         courseExportButton.setEnabled(false);
+        diagnosticsButton.setEnabled(false);
         cancelButton.addActionListener(e -> requestCancellation());
         sectionBox.addActionListener(e -> {
             if (!updatingSections) {
@@ -195,7 +202,7 @@ public final class GraderGui extends JFrame {
         addRow(panel, c, 2, "Config:", configField, "Properties file with paths, timeouts and marking options",
                 () -> browse(configField, false, "Choose the config file"));
 
-        JPanel buttons = new JPanel(new java.awt.GridLayout(4, 1, 0, 6));
+        JPanel buttons = new JPanel(new java.awt.GridLayout(5, 1, 0, 6));
         gradeButton.setFont(Ui.bold(gradeButton.getFont(), gradeButton.getFont().getSize2D()));
         gradeButton.setMnemonic(KeyEvent.VK_G);
         openButton.setMnemonic(KeyEvent.VK_O);
@@ -205,6 +212,8 @@ public final class GraderGui extends JFrame {
         buttons.add(openButton);
         buttons.add(exportButton);
         buttons.add(courseExportButton);
+        diagnosticsButton.setToolTipText("Inspect the selected run or the latest saved attempt report without grading again");
+        buttons.add(diagnosticsButton);
         c.gridx = 3;
         c.gridy = 0;
         c.gridheight = 3;
@@ -350,6 +359,7 @@ public final class GraderGui extends JFrame {
         status.setText("Preparing grading...");
         log.setText("");
         long started = System.currentTimeMillis();
+        AtomicReference<Path> attemptReport = new AtomicReference<>();
 
         // AI-assisted with Codex: freeze one request; configuration and grading run on the worker.
         worker = new SwingWorker<>() {
@@ -383,6 +393,13 @@ public final class GraderGui extends JFrame {
 
                     @Override
                     public void warn(String message) { publish("WARNING: " + message); }
+
+                    // Store the path before publishing so done() does not depend on EDT event batching order.
+                    @Override
+                    public void diagnosticsSaved(Path folder) {
+                        attemptReport.set(folder);
+                        publish("Diagnostics saved to " + folder.toAbsolutePath());
+                    }
 
                     @Override
                     public void graded(StudentResult r, int done, int total) {
@@ -424,11 +441,13 @@ public final class GraderGui extends JFrame {
                 try {
                     GradingPipeline.Result result = get();
                     showRun(result.run(), result.savedTo(), result.settings());
+                    lastAttemptDiagnostics = separateAttemptReport(attemptReport.get(), result.savedTo());
                     long seconds = (System.currentTimeMillis() - started) / 1000;
                     status.setText("Graded " + result.run().students().size() + " student(s) in " + seconds
                             + "s. Saved to " + result.savedTo().toAbsolutePath());
                     tabs.setSelectedIndex(0);
                 } catch (ExecutionException e) {
+                    if (attemptReport.get() != null) { lastAttemptDiagnostics = attemptReport.get(); }
                     Throwable cause = e.getCause();
                     if (cause instanceof CancellationException) {
                         status.setText("Grading cancelled. No completed grading run was saved.");
@@ -437,6 +456,10 @@ public final class GraderGui extends JFrame {
                         status.setText("Grading failed; previous results remain available.");
                         error("Grading failed", failureMessage(e));
                     }
+                } catch (CancellationException e) {
+                    if (attemptReport.get() != null) { lastAttemptDiagnostics = attemptReport.get(); }
+                    status.setText("Grading cancelled. Previous results remain available.");
+                    appendLog("Cancelled. Previous results remain available.");
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     status.setText("Grading was interrupted.");
@@ -454,6 +477,69 @@ public final class GraderGui extends JFrame {
     }
 
     private record Progress(int done, int total, String message) {
+    }
+
+    // AI-assisted with Codex: a post-publication operational report is distinct from the saved run's own report.
+    static Path separateAttemptReport(Path callbackFolder, Path savedRunFolder) {
+        return callbackFolder == null || callbackFolder.toAbsolutePath().normalize()
+                .equals(savedRunFolder.toAbsolutePath().normalize()) ? null : callbackFolder;
+    }
+
+    // AI-assisted with Codex: read reports on a worker; retain the displayed grades during failed-attempt inspection.
+    private void viewDiagnostics() {
+        if (busy) { return; }
+        List<DiagnosticsSource> sources = new ArrayList<>();
+        if (currentRun != null && currentRunFolder != null) {
+            sources.add(new DiagnosticsSource(currentRunFolder, true, "Selected saved run " + currentRun.runId()));
+        }
+        if (lastAttemptDiagnostics != null) {
+            sources.add(new DiagnosticsSource(lastAttemptDiagnostics, false,
+                    "Most recent attempt report: " + lastAttemptDiagnostics.getFileName()));
+        }
+        if (sources.isEmpty()) { return; }
+        setBusy(true);
+        DiagnosticsSource selected = sources.get(0);
+        if (sources.size() > 1) {
+            selected = (DiagnosticsSource) JOptionPane.showInputDialog(this,
+                    "Choose diagnostics to inspect. The grading results currently displayed will stay selected.",
+                    "View diagnostics", JOptionPane.PLAIN_MESSAGE, null, sources.toArray(), sources.get(0));
+        }
+        if (selected == null || closeWhenFinished) {
+            finishOperation();
+            return;
+        }
+        final DiagnosticsSource source = selected;
+        status.setText("Loading diagnostics...");
+        new SwingWorker<RunDiagnostics, Void>() {
+            @Override
+            protected RunDiagnostics doInBackground() throws Exception {
+                return source.savedRun()
+                        ? new ResultStore(source.folder().toAbsolutePath().getParent()).loadDiagnostics(source.folder())
+                        : DiagnosticsIO.read(source.folder());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    RunDiagnostics report = get();
+                    if (!closeWhenFinished) {
+                        DiagnosticsDialog.open(GraderGui.this, report, source.folder(), source.label());
+                        status.setText("Viewed " + source.label() + ". Grading results unchanged.");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    error("Cannot view diagnostics", "Loading diagnostics was interrupted.");
+                } catch (ExecutionException | RuntimeException e) {
+                    error("Cannot view diagnostics", failureMessage(e));
+                } finally {
+                    finishOperation();
+                }
+            }
+        }.execute();
+    }
+
+    private record DiagnosticsSource(Path folder, boolean savedRun, String label) {
+        @Override public String toString() { return label; }
     }
 
     private void openSavedRun() {
@@ -801,6 +887,7 @@ public final class GraderGui extends JFrame {
         openButton.setEnabled(!busy);
         exportButton.setEnabled(!busy && currentRun != null);
         courseExportButton.setEnabled(!busy && currentRun != null);
+        diagnosticsButton.setEnabled(!busy && (currentRunFolder != null || lastAttemptDiagnostics != null));
         cancelButton.setEnabled(busy && runControl != null && !runControl.isSaving()
                 && !runControl.isCancellationRequested());
         configField.setEnabled(!busy);
