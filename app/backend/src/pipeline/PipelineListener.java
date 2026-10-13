@@ -1,6 +1,7 @@
 package pipeline;
 
 import grading.StudentResult;
+import java.nio.file.Path;
 
 /**
  * Progress callbacks from {@link GradingPipeline}. Methods may be called from
@@ -30,6 +31,9 @@ public interface PipelineListener {
 
     /** A stable diagnostic code; old UI listeners still receive the readable message. */
     default void warn(String code, String message) { warn(message); }
+
+    /** A completed report folder, including diagnostic-only failed/cancelled attempts. */
+    default void diagnosticsSaved(Path folder) { log("Diagnostics saved to " + folder.toAbsolutePath()); }
 
     /** A student finished grading. */
     default void graded(StudentResult result, int done, int total) {
