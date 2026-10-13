@@ -68,7 +68,14 @@ public final class GradingPipeline {
         this.executor = executor != null ? executor
                 : new ProcessTestExecutor(settings.runTimeout(), settings.compileTimeout(), settings.maxOutputBytes(), settings.maxHeap());
         this.persistence = persistence != null ? persistence
-                : (run, report) -> new ResultStore(settings.resultsDir()).save(run, report);
+                : new RunPersistence() {
+                    @Override public Path save(GradingRun run, Path report) throws IOException {
+                        return new ResultStore(settings.resultsDir()).save(run, report);
+                    }
+                    @Override public Path save(GradingRun run, Path report, RunDiagnostics diagnostics) throws IOException {
+                        return new ResultStore(settings.resultsDir()).save(run, report, diagnostics);
+                    }
+                };
     }
 
     public GraderSettings settings() {
@@ -122,15 +129,20 @@ public final class GradingPipeline {
             events.stage(PipelineStage.TESTING);
             List<StudentResult> results = execute(submissions, scheme, prepared.roster, events, diagnostics);
             checkCancelled(events);
+            // Release disposable tester inputs before freezing the published report, including cleanup warnings.
+            close(prepared, events, null);
+            prepared = null;
+            checkCancelled(events);
             control.beginSaving();
             events.stage(PipelineStage.SAVING);
             GradingRun run = GradingRun.create(config.submissionsDir().toAbsolutePath().toString(), results);
-            Path saved = persistence.save(run, workspace.config.reportFile());
+            RunDiagnostics publishedDiagnostics = diagnostics.snapshot(run.runId(), RunDiagnostics.Outcome.COMPLETED);
+            Path saved = persistence.save(run, workspace.config.reportFile(), publishedDiagnostics);
             workspace.retain();
             run = new GradingRun(saved.getFileName().toString(), run.createdAt(), run.source(), run.students());
             events.log("Results saved to " + saved.toAbsolutePath());
             outcome = PipelineStage.COMPLETED;
-            return new Result(run, saved, scheme, settings, diagnostics.snapshot(run.runId(), RunDiagnostics.Outcome.COMPLETED));
+            return new Result(run, saved, scheme, settings, publishedDiagnostics.withRunId(run.runId()));
         } catch (CancellationException cancelled) {
             failure = cancelled;
             outcome = PipelineStage.CANCELLED;
