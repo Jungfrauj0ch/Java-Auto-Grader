@@ -67,7 +67,7 @@ public final class GradingPipeline {
         this.executor = executor != null ? executor
                 : new ProcessTestExecutor(settings.runTimeout(), settings.compileTimeout(), settings.maxOutputBytes(), settings.maxHeap());
         this.persistence = persistence != null ? persistence
-                : (run, report) -> new ResultStore(settings.resultsDir()).save(run);
+                : (run, report) -> new ResultStore(settings.resultsDir()).save(run, report);
     }
 
     public GraderSettings settings() {

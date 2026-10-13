@@ -3,9 +3,15 @@ package grading;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -15,6 +21,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -33,6 +40,7 @@ import java.util.stream.Stream;
  *     scores.csv       one row per student: sub-question and question marks, total, flags (the marks sheet)
  *     parts.csv        one row per student per sub-question: status, marks, remarks
  *     tests.csv        one row per test case: outcome, expected, actual
+ *     arrangement-report.csv  submission anomalies, when supplied by the controller
  *     raw/&lt;user&gt;/&lt;part&gt;.txt   tester output kept for review
  * </pre>
  */
@@ -40,11 +48,26 @@ public final class ResultStore {
 
     private static final Pattern RUN_DIR = Pattern.compile("\\d{8}-\\d{6}(-\\d+)?");
     private static final Pattern UNSAFE = Pattern.compile("[^\\w.-]");
+    private static final String PENDING_PREFIX = ".pending-";
+    private static final String STORAGE_VERSION = "2";
+    private static final Object PUBLICATION_LOCK = new Object();
 
     private final Path root;
+    private final SaveObserver observer;
 
     public ResultStore(Path root) {
+        this(root, file -> { });
+    }
+
+    // AI-assisted with Codex: a narrow file-written hook permits deterministic persistence failure tests.
+    @FunctionalInterface
+    interface SaveObserver {
+        void fileWritten(Path file) throws IOException;
+    }
+
+    ResultStore(Path root, SaveObserver observer) {
         this.root = root;
+        this.observer = observer;
     }
 
     public Path root() {
@@ -53,36 +76,85 @@ public final class ResultStore {
 
     /** Writes the run into a new folder under the results root and returns that folder. */
     public Path save(GradingRun run) throws IOException {
+        return save(run, null);
+    }
+
+    /** Publishes the complete run and, if supplied, its arrangement report as one saved folder. */
+    // AI-assisted with Codex: keep unfinished output private and remove failed stages without masking the cause.
+    public Path save(GradingRun run, Path arrangementReport) throws IOException {
         validateNumbers(run);
-        Path dir = root.resolve(run.runId());
-        for (int n = 2; Files.exists(dir); n++) {
-            dir = root.resolve(run.runId() + "-" + n);
+        validateStorageNames(run);
+        if (arrangementReport != null && !Files.isRegularFile(arrangementReport)) {
+            throw new IOException("Arrangement report is not a readable file: " + arrangementReport);
         }
-        Files.createDirectories(dir);
+        Files.createDirectories(root);
+        Path stage = Files.createTempDirectory(root, PENDING_PREFIX);
+        try {
+            writeScores(run, stage.resolve("scores.csv"));
+            observer.fileWritten(stage.resolve("scores.csv"));
+            writeParts(run, stage.resolve("parts.csv"));
+            observer.fileWritten(stage.resolve("parts.csv"));
+            writeTests(run, stage.resolve("tests.csv"));
+            observer.fileWritten(stage.resolve("tests.csv"));
 
-        Properties meta = new Properties();
-        meta.setProperty("run.id", dir.getFileName().toString());
-        meta.setProperty("created", run.createdAt().toString());
-        meta.setProperty("source", run.source() == null ? "" : run.source());
-        meta.setProperty("students", String.valueOf(run.students().size()));
-        try (Writer out = Files.newBufferedWriter(dir.resolve("run.properties"), StandardCharsets.UTF_8)) {
-            meta.store(out, "Grading run");
-        }
-
-        writeScores(run, dir.resolve("scores.csv"));
-        writeParts(run, dir.resolve("parts.csv"));
-        writeTests(run, dir.resolve("tests.csv"));
-
-        for (StudentResult student : run.students()) {
-            for (PartResult part : student.parts()) {
-                if (!part.rawOutput().isEmpty()) {
-                    Path file = dir.resolve("raw").resolve(safe(student.username())).resolve(safe(part.part()) + ".txt");
-                    Files.createDirectories(file.getParent());
-                    Files.writeString(file, part.rawOutput(), StandardCharsets.UTF_8);
+            for (StudentResult student : run.students()) {
+                for (PartResult part : student.parts()) {
+                    if (!part.rawOutput().isEmpty()) {
+                        Path file = stage.resolve("raw").resolve(safe(student.username())).resolve(safe(part.part()) + ".txt");
+                        Files.createDirectories(file.getParent());
+                        Files.writeString(file, part.rawOutput(), StandardCharsets.UTF_8);
+                        observer.fileWritten(file);
+                    }
                 }
             }
+            if (arrangementReport != null) {
+                Path report = stage.resolve("arrangement-report.csv");
+                Files.copy(arrangementReport, report);
+                observer.fileWritten(report);
+            }
+            return publish(run, stage, arrangementReport != null);
+        } catch (IOException | RuntimeException | Error failure) {
+            try {
+                deleteStage(stage);
+            } catch (IOException | RuntimeException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
         }
-        return dir;
+    }
+
+    // AI-assisted with Codex: a JVM lock avoids overlapping FileLocks; the OS lock coordinates separate processes.
+    private Path publish(GradingRun run, Path stage, boolean hasReport) throws IOException {
+        synchronized (PUBLICATION_LOCK) {
+            // Keep the lock file: deleting it lets another process lock a different inode at the same path.
+            try (FileChannel channel = FileChannel.open(root.resolve(".publication.lock"),
+                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                    FileLock lock = channel.lock()) {
+                Path destination = root.resolve(run.runId());
+                for (int n = 2; Files.exists(destination, LinkOption.NOFOLLOW_LINKS); n++) {
+                    destination = root.resolve(run.runId() + "-" + n);
+                }
+                Properties meta = new Properties();
+                meta.setProperty("run.id", destination.getFileName().toString());
+                meta.setProperty("created", run.createdAt().toString());
+                meta.setProperty("source", run.source() == null ? "" : run.source());
+                meta.setProperty("students", String.valueOf(run.students().size()));
+                meta.setProperty("storage.version", STORAGE_VERSION);
+                meta.setProperty("storage.state", "complete");
+                if (hasReport) { meta.setProperty("arrangement.report", "arrangement-report.csv"); }
+                Path metadata = stage.resolve("run.properties");
+                try (Writer out = Files.newBufferedWriter(metadata, StandardCharsets.UTF_8)) {
+                    meta.store(out, "Grading run");
+                }
+                observer.fileWritten(metadata);
+                try {
+                    Files.move(stage, destination, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException e) {
+                    throw new IOException("Results storage does not support atomic run publication: " + root, e);
+                }
+                return destination;
+            }
+        }
     }
 
     /**
@@ -149,16 +221,8 @@ public final class ResultStore {
 
     /** Loads a run folder written by {@link #save}. */
     public GradingRun load(Path dir) throws IOException {
-        if (!Files.isRegularFile(dir.resolve("scores.csv")) || !Files.isRegularFile(dir.resolve("parts.csv"))) {
-            throw new IOException("Not a saved grading run (scores.csv/parts.csv missing): " + dir.toAbsolutePath());
-        }
-        Properties meta = new Properties();
+        Properties meta = publishedMetadata(dir);
         Path metaFile = dir.resolve("run.properties");
-        if (Files.isRegularFile(metaFile)) {
-            try (Reader in = Files.newBufferedReader(metaFile, StandardCharsets.UTF_8)) {
-                meta.load(in);
-            }
-        }
 
         Map<String, List<TestCaseResult>> testsByPart = new HashMap<>();
         Path testsFile = dir.resolve("tests.csv");
@@ -242,7 +306,7 @@ public final class ResultStore {
         try (Stream<Path> dirs = Files.list(root)) {
             return dirs.filter(Files::isDirectory)
                     .filter(d -> RUN_DIR.matcher(d.getFileName().toString()).matches())
-                    .filter(d -> Files.isRegularFile(d.resolve("scores.csv")))
+                    .filter(ResultStore::isPublished)
                     .sorted(Comparator.comparing((Path d) -> d.getFileName().toString()).reversed())
                     .collect(Collectors.toList());
         }
@@ -255,14 +319,111 @@ public final class ResultStore {
     /** Resolves a run id (or a path to a run folder) to its folder. */
     public Path resolveRun(String idOrPath) throws IOException {
         Path asPath = Path.of(idOrPath);
-        if (Files.isRegularFile(asPath.resolve("scores.csv"))) {
+        if (isPublished(asPath)) {
             return asPath;
         }
         Path inRoot = root.resolve(idOrPath);
-        if (Files.isRegularFile(inRoot.resolve("scores.csv"))) {
+        if (isPublished(inRoot)) {
             return inRoot;
         }
         throw new IOException("No saved run '" + idOrPath + "' in " + root.toAbsolutePath());
+    }
+
+    // AI-assisted with Codex: discovery and direct loads reject private stages; legacy complete CSV pairs still load.
+    private static Properties publishedMetadata(Path dir) throws IOException {
+        if (!Files.isDirectory(dir) || dir.getFileName() == null
+                || dir.getFileName().toString().startsWith(PENDING_PREFIX)
+                || (dir.toRealPath().getFileName() != null
+                    && dir.toRealPath().getFileName().toString().startsWith(PENDING_PREFIX))) {
+            throw new IOException("Not a saved grading run (missing or unpublished folder): " + dir.toAbsolutePath());
+        }
+        if (!Files.isRegularFile(dir.resolve("scores.csv")) || !Files.isRegularFile(dir.resolve("parts.csv"))) {
+            throw new IOException("Not a saved grading run (scores.csv/parts.csv missing): " + dir.toAbsolutePath());
+        }
+        Properties meta = new Properties();
+        Path metadata = dir.resolve("run.properties");
+        if (Files.isRegularFile(metadata)) {
+            try (Reader in = Files.newBufferedReader(metadata, StandardCharsets.UTF_8)) {
+                meta.load(in);
+            } catch (IllegalArgumentException e) {
+                throw new IOException("Invalid saved-run metadata: " + metadata, e);
+            }
+        }
+        String version = meta.getProperty("storage.version");
+        if (version != null && (!STORAGE_VERSION.equals(version)
+                || !"complete".equals(meta.getProperty("storage.state"))
+                || !Files.isRegularFile(dir.resolve("tests.csv"))
+                || (meta.containsKey("arrangement.report")
+                    && (!"arrangement-report.csv".equals(meta.getProperty("arrangement.report"))
+                        || !Files.isRegularFile(dir.resolve("arrangement-report.csv")))))) {
+            throw new IOException("Saved grading run is incomplete or has unsupported storage metadata: " + dir.toAbsolutePath());
+        }
+        return meta;
+    }
+
+    private static boolean isPublished(Path dir) {
+        try {
+            publishedMetadata(dir);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    // AI-assisted with Codex: reject names that escape or collide after raw-output filename conversion.
+    private static void validateStorageNames(GradingRun run) throws IOException {
+        if (run.runId() == null || !run.runId().matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+            throw new IOException("Invalid saved run identifier: " + run.runId());
+        }
+        Set<String> students = new HashSet<>();
+        Map<String, String> rawPathOwners = new HashMap<>();
+        Set<String> nonemptyRawPaths = new HashSet<>();
+        for (StudentResult student : run.students()) {
+            if (student.username() == null || student.username().isBlank()) {
+                throw new IOException("Invalid saved student identity: " + student.username());
+            }
+            if (!students.add(student.username().toLowerCase(Locale.ROOT))) {
+                throw new IOException("Student identities collide in saved results: " + student.username());
+            }
+            Set<String> parts = new HashSet<>();
+            for (PartResult part : student.parts()) {
+                if (part.part() == null || part.part().isBlank()) {
+                    throw new IOException("Invalid saved part identity for " + student.username() + ": " + part.part());
+                }
+                if (!parts.add(part.part().toLowerCase(Locale.ROOT))) {
+                    throw new IOException("Part names collide in saved results for " + student.username() + ": " + part.part());
+                }
+                boolean hasRaw = !part.rawOutput().isEmpty();
+                if (hasRaw) {
+                    storageName(student.username());
+                    storageName(part.part());
+                }
+                // Empty raw outputs need no filename, but must not inherit another result's file on reload.
+                String rawPath = safe(student.username()).replaceFirst("[.]+$", "").toLowerCase(Locale.ROOT)
+                        + "/" + safe(part.part()).toLowerCase(Locale.ROOT) + ".txt";
+                String previous = rawPathOwners.putIfAbsent(rawPath, student.username());
+                if (previous != null && (hasRaw || nonemptyRawPaths.contains(rawPath))) {
+                    throw new IOException((previous.equals(student.username()) ? "Part names" : "Student names")
+                            + " collide in saved raw output for " + student.username() + ": " + part.part());
+                }
+                if (hasRaw) { nonemptyRawPaths.add(rawPath); }
+            }
+        }
+    }
+
+    private static String storageName(String name) throws IOException {
+        String converted = name == null ? "" : safe(name);
+        if (converted.isEmpty() || converted.endsWith(".")) {
+            throw new IOException("Invalid raw-output name: " + name);
+        }
+        return converted.toLowerCase(Locale.ROOT);
+    }
+
+    private static void deleteStage(Path stage) throws IOException {
+        if (!Files.exists(stage, LinkOption.NOFOLLOW_LINKS)) { return; }
+        try (Stream<Path> paths = Files.walk(stage)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) { Files.delete(path); }
+        }
     }
 
     private static List<Map<String, String>> records(Path file) throws IOException {
