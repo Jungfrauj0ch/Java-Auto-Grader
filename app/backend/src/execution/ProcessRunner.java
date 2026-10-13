@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiConsumer;
 
 /** Runs a subprocess with bounded captured output and a wall-clock timeout. */
 public class ProcessRunner {
@@ -50,6 +51,18 @@ public class ProcessRunner {
      */
     // AI-assisted with Codex: bounded concurrent draining, process-tree cleanup and cancellation.
     public ExecutionResult run(List<String> command, Path workingDir) {
+        return run(command, workingDir, (outcome, evidence) -> { });
+    }
+
+    /**
+     * Observes one bounded snapshot after cleanup, including unsuccessful attempts, before returning
+     * or propagating failure. Outcomes are COMPLETED, FAILED, TIMEOUT, CANCELLED or NOT_STARTED.
+     * Observer failures never replace an existing subprocess failure.
+     */
+    // AI-assisted with Codex: preserve phase evidence even when an interrupted process has no return value.
+    public ExecutionResult run(List<String> command, Path workingDir,
+            BiConsumer<String, ExecutionResult> observer) {
+        Objects.requireNonNull(observer, "observer");
         if (command == null || command.isEmpty()) {
             throw new IllegalArgumentException("A subprocess command is required");
         }
@@ -59,7 +72,10 @@ public class ProcessRunner {
         OutputCollector out = null;
         OutputCollector err = null;
         boolean finished = false;
+        boolean timedOut = false;
+        boolean captureIncomplete = false;
         int exitCode = NO_EXIT_CODE;
+        Throwable failure = null;
         try {
             Process process = new ProcessBuilder(command).directory(workingDir.toFile()).start();
             tree = new ProcessTree(process);
@@ -73,6 +89,7 @@ public class ProcessRunner {
                 long remaining = timeoutNanos - (System.nanoTime() - waitStart);
                 if (remaining <= 0) {
                     finished = !process.isAlive();
+                    timedOut = !finished;
                     break;
                 }
                 if (process.waitFor(Math.min(remaining, POLL_NANOS), TimeUnit.NANOSECONDS)) {
@@ -84,29 +101,67 @@ public class ProcessRunner {
                 exitCode = process.exitValue();
             }
         } catch (IOException e) {
-            throw new IllegalStateException("Could not launch or prepare subprocess "
+            failure = new IllegalStateException("Could not launch or prepare subprocess "
                     + command.get(0) + ": " + e.getMessage(), e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            CancellationException cancelled = new CancellationException("Subprocess execution was cancelled");
+            cancelled.initCause(e);
+            failure = cancelled;
+        } catch (RuntimeException | Error e) {
+            failure = e;
         } finally {
             if (tree != null) {
-                String cleanupFailure = tree.stopAndWait();
-                // Give readers time for EOF, then close inherited pipes without an unbounded join.
-                boolean outFinished = out == null || out.finish();
-                boolean errFinished = err == null || err.finish();
-                if (cleanupFailure == null) {
-                    LIVE.remove(tree);
-                }
-                if (cleanupFailure != null || !outFinished || !errFinished) {
-                    throw new IllegalStateException(cleanupFailure != null ? cleanupFailure
-                            : "Could not finish draining subprocess output after closing its streams");
+                try {
+                    String cleanupFailure = tree.stopAndWait();
+                    // Give readers time for EOF, then close inherited pipes without an unbounded join.
+                    boolean outFinished = out == null || out.finish();
+                    boolean errFinished = err == null || err.finish();
+                    captureIncomplete = !outFinished || !errFinished;
+                    if (cleanupFailure == null) {
+                        LIVE.remove(tree);
+                    }
+                    if (cleanupFailure != null || captureIncomplete) {
+                        failure = retainFailure(failure, new IllegalStateException(cleanupFailure != null ? cleanupFailure
+                                : "Could not finish draining subprocess output after closing its streams"));
+                    }
+                } catch (RuntimeException | Error cleanupFailure) {
+                    captureIncomplete = true;
+                    failure = retainFailure(failure, cleanupFailure);
                 }
             }
         }
-        checkCancellation();
-        return new ExecutionResult(exitCode, out == null ? "" : out.text(), err == null ? "" : err.text(),
-                !finished, elapsedMillis(start),
-                (out != null && out.truncated) || (err != null && err.truncated));
+        if (failure == null && Thread.currentThread().isInterrupted()) {
+            failure = new CancellationException("Subprocess execution was cancelled");
+        }
+        ExecutionResult captured = new ExecutionResult(exitCode, out == null ? "" : out.text(),
+                err == null ? "" : err.text(), timedOut, elapsedMillis(start),
+                captureIncomplete || (out != null && out.truncated) || (err != null && err.truncated));
+        String outcome = failure != null ? tree == null ? "NOT_STARTED"
+                : failure instanceof CancellationException ? "CANCELLED" : "FAILED"
+                : timedOut ? "TIMEOUT" : exitCode == 0 ? "COMPLETED" : "FAILED";
+        try {
+            observer.accept(outcome, captured);
+        } catch (RuntimeException | Error observerFailure) {
+            failure = retainFailure(failure, observerFailure);
+        }
+        if (failure instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+        if (failure instanceof Error error) {
+            throw error;
+        }
+        return captured;
+    }
+
+    private static Throwable retainFailure(Throwable original, Throwable additional) {
+        if (original == null) {
+            return additional;
+        }
+        if (original != additional) {
+            original.addSuppressed(additional);
+        }
+        return original;
     }
 
     private static void checkCancellation() {
@@ -207,7 +262,7 @@ public class ProcessRunner {
         private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         private final InputStream input;
         private final Thread thread;
-        private boolean truncated;
+        private volatile boolean truncated;
 
         private OutputCollector(InputStream input, int limit) {
             this.input = input;

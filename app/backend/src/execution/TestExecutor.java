@@ -1,8 +1,11 @@
 package execution;
 
 import java.nio.file.Path;
+import java.util.Objects;
+import java.util.function.Consumer;
 
 import model.ExecutionResult;
+import model.ProcessEvidence;
 
 /**
  * Compiles one tester against one student's question folder and runs it.
@@ -20,4 +23,17 @@ public interface TestExecutor {
      *         this is cancellation of the batch, not a student result
      */
     ExecutionResult execute(String username, Path questionDir, Path testerFile);
+
+    /**
+     * Observes process evidence before the aggregate result is returned. Implementations that can
+     * capture interrupted phases may override this method; existing executors remain functional.
+     */
+    // AI-assisted with Codex: preserve lambda/test-executor compatibility while exposing diagnostics.
+    default ExecutionResult execute(String username, Path questionDir, Path testerFile,
+            Consumer<ProcessEvidence> observer) {
+        Objects.requireNonNull(observer, "observer");
+        ExecutionResult result = execute(username, questionDir, testerFile);
+        result.evidence().forEach(observer);
+        return result;
+    }
 }

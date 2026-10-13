@@ -12,6 +12,7 @@ import model.Anomaly;
 import model.ExecutionResult;
 import model.ExecutionStatus;
 import model.Submission;
+import model.ProcessEvidence;
 import report.diagnostics.DiagnosticEntry;
 import report.diagnostics.DiagnosticEntry.Severity;
 import report.diagnostics.RunDiagnostics;
@@ -47,14 +48,30 @@ final class DiagnosticCollector {
     }
 
     void executed(ExecutionResult result, TesterSpec spec) {
-        add(DiagnosticEntry.builder("TESTING", "EXECUTION_RESULT",
+        var entry = DiagnosticEntry.builder("TESTING", "EXECUTION_RESULT",
                     result.status() == ExecutionStatus.COMPLETED ? Severity.INFO : Severity.ERROR)
                 .student(result.username()).question(spec.question()).part(spec.part()).tester(spec.testerName())
                 .executionStatus(result.status().name()).exitCode(result.exitCode())
                 .durationMillis(result.durationMillis()).outputTruncated(result.outputTruncated())
-                .detail("Captured tester result; phase metadata may be unavailable from a legacy executor")
-                .evidence("stdout", result.stdout()).evidence("stderr", result.stderr())
-                .evidence("compiler", result.compilerOutput()).build());
+                .detail(result.evidence().isEmpty() ? "Captured tester result; individual phase metadata unavailable from this executor"
+                        : "Captured tester result; original output is retained in the compiler and execution phase records");
+        if (result.evidence().isEmpty()) {
+            entry.evidence("stdout", result.stdout()).evidence("stderr", result.stderr())
+                    .evidence("compiler", result.compilerOutput());
+        }
+        add(entry.build());
+    }
+
+    void phase(String student, TesterSpec spec, ProcessEvidence evidence) {
+        Severity severity = evidence.outcome().equals(ProcessEvidence.COMPLETED) ? Severity.INFO : Severity.ERROR;
+        if (evidence.outcome().equals(ProcessEvidence.CANCELLED)) { severity = Severity.INFO; }
+        if (severity == Severity.INFO && evidence.outputTruncated()) { severity = Severity.WARNING; }
+        add(DiagnosticEntry.builder(evidence.phase(), evidence.phase() + "_" + evidence.outcome(), severity)
+                .student(student).question(spec.question()).part(spec.part()).tester(spec.testerName())
+                .executionStatus(evidence.outcome()).exitCode(evidence.exitCode()).durationMillis(evidence.durationMillis())
+                .outputTruncated(evidence.outputTruncated()).detail(evidence.timedOut() ? "Process exceeded its time limit"
+                        : evidence.outputTruncated() ? "Captured output reached the configured size limit" : "Captured process evidence")
+                .evidence("stdout", evidence.stdout()).evidence("stderr", evidence.stderr()).build());
     }
 
     void graded(StudentResult result) {

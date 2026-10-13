@@ -218,9 +218,11 @@ public final class GradingPipeline {
                     for (TesterSpec spec : specs) {
                         checkCancelled(listener);
                         ExecutionResult execution;
-                        try { execution = runOne(submission, spec); }
+                        try { execution = runOne(submission, spec, diagnostics); }
                         catch (RuntimeException | Error problem) {
-                            diagnostics.failure("TESTING", submission.getUsername(), spec.testerName(), problem);
+                            if (!(problem instanceof CancellationException)) {
+                                diagnostics.failure("TESTING", submission.getUsername(), spec.testerName(), problem);
+                            }
                             throw problem;
                         }
                         diagnostics.executed(execution, spec);
@@ -293,7 +295,7 @@ public final class GradingPipeline {
         WorkerCleanupException(String message) { super(message); }
     }
 
-    private ExecutionResult runOne(Submission submission, TesterSpec spec) {
+    private ExecutionResult runOne(Submission submission, TesterSpec spec, DiagnosticCollector diagnostics) {
         String user = submission.getUsername();
         if (submission.getArrangedDir() == null) {
             String reason = submission.getAnomalies().stream()
@@ -304,7 +306,8 @@ public final class GradingPipeline {
                     .orElse("Submission could not be arranged");
             return ExecutionResult.notRun(user, spec.testerName(), ExecutionStatus.MISSING_SOURCE, reason);
         }
-        return executor.execute(user, submission.getArrangedDir().resolve(spec.question()), spec.testerFile());
+        return executor.execute(user, submission.getArrangedDir().resolve(spec.question()), spec.testerFile(),
+                evidence -> diagnostics.phase(user, spec, evidence));
     }
 
     private static void checkCancelled(PipelineListener listener) {
