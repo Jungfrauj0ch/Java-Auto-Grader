@@ -9,6 +9,11 @@ import grading.StudentResult;
  */
 public interface PipelineListener {
 
+    /** Typed stage callback; existing text listeners remain compatible. */
+    default void stage(PipelineStage stage) {
+        stage(stage.displayName());
+    }
+
     /** A new stage started, e.g. "Arranging submissions". */
     default void stage(String name) {
     }

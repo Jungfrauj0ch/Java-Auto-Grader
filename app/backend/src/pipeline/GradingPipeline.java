@@ -35,7 +35,7 @@ import validation.ArrangementPipeline;
  * Runs the whole batch: arrange submissions, find testers, run every tester for
  * every student, grade, and save the results.
  *
- * <p>Skeleton of the Main Controller. It calls each module through its public
+ * <p>Main controller. It calls each module through its public
  * entry point so modules can be swapped without touching the user interfaces,
  * which only see {@link #run} and {@link PipelineListener}.
  */
@@ -77,33 +77,84 @@ public final class GradingPipeline {
     }
 
     public Result run(PipelineListener listener) throws IOException {
-        listener.stage("Preparing inputs");
-        try (PreparedInputs prepared = PreparedInputs.prepare(config, settings, testersOverride, listener);
-                RunWorkspace workspace = RunWorkspace.create(config, prepared.archives, listener)) {
-            listener.log("Found " + prepared.archives.size() + " submission(s) in " + config.submissionsDir());
+        return run(listener, new RunControl());
+    }
+
+    /** AI-assisted with Codex: one terminal outcome, with cleanup after all work has stopped. */
+    public Result run(PipelineListener listener, RunControl control) throws IOException {
+        Objects.requireNonNull(listener);
+        Objects.requireNonNull(control).start();
+        PipelineEvents events = new PipelineEvents(listener, control);
+        PreparedInputs prepared = null;
+        RunWorkspace workspace = null;
+        PipelineStage outcome = PipelineStage.FAILED;
+        Throwable failure = null;
+        try {
+            events.stage(PipelineStage.PREPARING);
+            checkCancelled(events);
+            prepared = PreparedInputs.prepare(config, settings, testersOverride, events);
+            workspace = RunWorkspace.create(config, prepared.archives, events);
+            events.log("Found " + prepared.archives.size() + " submission(s) in " + config.submissionsDir());
             MarkingScheme scheme = prepared.scheme;
             for (TesterSpec spec : scheme.allParts()) {
-                listener.log(String.format("  %-6s %-12s %d test(s), %s mark(s)", spec.part(), spec.testerName(),
+                events.log(String.format("  %-6s %-12s %d test(s), %s mark(s)", spec.part(), spec.testerName(),
                         spec.testCount(), Double.isNaN(spec.maxMarks()) ? "unknown" : fmt(spec.maxMarks())));
             }
-            scheme.partsWithUnknownMax().forEach(spec -> listener.warn("Maximum marks for " + spec.part()
+            scheme.partsWithUnknownMax().forEach(spec -> events.warn("Maximum marks for " + spec.part()
                     + " could not be read from " + spec.testerFile().getFileName() + "; set grading.max."
                     + spec.part() + " in the config"));
-            listener.log("Marking scheme: " + scheme.allParts().size() + " tester(s), " + fmt(scheme.maxTotal())
+            events.log("Marking scheme: " + scheme.allParts().size() + " tester(s), " + fmt(scheme.maxTotal())
                     + " marks in total");
-            listener.stage("Arranging submissions");
-            listener.log("Run workspace: " + workspace.work);
-            listener.log("Arranged submissions: " + workspace.arranged);
-            List<Submission> submissions = arrange(workspace.archives, workspace.config, listener);
-            listener.stage("Running testers");
-            List<StudentResult> results = execute(submissions, scheme, prepared.roster, listener);
-            listener.stage("Saving results");
+            checkCancelled(events);
+            events.stage(PipelineStage.ARRANGING);
+            events.log("Run workspace: " + workspace.work);
+            events.log("Arranged submissions: " + workspace.arranged);
+            List<Submission> submissions = arrange(workspace.archives, workspace.config, events);
+            checkCancelled(events);
+            events.stage(PipelineStage.TESTING);
+            List<StudentResult> results = execute(submissions, scheme, prepared.roster, events);
+            checkCancelled(events);
+            control.beginSaving();
+            events.stage(PipelineStage.SAVING);
             GradingRun run = GradingRun.create(config.submissionsDir().toAbsolutePath().toString(), results);
             Path saved = persistence.save(run, workspace.config.reportFile());
             workspace.retain();
             run = new GradingRun(saved.getFileName().toString(), run.createdAt(), run.source(), run.students());
-            listener.log("Results saved to " + saved.toAbsolutePath());
+            events.log("Results saved to " + saved.toAbsolutePath());
+            outcome = PipelineStage.COMPLETED;
             return new Result(run, saved, scheme, settings);
+        } catch (CancellationException cancelled) {
+            failure = cancelled;
+            outcome = PipelineStage.CANCELLED;
+            throw cancelled;
+        } catch (IOException | RuntimeException problem) {
+            if (!control.isSaving() && (events.isCancelled() || Thread.currentThread().isInterrupted())) {
+                CancellationException cancelled = new CancellationException("Grading was cancelled");
+                cancelled.initCause(problem);
+                failure = cancelled;
+                outcome = PipelineStage.CANCELLED;
+                throw cancelled;
+            }
+            PipelineException contextual = new PipelineException(events.currentStage(), problem);
+            failure = contextual;
+            throw contextual;
+        } catch (Error error) {
+            failure = error;
+            throw error;
+        } finally {
+            close(workspace, events, failure);
+            close(prepared, events, failure);
+            control.finish();
+            events.stage(outcome);
+        }
+    }
+
+    private static void close(AutoCloseable resource, PipelineListener listener, Throwable failure) {
+        if (resource == null) { return; }
+        try { resource.close(); }
+        catch (Exception cleanup) {
+            if (failure != null) { failure.addSuppressed(cleanup); }
+            listener.warn("Could not remove run scratch files: " + cleanup.getMessage());
         }
     }
 
@@ -146,8 +197,10 @@ public final class GradingPipeline {
                     for (TesterSpec spec : specs) {
                         checkCancelled(listener);
                         runs.add(runOne(submission, spec));
-                        listener.progress(steps.incrementAndGet(), totalSteps,
-                                submission.getUsername() + " " + spec.testerName());
+                        synchronized (listener) {
+                            listener.progress(steps.incrementAndGet(), totalSteps,
+                                    submission.getUsername() + " " + spec.testerName());
+                        }
                     }
                     StudentResult result = engine.grade(submission.getUsername(),
                             roster.sectionOf(submission.getUsername()), runs, submission.getAnomalies());
