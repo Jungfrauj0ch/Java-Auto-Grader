@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -53,6 +54,7 @@ public final class GradingPipeline {
     private final GraderSettings settings;
     private final Path testersOverride;
     private final TestExecutor executor;
+    private final RunPersistence persistence;
 
     /**
      * @param config          loaded config
@@ -60,11 +62,19 @@ public final class GradingPipeline {
      *                        {@code tester.folder}; null to search
      */
     public GradingPipeline(AppConfig config, Path testersOverride) {
-        this.config = config;
+        this(config, testersOverride, null, null);
+    }
+
+    /** AI-assisted with Codex: inject module boundaries without changing production callers. */
+    public GradingPipeline(AppConfig config, Path testersOverride,
+            TestExecutor executor, RunPersistence persistence) {
+        this.config = Objects.requireNonNull(config);
         this.settings = GraderSettings.from(config);
         this.testersOverride = testersOverride;
-        this.executor = new ProcessTestExecutor(settings.runTimeout(), settings.compileTimeout(),
-                settings.maxOutputBytes());
+        this.executor = executor != null ? executor
+                : new ProcessTestExecutor(settings.runTimeout(), settings.compileTimeout(), settings.maxOutputBytes());
+        this.persistence = persistence != null ? persistence
+                : (run, report) -> new ResultStore(settings.resultsDir()).save(run);
     }
 
     public GraderSettings settings() {
@@ -72,7 +82,7 @@ public final class GradingPipeline {
     }
 
     /** Outcome of a run: the graded results and the folder they were saved to. */
-    public record Result(GradingRun run, Path savedTo, MarkingScheme scheme) {
+    public record Result(GradingRun run, Path savedTo, MarkingScheme scheme, GraderSettings settings) {
     }
 
     public Result run(PipelineListener listener) throws IOException {
@@ -108,9 +118,10 @@ public final class GradingPipeline {
 
         listener.stage("Saving results");
         GradingRun run = GradingRun.create(config.submissionsDir().toAbsolutePath().toString(), results);
-        Path saved = new ResultStore(settings.resultsDir()).save(run);
+        Path saved = persistence.save(run, config.reportFile());
+        run = new GradingRun(saved.getFileName().toString(), run.createdAt(), run.source(), run.students());
         listener.log("Results saved to " + saved.toAbsolutePath());
-        return new Result(run, saved, scheme);
+        return new Result(run, saved, scheme, settings);
     }
 
     private List<Path> findArchives(Path source) throws IOException {
