@@ -6,9 +6,9 @@ import java.util.Set;
 /** Normalizes legacy launcher arguments without reading config or starting a grading run. */
 public final class LaunchArguments {
     private static final Set<String> COMMANDS = Set.of("menu", "run", "report", "questions", "ranking",
-            "student", "runs", "export", "export-scoresheet", "gui", "help");
+            "student", "runs", "diagnostics", "export", "export-scoresheet", "gui", "help");
     private static final Set<String> VALUE_OPTIONS = Set.of("-c", "--config", "-s", "--submissions",
-            "-t", "--testers", "-r", "--results", "--run", "--section", "--template");
+            "-t", "--testers", "-r", "--results", "--run", "--section", "--template", "--student", "--attempt");
 
     private LaunchArguments() { }
 

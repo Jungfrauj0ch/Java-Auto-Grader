@@ -25,6 +25,10 @@ import pipeline.PipelineListener;
 import report.scoresheet.ExportPreview;
 import report.scoresheet.ScoresheetExporter;
 import report.scoresheet.ScoresheetTemplate;
+import report.diagnostics.DiagnosticEntry;
+import report.diagnostics.DiagnosticsFormatter;
+import report.diagnostics.DiagnosticsIO;
+import report.diagnostics.RunDiagnostics;
 import ui.gui.GraderGui;
 import ui.LaunchOptions;
 
@@ -49,6 +53,7 @@ public final class GraderCli {
             "  ranking              Students ranked by total, with percentile and z-score",
             "  student <username>   One student's marks, test by test",
             "  runs                 List saved runs",
+            "  diagnostics          View saved diagnostics without grading again",
             "  export <file.csv>    Write a run's marks sheet to a CSV file",
             "  export-scoresheet <file.csv>  Fill a course scoresheet template from a saved run",
             "  gui                  Open the graphical interface",
@@ -61,6 +66,10 @@ public final class GraderCli {
             "  -r, --results <dir>       Where runs are saved (default results.dir in the config)",
             "      --run <id>            Saved run to read (default: the latest)",
             "      --section <name>      Only include this section in analytics",
+            "      --student <username>  Diagnostics for this exact username (case insensitive)",
+            "      --details             Include captured evidence text in diagnostics",
+            "      --attempt <dir>       Read an attempt's diagnostics directly, without loading config",
+            "                           These three flags require diagnostics; --attempt excludes --run",
             "      --template <file.csv> Course export template (fallback: scoresheet.template)",
             "      --check               Preview course export without writing a file",
             "      --overwrite           Allow course export to replace an existing destination",
@@ -72,6 +81,8 @@ public final class GraderCli {
             "  grade run -s data/student-submission -t data/Tester-Files",
             "  grade student ping.lee.2023",
             "  grade report --section G1",
+            "  grade diagnostics --run 20261014-120000 --student ping.lee.2023 --details",
+            "  grade diagnostics --attempt output/results/.attempts/<attempt-id>",
             "  grade export-scoresheet output/course.csv --template course-template.csv --check",
             "  grade export-scoresheet output/course.csv --template course-template.csv",
             "",
@@ -93,6 +104,9 @@ public final class GraderCli {
     private String scoresheetTemplate;
     private boolean scoresheetCheck;
     private boolean scoresheetOverwrite;
+    private String diagnosticsStudent;
+    private String diagnosticsAttempt;
+    private boolean diagnosticsDetails;
 
     GraderCli(PrintStream out, PrintStream err) {
         this(out, err, GraderGui::launch);
@@ -131,6 +145,9 @@ public final class GraderCli {
                     case "--template" -> scoresheetTemplate = value(args, ++i, arg);
                     case "--check" -> scoresheetCheck = true;
                     case "--overwrite" -> scoresheetOverwrite = true;
+                    case "--student" -> diagnosticsStudent = value(args, ++i, arg);
+                    case "--attempt" -> diagnosticsAttempt = value(args, ++i, arg);
+                    case "--details" -> diagnosticsDetails = true;
                     case "-v", "--verbose" -> verbose = true;
                     case "-h", "--help" -> positional.add(0, "help");
                     default -> {
@@ -146,6 +163,13 @@ public final class GraderCli {
             if (!command.equals("export-scoresheet")
                     && (scoresheetTemplate != null || scoresheetCheck || scoresheetOverwrite)) {
                 throw new UsageException("--template, --check and --overwrite are only valid with export-scoresheet");
+            }
+            if (!command.equals("diagnostics")
+                    && (diagnosticsStudent != null || diagnosticsAttempt != null || diagnosticsDetails)) {
+                throw new UsageException("--student, --attempt and --details are only valid with diagnostics");
+            }
+            if (diagnosticsAttempt != null && runId != null) {
+                throw new UsageException("--attempt and --run cannot be used together");
             }
             return dispatch(command, rest);
 
@@ -187,6 +211,12 @@ public final class GraderCli {
             case "runs":
                 report.runs(store().listRuns());
                 return 0;
+            case "diagnostics":
+                if (!rest.isEmpty()) {
+                    throw new UsageException("diagnostics accepts --run <id> or --attempt <dir>, not positional arguments");
+                }
+                showDiagnostics();
+                return 0;
             case "export":
                 if (rest.isEmpty()) {
                     throw new UsageException("export needs a file name, e.g. grade export marks.csv");
@@ -227,6 +257,48 @@ public final class GraderCli {
 
     private void showReport(GradingRun run) throws IOException {
         report.overview(analytics(run), run);
+    }
+
+    // AI-assisted with Codex: inspect immutable saved evidence independently of grading and current inputs.
+    private void showDiagnostics() throws IOException {
+        if (diagnosticsStudent != null && diagnosticsStudent.isBlank()) {
+            throw new UsageException("--student needs a nonblank exact username");
+        }
+        if (diagnosticsAttempt != null && diagnosticsAttempt.isBlank()) {
+            throw new UsageException("--attempt needs a nonblank diagnostics folder");
+        }
+        Path folder;
+        RunDiagnostics diagnostics;
+        if (diagnosticsAttempt != null) {
+            folder = Path.of(diagnosticsAttempt);
+            diagnostics = DiagnosticsIO.read(folder);
+        } else {
+            ResultStore store = store();
+            folder = runDirectory(store);
+            diagnostics = store.loadDiagnostics(folder);
+        }
+        out.println("Diagnostics folder: " + folder.toAbsolutePath().normalize());
+        if (section != null) {
+            out.println("--section only affects analytics; use --student to filter diagnostics.");
+        }
+        java.util.function.Predicate<DiagnosticEntry> include = entry -> diagnosticsStudent == null
+                || entry.student().equalsIgnoreCase(diagnosticsStudent);
+        if (diagnosticsStudent != null) {
+            out.println("Student filter (exact username): " + diagnosticsStudent);
+        }
+        out.print(DiagnosticsFormatter.format(diagnostics, include));
+        if (diagnosticsStudent != null && diagnostics.entries().stream().noneMatch(include)) {
+            out.println("No diagnostic records match this username. This does not establish that the student was issue-free.");
+        }
+        if (diagnosticsDetails) {
+            for (int i = 0; i < diagnostics.entries().size(); i++) {
+                DiagnosticEntry entry = diagnostics.entries().get(i);
+                if (include.test(entry)) {
+                    out.println("\nCaptured details for record " + (i + 1) + ":");
+                    out.print(DiagnosticsFormatter.entryDetails(entry));
+                }
+            }
+        }
     }
 
     private boolean showStudent(GradingRun run, String username) throws IOException {
@@ -438,6 +510,7 @@ public final class GraderCli {
                 out.println("  8) Export marks sheet (CSV)");
                 out.println("  9) Open the GUI");
                 out.println(" 10) Export course scoresheet (CSV)");
+                out.println(" 11) View saved diagnostics");
                 out.println("  0) Exit");
                 String choice = ask("Choose", "1");
                 if (choice == null || choice.equals("0") || choice.equalsIgnoreCase("q")) {
@@ -468,7 +541,8 @@ public final class GraderCli {
                             out.println("GUI opened in a new window. It stays open after you exit the menu.");
                         }
                         case "10" -> exportCourseScoresheet();
-                        default -> err.println("Please enter a number from 0 to 10.");
+                        case "11" -> showDiagnostics();
+                        default -> err.println("Please enter a number from 0 to 11.");
                     }
                 } catch (IOException | IllegalStateException | IllegalArgumentException e) {
                     err.println("Error: " + e.getMessage());
