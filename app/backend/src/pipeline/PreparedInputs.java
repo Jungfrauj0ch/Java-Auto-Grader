@@ -84,7 +84,7 @@ final class PreparedInputs implements AutoCloseable {
             MarkingScheme scheme = MarkingScheme.build(testerFiles, config);
             Roster roster = Roster.load(settings.rosterFile());
             if (settings.rosterFile() != null && roster.size() == 0) {
-                listener.warn("Roster " + settings.rosterFile() + " is missing or empty; every student is " + Roster.UNASSIGNED);
+                listener.warn("ROSTER_UNAVAILABLE", "Roster " + settings.rosterFile() + " is missing or empty; every student is " + Roster.UNASSIGNED);
             }
             return new PreparedInputs(archives, scheme, roster, scratch);
         } catch (IOException | RuntimeException | Error failure) {
@@ -146,7 +146,7 @@ final class PreparedInputs implements AutoCloseable {
                 if (Files.mismatch(existing, file) != -1) {
                     throw new IOException("Conflicting tester copies: " + existing + " and " + file);
                 }
-                listener.warn("Ignoring identical duplicate tester: " + file);
+                listener.warn("IDENTICAL_TESTER_COPY", "Ignoring identical duplicate tester: " + file);
             }
         }
         if (selected.isEmpty()) { throw new IOException("No *" + suffix + " files in " + root); }

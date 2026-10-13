@@ -32,6 +32,7 @@ import model.ExecutionStatus;
 import model.Submission;
 import report.ArrangementReport;
 import validation.ArrangementPipeline;
+import report.diagnostics.RunDiagnostics;
 
 /**
  * Runs the whole batch: arrange submissions, find testers, run every tester for
@@ -75,7 +76,11 @@ public final class GradingPipeline {
     }
 
     /** Outcome of a run: the graded results and the folder they were saved to. */
-    public record Result(GradingRun run, Path savedTo, MarkingScheme scheme, GraderSettings settings) {
+    public record Result(GradingRun run, Path savedTo, MarkingScheme scheme, GraderSettings settings,
+            RunDiagnostics diagnostics) {
+        public Result(GradingRun run, Path savedTo, MarkingScheme scheme, GraderSettings settings) {
+            this(run, savedTo, scheme, settings, null);
+        }
     }
 
     public Result run(PipelineListener listener) throws IOException {
@@ -86,7 +91,8 @@ public final class GradingPipeline {
     public Result run(PipelineListener listener, RunControl control) throws IOException {
         Objects.requireNonNull(listener);
         Objects.requireNonNull(control).start();
-        PipelineEvents events = new PipelineEvents(listener, control);
+        DiagnosticCollector diagnostics = new DiagnosticCollector(config.submissionsDir().toAbsolutePath().toString());
+        PipelineEvents events = new PipelineEvents(listener, control, diagnostics);
         PreparedInputs prepared = null;
         RunWorkspace workspace = null;
         PipelineStage outcome = PipelineStage.FAILED;
@@ -102,7 +108,7 @@ public final class GradingPipeline {
                 events.log(String.format("  %-6s %-12s %d test(s), %s mark(s)", spec.part(), spec.testerName(),
                         spec.testCount(), Double.isNaN(spec.maxMarks()) ? "unknown" : fmt(spec.maxMarks())));
             }
-            scheme.partsWithUnknownMax().forEach(spec -> events.warn("Maximum marks for " + spec.part()
+            scheme.partsWithUnknownMax().forEach(spec -> events.warn("UNKNOWN_MAXIMUM", "Maximum marks for " + spec.part()
                     + " could not be read from " + spec.testerFile().getFileName() + "; set grading.max."
                     + spec.part() + " in the config"));
             events.log("Marking scheme: " + scheme.allParts().size() + " tester(s), " + fmt(scheme.maxTotal())
@@ -111,10 +117,10 @@ public final class GradingPipeline {
             events.stage(PipelineStage.ARRANGING);
             events.log("Run workspace: " + workspace.work);
             events.log("Arranged submissions: " + workspace.arranged);
-            List<Submission> submissions = arrange(workspace.archives, workspace.config, events);
+            List<Submission> submissions = arrange(workspace.archives, workspace.config, events, diagnostics);
             checkCancelled(events);
             events.stage(PipelineStage.TESTING);
-            List<StudentResult> results = execute(submissions, scheme, prepared.roster, events);
+            List<StudentResult> results = execute(submissions, scheme, prepared.roster, events, diagnostics);
             checkCancelled(events);
             control.beginSaving();
             events.stage(PipelineStage.SAVING);
@@ -124,7 +130,7 @@ public final class GradingPipeline {
             run = new GradingRun(saved.getFileName().toString(), run.createdAt(), run.source(), run.students());
             events.log("Results saved to " + saved.toAbsolutePath());
             outcome = PipelineStage.COMPLETED;
-            return new Result(run, saved, scheme, settings);
+            return new Result(run, saved, scheme, settings, diagnostics.snapshot(run.runId(), RunDiagnostics.Outcome.COMPLETED));
         } catch (CancellationException cancelled) {
             failure = cancelled;
             outcome = PipelineStage.CANCELLED;
@@ -166,12 +172,14 @@ public final class GradingPipeline {
         }
     }
 
-    private List<Submission> arrange(List<Path> archives, AppConfig runConfig, PipelineListener listener) throws IOException {
+    private List<Submission> arrange(List<Path> archives, AppConfig runConfig, PipelineListener listener,
+            DiagnosticCollector diagnostics) throws IOException {
         ArrangementPipeline arranger = new ArrangementPipeline(runConfig);
         List<Submission> submissions = new ArrayList<>();
         for (int i = 0; i < archives.size(); i++) {
             checkCancelled(listener);
             Submission submission = arranger.process(archives.get(i));
+            diagnostics.arranged(submission);
             checkCancelled(listener);
             submissions.add(submission);
             long problems = submission.getAnomalies().stream().filter(a -> !a.autoFixed()).count();
@@ -186,7 +194,7 @@ public final class GradingPipeline {
     }
 
     private List<StudentResult> execute(List<Submission> submissions, MarkingScheme scheme, Roster roster,
-            PipelineListener listener) throws IOException {
+            PipelineListener listener, DiagnosticCollector diagnostics) throws IOException {
 
         GradingEngine engine = new GradingEngine(scheme);
         List<TesterSpec> specs = scheme.allParts();
@@ -209,7 +217,14 @@ public final class GradingPipeline {
                     List<ExecutionResult> runs = new ArrayList<>();
                     for (TesterSpec spec : specs) {
                         checkCancelled(listener);
-                        runs.add(runOne(submission, spec));
+                        ExecutionResult execution;
+                        try { execution = runOne(submission, spec); }
+                        catch (RuntimeException | Error problem) {
+                            diagnostics.failure("TESTING", submission.getUsername(), spec.testerName(), problem);
+                            throw problem;
+                        }
+                        diagnostics.executed(execution, spec);
+                        runs.add(execution);
                         checkCancelled(listener);
                         synchronized (listener) {
                             listener.progress(steps.incrementAndGet(), totalSteps,
@@ -219,6 +234,7 @@ public final class GradingPipeline {
                     checkCancelled(listener);
                     StudentResult result = engine.grade(submission.getUsername(),
                             roster.sectionOf(submission.getUsername()), runs, submission.getAnomalies());
+                    diagnostics.graded(result);
                     listener.graded(result, graded.incrementAndGet(), submissions.size());
                     return result;
                 }));

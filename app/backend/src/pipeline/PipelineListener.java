@@ -28,6 +28,9 @@ public interface PipelineListener {
     default void warn(String message) {
     }
 
+    /** A stable diagnostic code; old UI listeners still receive the readable message. */
+    default void warn(String code, String message) { warn(message); }
+
     /** A student finished grading. */
     default void graded(StudentResult result, int done, int total) {
     }
