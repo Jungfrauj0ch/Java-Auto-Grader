@@ -8,6 +8,8 @@ import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -128,7 +130,13 @@ public final class GradingPipeline {
             outcome = PipelineStage.CANCELLED;
             throw cancelled;
         } catch (IOException | RuntimeException problem) {
-            if (!control.isSaving() && (events.isCancelled() || Thread.currentThread().isInterrupted())) {
+            if (problem instanceof WorkerCleanupException && workspace != null) {
+                workspace.retain();
+                if (prepared != null) { prepared.retain(); }
+                events.warn("Workers have not stopped; keeping their private workspace: " + workspace.work);
+            }
+            if (!(problem instanceof WorkerCleanupException) && !control.isSaving()
+                    && (events.isCancelled() || Thread.currentThread().isInterrupted())) {
                 CancellationException cancelled = new CancellationException("Grading was cancelled");
                 cancelled.initCause(problem);
                 failure = cancelled;
@@ -164,12 +172,14 @@ public final class GradingPipeline {
         for (int i = 0; i < archives.size(); i++) {
             checkCancelled(listener);
             Submission submission = arranger.process(archives.get(i));
+            checkCancelled(listener);
             submissions.add(submission);
             long problems = submission.getAnomalies().stream().filter(a -> !a.autoFixed()).count();
             listener.progress(i + 1, archives.size(), submission.getUsername()
                     + (submission.getAnomalies().isEmpty() ? "" : " (" + submission.getAnomalies().size()
                             + " issue(s), " + problems + " need attention)"));
         }
+        checkCancelled(listener);
         new ArrangementReport(System.out).writeCsv(submissions, runConfig.reportFile());
         listener.log("Arrangement report: " + runConfig.reportFile().toAbsolutePath());
         return submissions;
@@ -189,19 +199,24 @@ public final class GradingPipeline {
             t.setDaemon(true);
             return t;
         });
+        List<Future<StudentResult>> futures = new ArrayList<>();
+        ExecutorCompletionService<StudentResult> completed = new ExecutorCompletionService<>(pool);
+        Throwable failure = null;
         try {
-            List<Future<StudentResult>> futures = new ArrayList<>();
             for (Submission submission : submissions) {
-                futures.add(pool.submit(() -> {
+                checkCancelled(listener);
+                futures.add(completed.submit(() -> {
                     List<ExecutionResult> runs = new ArrayList<>();
                     for (TesterSpec spec : specs) {
                         checkCancelled(listener);
                         runs.add(runOne(submission, spec));
+                        checkCancelled(listener);
                         synchronized (listener) {
                             listener.progress(steps.incrementAndGet(), totalSteps,
                                     submission.getUsername() + " " + spec.testerName());
                         }
                     }
+                    checkCancelled(listener);
                     StudentResult result = engine.grade(submission.getUsername(),
                             roster.sectionOf(submission.getUsername()), runs, submission.getAnomalies());
                     listener.graded(result, graded.incrementAndGet(), submissions.size());
@@ -209,21 +224,57 @@ public final class GradingPipeline {
                 }));
             }
             List<StudentResult> results = new ArrayList<>();
-            for (Future<StudentResult> future : futures) {
-                results.add(future.get());
+            while (results.size() < submissions.size()) {
+                checkCancelled(listener);
+                Future<StudentResult> next = completed.poll(100, TimeUnit.MILLISECONDS);
+                if (next != null) { results.add(next.get()); }
             }
+            checkCancelled(listener);
             return results;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new CancellationException("Grading was interrupted");
+            CancellationException cancelled = new CancellationException("Grading was interrupted");
+            cancelled.initCause(e);
+            failure = cancelled;
+            throw cancelled;
         } catch (ExecutionException e) {
-            if (e.getCause() instanceof CancellationException cancelled) {
-                throw cancelled;
-            }
+            failure = e.getCause();
+            if (e.getCause() instanceof CancellationException cancelled) { throw cancelled; }
+            if (e.getCause() instanceof Error error) { throw error; }
             throw new IOException("Grading failed: " + e.getCause(), e.getCause());
+        } catch (RuntimeException | Error problem) {
+            failure = problem;
+            throw problem;
         } finally {
+            futures.forEach(f -> f.cancel(true));
             pool.shutdownNow();
+            if (!awaitWorkers(pool)) {
+                WorkerCleanupException cleanup = new WorkerCleanupException(
+                        "Grading workers did not stop within 10 seconds; no completed run was saved");
+                if (failure != null) { cleanup.addSuppressed(failure); }
+                throw cleanup;
+            }
         }
+    }
+
+    /** Wait for resource owners before any workspace deletion, retaining the caller's interrupt. */
+    private static boolean awaitWorkers(ExecutorService pool) {
+        boolean interrupted = Thread.interrupted();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        try {
+            while (!pool.isTerminated()) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) { return false; }
+                try { pool.awaitTermination(remaining, TimeUnit.NANOSECONDS); }
+                catch (InterruptedException e) { interrupted = true; }
+            }
+            return true;
+        } finally { if (interrupted) { Thread.currentThread().interrupt(); } }
+    }
+
+    private static final class WorkerCleanupException extends IOException {
+        private static final long serialVersionUID = 1L;
+        WorkerCleanupException(String message) { super(message); }
     }
 
     private ExecutionResult runOne(Submission submission, TesterSpec spec) {

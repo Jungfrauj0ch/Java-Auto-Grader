@@ -68,6 +68,10 @@ public final class PipelineWorkspaceTest {
                 RunWorkspace.validateIdentities(List.of(Path.of("2023-2024-amy.2025.zip"), Path.of("amy.2025.zip")));
                 throw new AssertionError("term prefix collision accepted");
             } catch (IOException expected) { checks++; }
+            try {
+                RunWorkspace.validateIdentities(List.of(Path.of(" 2023-2024-Amy.2025.zip"), Path.of("amy.2025.zip")));
+                throw new AssertionError("trimmed term prefix collision accepted");
+            } catch (IOException expected) { checks++; }
         }
         try (PipelineFixture f = new PipelineFixture()) {
             f.student("student.example.2025");

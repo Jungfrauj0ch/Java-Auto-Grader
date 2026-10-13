@@ -32,7 +32,7 @@ final class RunWorkspace implements AutoCloseable {
             String name = archive.getFileName().toString().replaceFirst("(?i)\\.zip$", "");
             String folder = name.toLowerCase(Locale.ROOT).replaceFirst("[. ]+$", "");
             Path previous = folderNames.putIfAbsent(folder, archive);
-            String identity = name.replaceFirst("^\\d{4}-\\d{4}-", "").trim().toLowerCase(Locale.ROOT);
+            String identity = name.trim().toLowerCase(Locale.ROOT).replaceFirst("^\\d{4}-\\d{4}-", "");
             Path sameStudent = identities.putIfAbsent(identity, archive);
             if (previous != null || sameStudent != null) {
                 throw new IOException("Ambiguous submissions for the same identity or folder: "

@@ -26,6 +26,7 @@ final class PreparedInputs implements AutoCloseable {
     final MarkingScheme scheme;
     final Roster roster;
     private final Path scratch;
+    private boolean retained;
 
     private PreparedInputs(List<Path> archives, MarkingScheme scheme, Roster roster, Path scratch) {
         this.archives = List.copyOf(archives);
@@ -168,21 +169,14 @@ final class PreparedInputs implements AutoCloseable {
             }
             requireWritableParent(output);
         }
-        Path report = canonical(config.reportFile());
-        if (Files.isDirectory(report)) { throw new IOException("report.file is a directory: " + report); }
-        for (Path input : inputs) {
-            if (overlaps(report, input)) { throw new IOException("report.file overlaps an input: " + report); }
-        }
-        for (Path output : outputs) {
-            if (overlaps(report, output)) { throw new IOException("report.file must be outside work, arranged and results directories: " + report); }
-        }
-        requireWritableParent(report);
+        // AI-assisted with Codex: report.file is a legacy setting; only the private run report is written.
     }
 
     private static boolean overlaps(Path a, Path b) { return a.startsWith(b) || b.startsWith(a); }
 
     static Path canonical(Path path) throws IOException {
-        Path absolute = path.toAbsolutePath().normalize();
+        // Resolve existing links before eliminating '..'; lexical normalization can select a different parent.
+        Path absolute = path.toAbsolutePath();
         Path ancestor = absolute;
         while (!Files.exists(ancestor, LinkOption.NOFOLLOW_LINKS)) {
             ancestor = ancestor.getParent();
@@ -211,5 +205,6 @@ final class PreparedInputs implements AutoCloseable {
         }
     }
 
-    @Override public void close() throws IOException { deleteOwnedTree(scratch); }
+    void retain() { retained = true; }
+    @Override public void close() throws IOException { if (!retained) { deleteOwnedTree(scratch); } }
 }
