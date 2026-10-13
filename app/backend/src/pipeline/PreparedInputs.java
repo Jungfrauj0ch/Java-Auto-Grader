@@ -14,7 +14,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.zip.ZipFile;
 import loader.ZipExtractor;
 
 /** AI-assisted with Codex: validate a batch before arranging or replacing existing output. */
@@ -53,6 +56,7 @@ final class PreparedInputs implements AutoCloseable {
             Path sourceFolder = source;
             boolean outerZip = Files.isRegularFile(source);
             if (outerZip) {
+                validateZipEntries(source, true);
                 sourceFolder = scratch.resolve("upload");
                 new ZipExtractor().extract(source, sourceFolder);
             }
@@ -67,7 +71,9 @@ final class PreparedInputs implements AutoCloseable {
                         ? "No student ZIPs inside " + source + ". For one student ZIP, place it in a submissions folder."
                         : "No submission files in " + source);
             }
+            RunWorkspace.validateIdentities(archives);
             if (Files.isRegularFile(testers)) {
+                validateZipEntries(testers, false);
                 Path unpacked = scratch.resolve("testers");
                 new ZipExtractor().extract(testers, unpacked);
                 testers = unpacked;
@@ -104,6 +110,24 @@ final class PreparedInputs implements AutoCloseable {
         if (name.equals(".") || name.equals("..") || name.contains("/") || name.contains("\\") || name.contains(":")) {
             throw new IllegalStateException(setting + " must contain simple names, not paths: " + name);
         }
+    }
+
+    private static void validateZipEntries(Path file, boolean studentContainer) throws IOException {
+        Set<String> paths = new HashSet<>();
+        List<Path> submissions = new ArrayList<>();
+        try (ZipFile zip = new ZipFile(file.toFile())) {
+            var entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                var entry = entries.nextElement();
+                if (entry.isDirectory() || entry.getName().startsWith("__MACOSX/") || entry.getName().endsWith(".DS_Store")) { continue; }
+                Path name = Path.of(entry.getName().replace('\\', '/')).normalize();
+                if (!paths.add(name.toString().toLowerCase(Locale.ROOT))) {
+                    throw new IOException("Conflicting archive entries in " + file + ": " + entry.getName());
+                }
+                if (studentContainer && isZip(name)) { submissions.add(name); }
+            }
+        }
+        if (studentContainer) { RunWorkspace.validateIdentities(submissions); }
     }
 
     private static List<Path> findTesters(Path root, String suffix, PipelineListener listener) throws IOException {

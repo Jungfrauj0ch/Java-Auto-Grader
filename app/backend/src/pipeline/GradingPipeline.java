@@ -78,7 +78,8 @@ public final class GradingPipeline {
 
     public Result run(PipelineListener listener) throws IOException {
         listener.stage("Preparing inputs");
-        try (PreparedInputs prepared = PreparedInputs.prepare(config, settings, testersOverride, listener)) {
+        try (PreparedInputs prepared = PreparedInputs.prepare(config, settings, testersOverride, listener);
+                RunWorkspace workspace = RunWorkspace.create(config, prepared.archives, listener)) {
             listener.log("Found " + prepared.archives.size() + " submission(s) in " + config.submissionsDir());
             MarkingScheme scheme = prepared.scheme;
             for (TesterSpec spec : scheme.allParts()) {
@@ -91,12 +92,15 @@ public final class GradingPipeline {
             listener.log("Marking scheme: " + scheme.allParts().size() + " tester(s), " + fmt(scheme.maxTotal())
                     + " marks in total");
             listener.stage("Arranging submissions");
-            List<Submission> submissions = arrange(prepared.archives, config, listener);
+            listener.log("Run workspace: " + workspace.work);
+            listener.log("Arranged submissions: " + workspace.arranged);
+            List<Submission> submissions = arrange(workspace.archives, workspace.config, listener);
             listener.stage("Running testers");
             List<StudentResult> results = execute(submissions, scheme, prepared.roster, listener);
             listener.stage("Saving results");
             GradingRun run = GradingRun.create(config.submissionsDir().toAbsolutePath().toString(), results);
-            Path saved = persistence.save(run, config.reportFile());
+            Path saved = persistence.save(run, workspace.config.reportFile());
+            workspace.retain();
             run = new GradingRun(saved.getFileName().toString(), run.createdAt(), run.source(), run.students());
             listener.log("Results saved to " + saved.toAbsolutePath());
             return new Result(run, saved, scheme, settings);
