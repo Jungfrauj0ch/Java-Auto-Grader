@@ -26,7 +26,7 @@ public final class PipelineFixture implements AutoCloseable {
                         System.out.println("Test 1: sample");
                         System.out.println("Passed");
                         score += 1;
-                        System.out.println("Score: " + score);
+                        System.out.println(score);
                     }
                 }
                 """);
@@ -68,7 +68,7 @@ public final class PipelineFixture implements AutoCloseable {
 
     public static ExecutionResult passed(String username, Path question, Path tester) {
         return new ExecutionResult(username, "Q1aTester", ExecutionStatus.COMPLETED, 0,
-                "Test 1: sample\nPassed\nScore: 1\n", "", "", 1, false);
+                "Test 1: sample\nPassed\n1\n", "", "", 1, false);
     }
 
     public static void require(boolean ok, String message) {

@@ -1,5 +1,5 @@
 @echo off
-rem Compiles the sources plus app\backend\test and runs all grading/export checks.
+rem Compiles the sources plus app\backend\test and runs grading, controller and export checks.
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
@@ -28,7 +28,7 @@ if not "%status%"=="0" (
 )
 
 rem AI-assisted with Codex: every test entry point runs in its own JVM and propagates failures.
-for %%t in (grading.GradingSelfTest grading.ResultStoreIntegrityTest csv.CsvCodecTest report.scoresheet.ScoresheetTemplateTest report.scoresheet.ScoresheetReconciliationTest report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest ui.cli.ScoresheetCliTest) do (
+for %%t in (grading.GradingSelfTest grading.ResultStoreIntegrityTest grading.ResultStorePublicationTest execution.ExecutionConfigTest execution.ProcessExecutionTest pipeline.PipelineBoundaryTest pipeline.PipelinePreflightTest pipeline.PipelineWorkspaceTest pipeline.PipelineLifecycleTest pipeline.PipelineCancellationTest pipeline.PipelineWorkflowTest csv.CsvCodecTest report.scoresheet.ScoresheetTemplateTest report.scoresheet.ScoresheetReconciliationTest report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest ui.cli.ScoresheetCliTest ui.cli.LaunchArgumentsTest ui.cli.LaunchOptionsTest) do (
     java -cp "%OUT%" %%t
     if errorlevel 1 exit /b 1
 )
