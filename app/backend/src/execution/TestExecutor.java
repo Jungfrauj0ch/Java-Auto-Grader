@@ -16,6 +16,8 @@ public interface TestExecutor {
      * @param username    student the folder belongs to
      * @param questionDir arranged question folder, e.g. {@code output/arranged/amy.tan.2025/Q1}
      * @param testerFile  tester source, e.g. {@code data/Tester-Files/Q1aTester.java}
+     * @throws java.util.concurrent.CancellationException if the caller interrupts the operation;
+     *         this is cancellation of the batch, not a student result
      */
     ExecutionResult execute(String username, Path questionDir, Path testerFile);
 }
