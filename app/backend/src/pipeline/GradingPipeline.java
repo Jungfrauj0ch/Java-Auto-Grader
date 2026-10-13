@@ -1,14 +1,9 @@
 package pipeline;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
@@ -16,10 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
-import compile.FileChecker;
 import config.AppConfig;
 import execution.ProcessTestExecutor;
 import execution.TestExecutor;
@@ -31,7 +23,6 @@ import grading.ResultStore;
 import grading.Roster;
 import grading.StudentResult;
 import grading.TesterSpec;
-import loader.ZipExtractor;
 import model.Anomaly;
 import model.AnomalyType;
 import model.ExecutionResult;
@@ -86,73 +77,34 @@ public final class GradingPipeline {
     }
 
     public Result run(PipelineListener listener) throws IOException {
-        listener.stage("Finding submissions");
-        List<Path> archives = findArchives(config.submissionsDir());
-        listener.log("Found " + archives.size() + " submission(s) in " + config.submissionsDir());
-
-        listener.stage("Arranging submissions");
-        List<Submission> submissions = arrange(archives, listener);
-
-        listener.stage("Reading testers");
-        Path testersDir = locateTesters();
-        List<Path> testerFiles = findTesters(testersDir);
-        MarkingScheme scheme = MarkingScheme.build(testerFiles, config);
-        for (TesterSpec spec : scheme.allParts()) {
-            listener.log(String.format("  %-6s %-12s %d test(s), %s mark(s)", spec.part(), spec.testerName(),
-                    spec.testCount(), Double.isNaN(spec.maxMarks()) ? "unknown" : fmt(spec.maxMarks())));
-        }
-        scheme.partsWithUnknownMax().forEach(spec -> listener.warn("Maximum marks for " + spec.part()
-                + " could not be read from " + spec.testerFile().getFileName() + "; set grading.max."
-                + spec.part() + " in the config"));
-        listener.log("Marking scheme: " + scheme.allParts().size() + " tester(s), " + fmt(scheme.maxTotal())
-                + " marks in total");
-
-        Roster roster = Roster.load(settings.rosterFile());
-        if (settings.rosterFile() != null && roster.size() == 0) {
-            listener.warn("Roster " + settings.rosterFile() + " is missing or empty; every student is "
-                    + Roster.UNASSIGNED);
-        }
-
-        listener.stage("Running testers");
-        List<StudentResult> results = execute(submissions, scheme, roster, listener);
-
-        listener.stage("Saving results");
-        GradingRun run = GradingRun.create(config.submissionsDir().toAbsolutePath().toString(), results);
-        Path saved = persistence.save(run, config.reportFile());
-        run = new GradingRun(saved.getFileName().toString(), run.createdAt(), run.source(), run.students());
-        listener.log("Results saved to " + saved.toAbsolutePath());
-        return new Result(run, saved, scheme, settings);
-    }
-
-    private List<Path> findArchives(Path source) throws IOException {
-        if (Files.isRegularFile(source) && source.toString().toLowerCase(Locale.ROOT).endsWith(".zip")) {
-            // A single archive holding every student's zip, as downloaded from the LMS.
-            Path unpacked = config.workDir().resolve("_upload");
-            deleteRecursively(unpacked);
-            new ZipExtractor().extract(source, unpacked);
-            try (Stream<Path> files = Files.walk(unpacked)) {
-                return files.filter(Files::isRegularFile).filter(GradingPipeline::isZip).sorted()
-                        .collect(Collectors.toList());
+        listener.stage("Preparing inputs");
+        try (PreparedInputs prepared = PreparedInputs.prepare(config, settings, testersOverride, listener)) {
+            listener.log("Found " + prepared.archives.size() + " submission(s) in " + config.submissionsDir());
+            MarkingScheme scheme = prepared.scheme;
+            for (TesterSpec spec : scheme.allParts()) {
+                listener.log(String.format("  %-6s %-12s %d test(s), %s mark(s)", spec.part(), spec.testerName(),
+                        spec.testCount(), Double.isNaN(spec.maxMarks()) ? "unknown" : fmt(spec.maxMarks())));
             }
+            scheme.partsWithUnknownMax().forEach(spec -> listener.warn("Maximum marks for " + spec.part()
+                    + " could not be read from " + spec.testerFile().getFileName() + "; set grading.max."
+                    + spec.part() + " in the config"));
+            listener.log("Marking scheme: " + scheme.allParts().size() + " tester(s), " + fmt(scheme.maxTotal())
+                    + " marks in total");
+            listener.stage("Arranging submissions");
+            List<Submission> submissions = arrange(prepared.archives, config, listener);
+            listener.stage("Running testers");
+            List<StudentResult> results = execute(submissions, scheme, prepared.roster, listener);
+            listener.stage("Saving results");
+            GradingRun run = GradingRun.create(config.submissionsDir().toAbsolutePath().toString(), results);
+            Path saved = persistence.save(run, config.reportFile());
+            run = new GradingRun(saved.getFileName().toString(), run.createdAt(), run.source(), run.students());
+            listener.log("Results saved to " + saved.toAbsolutePath());
+            return new Result(run, saved, scheme, settings);
         }
-        if (!Files.isDirectory(source)) {
-            throw new IOException("Submissions folder not found: " + source.toAbsolutePath());
-        }
-        List<Path> archives;
-        try (Stream<Path> files = Files.list(source)) {
-            archives = files.filter(Files::isRegularFile)
-                    .filter(f -> !f.getFileName().toString().startsWith("."))
-                    .sorted()
-                    .collect(Collectors.toList());
-        }
-        if (archives.isEmpty()) {
-            throw new IOException("No submission files in " + source.toAbsolutePath());
-        }
-        return archives;
     }
 
-    private List<Submission> arrange(List<Path> archives, PipelineListener listener) throws IOException {
-        ArrangementPipeline arranger = new ArrangementPipeline(config);
+    private List<Submission> arrange(List<Path> archives, AppConfig runConfig, PipelineListener listener) throws IOException {
+        ArrangementPipeline arranger = new ArrangementPipeline(runConfig);
         List<Submission> submissions = new ArrayList<>();
         for (int i = 0; i < archives.size(); i++) {
             checkCancelled(listener);
@@ -163,46 +115,9 @@ public final class GradingPipeline {
                     + (submission.getAnomalies().isEmpty() ? "" : " (" + submission.getAnomalies().size()
                             + " issue(s), " + problems + " need attention)"));
         }
-        new ArrangementReport(System.out).writeCsv(submissions, config.reportFile());
-        listener.log("Arrangement report: " + config.reportFile().toAbsolutePath());
+        new ArrangementReport(System.out).writeCsv(submissions, runConfig.reportFile());
+        listener.log("Arrangement report: " + runConfig.reportFile().toAbsolutePath());
         return submissions;
-    }
-
-    private Path locateTesters() throws IOException {
-        Path source = testersOverride;
-        if (source == null) {
-            source = FileChecker.findFolder(config.testerSearchDir(), config.testerFolderName());
-            if (source == null) {
-                throw new IOException("Tester folder '" + config.testerFolderName() + "' not found under "
-                        + config.testerSearchDir().toAbsolutePath());
-            }
-        }
-        if (Files.isRegularFile(source) && isZip(source)) {
-            Path unpacked = config.workDir().resolve("_testers");
-            deleteRecursively(unpacked);
-            new ZipExtractor().extract(source, unpacked);
-            return unpacked;
-        }
-        if (!Files.isDirectory(source)) {
-            throw new IOException("Tester folder not found: " + source.toAbsolutePath());
-        }
-        return source;
-    }
-
-    private List<Path> findTesters(Path dir) throws IOException {
-        String suffix = config.testerSuffix();
-        Map<String, Path> byName = new LinkedHashMap<>();
-        try (Stream<Path> files = Files.walk(dir)) {
-            // Shallowest copy wins, which handles zips that nest Tester-Files/Tester-Files/.
-            files.filter(Files::isRegularFile)
-                    .filter(f -> f.getFileName().toString().endsWith(suffix))
-                    .sorted(Comparator.comparingInt(Path::getNameCount).thenComparing(Path::toString))
-                    .forEach(f -> byName.putIfAbsent(f.getFileName().toString(), f));
-        }
-        if (byName.isEmpty()) {
-            throw new IOException("No *" + suffix + " files in " + dir.toAbsolutePath());
-        }
-        return new ArrayList<>(byName.values());
     }
 
     private List<StudentResult> execute(List<Submission> submissions, MarkingScheme scheme, Roster roster,
@@ -274,22 +189,8 @@ public final class GradingPipeline {
         }
     }
 
-    private static boolean isZip(Path file) {
-        return file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip");
-    }
-
     private static String fmt(double marks) {
         return MarkMath.format(marks);
     }
 
-    private static void deleteRecursively(Path dir) throws IOException {
-        if (!Files.exists(dir)) {
-            return;
-        }
-        try (Stream<Path> paths = Files.walk(dir)) {
-            for (Path p : paths.sorted(Comparator.reverseOrder()).collect(Collectors.toList())) {
-                Files.delete(p);
-            }
-        }
-    }
 }
