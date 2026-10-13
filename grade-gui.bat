@@ -6,8 +6,9 @@ cd /d "%~dp0"
 call "%~dp0compile.bat" >nul
 if errorlevel 1 (
     echo Compilation failed. Run compile.bat to see the errors.
-    pause
     exit /b 1
 )
 
-start "Java Auto-Grader" javaw -cp "app\backend\classes" ui.gui.GraderGui "app\backend\config\app.properties"
+rem AI-assisted with Codex: keep the process attached so launch failures have a visible exit status.
+java -cp "app\backend\classes" ui.cli.GuiLauncher %*
+exit /b %errorlevel%
