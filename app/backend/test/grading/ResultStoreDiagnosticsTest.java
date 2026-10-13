@@ -2,6 +2,8 @@ package grading;
 
 import csv.CsvCodec;
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,8 +43,66 @@ public final class ResultStoreDiagnosticsTest {
             referenceValidation(root.resolve("references"));
             legacyAbsence(root.resolve("legacy"));
             concurrentAllocation(root.resolve("threads"));
+            postPublicationWarnings(root.resolve("post-publication"));
             System.out.println("ResultStoreDiagnosticsTest: " + checks + " checks passed.");
         } finally { delete(root); }
+    }
+
+    /** The committed directory is authoritative even when resource release or its warning callback fails. */
+    private static void postPublicationWarnings(Path root) throws Exception {
+        IOException warning = new IOException("fixture publication lock release failure");
+        ResultStore writer = warningStore(root.resolve("observed"), warning);
+        List<IOException> delivered = new ArrayList<>();
+        GradingRun original = run("fixture");
+        RunDiagnostics originalDiagnostics = diagnostics("fixture");
+        Path saved = writer.save(original, null, originalDiagnostics, delivered::add);
+        check(delivered.equals(List.of(warning)), "actual post-publication failure delivered exactly once");
+        check(writer.listRuns().equals(List.of(saved)), "warning does not hide a committed run");
+        check(writer.load(saved).equals(original), "committed grades remain unchanged after warning");
+        check(writer.loadDiagnostics(saved).equals(originalDiagnostics), "frozen published diagnostics are not rewritten");
+        try (var files = Files.list(writer.root())) {
+            check(files.noneMatch(p -> p.getFileName().toString().startsWith(".pending-")), "committed warning leaves no pending stage");
+        }
+
+        PrintStream previousError = System.err;
+        ByteArrayOutputStream errorText = new ByteArrayOutputStream();
+        try (PrintStream capture = new PrintStream(errorText, true, StandardCharsets.UTF_8)) {
+            System.setErr(capture);
+            ResultStore legacy = warningStore(root.resolve("legacy"), new IOException("legacy release fixture"));
+            Path legacySaved = legacy.save(original);
+            check(legacy.load(legacySaved).equals(original), "legacy overload also returns committed grades");
+            check(errorText.toString(StandardCharsets.UTF_8).contains("legacy release fixture"), "legacy caller receives a visible warning");
+            for (Throwable callbackFailure : List.of(new IllegalStateException("sink runtime fixture"), new AssertionError("sink error fixture"))) {
+                errorText.reset();
+                IOException releaseFailure = new IOException("original resource failure");
+                ResultStore brokenSink = warningStore(root.resolve(callbackFailure instanceof Error ? "error-sink" : "runtime-sink"), releaseFailure);
+                Path retained = brokenSink.save(original, null, originalDiagnostics, value -> {
+                    if (callbackFailure instanceof Error error) { throw error; }
+                    throw (RuntimeException) callbackFailure;
+                });
+                check(brokenSink.load(retained).equals(original), "warning callback failure cannot turn committed grades into failure");
+                check(Arrays.asList(releaseFailure.getSuppressed()).contains(callbackFailure), "warning callback failure remains attached to original warning");
+                String printed = errorText.toString(StandardCharsets.UTF_8);
+                check(printed.contains("original resource failure") && printed.contains(callbackFailure.getMessage()),
+                        "stderr fallback reports both failures");
+            }
+        } finally { System.setErr(previousError); }
+
+        IOException primary = new IOException("before-commit fixture");
+        ResultStore failed = new ResultStore(root.resolve("before-commit"), file -> { throw primary; });
+        List<IOException> falseWarnings = new ArrayList<>();
+        try {
+            failed.save(original, null, originalDiagnostics, falseWarnings::add);
+            throw new AssertionError("pre-publication failure returned success");
+        } catch (IOException actual) { check(actual == primary, "pre-publication primary failure still propagates"); }
+        check(falseWarnings.isEmpty() && failed.listRuns().isEmpty(), "pre-publication failure is not downgraded to a warning");
+    }
+
+    private static ResultStore warningStore(Path root, IOException warning) {
+        return new ResultStore(root, new ResultStore.SaveObserver() {
+            @Override public void fileWritten(Path file) { }
+            @Override public void afterPublication(Path folder) throws IOException { throw warning; }
+        });
     }
 
     private static GradingRun run(String username) {
@@ -192,6 +252,21 @@ public final class ResultStoreDiagnosticsTest {
         editMetadata(lostVersion, meta -> meta.remove("storage.version"));
         rejects(() -> store.loadDiagnostics(lostVersion), "storage metadata");
 
+        // AI-assisted with Codex: each reserved artifact still identifies v3 intent after both manifests are lost.
+        for (String remaining : List.of(DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE, DiagnosticsIO.EVIDENCE_DIRECTORY)) {
+            Path saved = store.save(run("fixture"), null, diagnostics("fixture"));
+            Files.delete(saved.resolve("run.properties"));
+            Files.delete(saved.resolve(DiagnosticsIO.METADATA_FILE));
+            if (!remaining.equals(DiagnosticsIO.CSV_FILE)) { Files.delete(saved.resolve(DiagnosticsIO.CSV_FILE)); }
+            if (!remaining.equals(DiagnosticsIO.TEXT_FILE)) { Files.delete(saved.resolve(DiagnosticsIO.TEXT_FILE)); }
+            if (!remaining.equals(DiagnosticsIO.EVIDENCE_DIRECTORY)) { delete(saved.resolve(DiagnosticsIO.EVIDENCE_DIRECTORY)); }
+            rejects(() -> store.loadDiagnostics(saved), "storage metadata");
+            rejects(() -> store.load(saved), "storage metadata");
+            rejects(() -> store.resolveRun(saved.toString()), "No saved run");
+            check(store.listRuns().equals(List.of(legacy)), "remaining " + remaining + " prevents false legacy fallback");
+            check(store.latestRun().orElseThrow().equals(legacy), "damaged metadata cannot replace latest legacy run");
+        }
+
         Path pending = root.resolve(".pending-abandoned");
         Path complete = store.save(run("fixture"), null, diagnostics("fixture"));
         Files.move(complete, pending);
@@ -235,6 +310,7 @@ public final class ResultStoreDiagnosticsTest {
         ResultStore store = new ResultStore(root);
         Path saved = store.save(run("legacy"));
         check(metadata(saved).getProperty("storage.version").equals("2"), "old overload still writes v2");
+        check(Files.isRegularFile(saved.resolve("raw/legacy/Q1a.txt")), "legacy raw output is present without implying v3 diagnostics");
         for (int mode = 0; mode < 3; mode++) {
             if (mode == 1) {
                 editMetadata(saved, meta -> { meta.remove("storage.version"); meta.remove("storage.state"); });

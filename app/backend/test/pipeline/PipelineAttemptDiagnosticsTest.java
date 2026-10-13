@@ -2,9 +2,13 @@ package pipeline;
 
 import execution.TestExecutor;
 import grading.ResultStore;
+import grading.GradingRun;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Arrays;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -68,7 +72,64 @@ public final class PipelineAttemptDiagnosticsTest {
         cancelledProcessEvidence();
         postPublicationCallbackFailure();
         cancellationPollingFailure();
+        postPublicationStorageWarning();
         System.out.println("PipelineAttemptDiagnosticsTest: " + checks + " checks passed.");
+    }
+
+    /** A persistence warning produces a separate successful-attempt report, never changed grades or snapshots. */
+    private static void postPublicationStorageWarning() throws Exception {
+        for (boolean failingUi : new boolean[] {false, true}) {
+            try (PipelineFixture fixture = new PipelineFixture()) {
+                fixture.student("student");
+                ResultStore store = new ResultStore(fixture.root.resolve("results"));
+                IOException cleanupWarning = new IOException("fixture committed publication cleanup failure");
+                AtomicReference<Path> operationalReport = new AtomicReference<>();
+                Map<Path, byte[]> publishedBytes = new HashMap<>();
+                RunPersistence persistence = new RunPersistence() {
+                    @Override public Path save(GradingRun run, Path arrangement) throws IOException {
+                        return store.save(run, arrangement);
+                    }
+                    @Override public Path save(GradingRun run, Path arrangement, RunDiagnostics diagnostics,
+                            Consumer<IOException> warning) throws IOException {
+                        Path saved = store.save(run, arrangement, diagnostics);
+                        try (var files = Files.walk(saved)) {
+                            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                                publishedBytes.put(file, Files.readAllBytes(file));
+                            }
+                        }
+                        warning.accept(cleanupWarning);
+                        return saved;
+                    }
+                };
+                var result = new GradingPipeline(fixture.config, null, PipelineFixture::passed, persistence)
+                        .run(new PipelineListener() {
+                            @Override public void warn(String code, String message) {
+                                if (failingUi && code.equals("PUBLICATION_CLEANUP_WARNING")) {
+                                    throw new IllegalStateException("fixture warning UI failure");
+                                }
+                            }
+                            @Override public void diagnosticsSaved(Path folder) { operationalReport.set(folder); }
+                        });
+                check(store.load(result.savedTo()).equals(result.run()), "late storage warning preserves successful grading");
+                check(store.listRuns().equals(java.util.List.of(result.savedTo())), "late warning does not create a second graded run");
+                check(store.loadDiagnostics(result.savedTo()).equals(result.diagnostics()), "returned and published diagnostic snapshots stay identical");
+                check(result.diagnostics().entries().stream().noneMatch(e -> e.code().equals("PUBLICATION_CLEANUP_WARNING")),
+                        "late warning cannot be inserted into already-published snapshot");
+                check(operationalReport.get().startsWith(store.root().resolve(".attempts")), "late warning saved outside graded run directory");
+                var linked = DiagnosticsIO.read(operationalReport.get());
+                check(linked.outcome() == RunDiagnostics.Outcome.COMPLETED && linked.runId().equals(result.run().runId()),
+                        "operational report retains committed outcome and saved-run identity");
+                check(linked.attemptId().equals(result.diagnostics().attemptId()), "operational report retains the same attempt identity");
+                check(linked.entries().stream().filter(e -> e.code().equals("PUBLICATION_CLEANUP_WARNING")
+                        && e.detail().contains(cleanupWarning.toString())).count() == 1, "actual publication warning recorded once");
+                check(linked.entries().stream().anyMatch(e -> e.code().equals("LISTENER_FAILURE")) == failingUi,
+                        "a broken warning UI is also retained without failing grading");
+                for (var before : publishedBytes.entrySet()) {
+                    check(Arrays.equals(before.getValue(), Files.readAllBytes(before.getKey())),
+                            "late report leaves published bytes untouched: " + before.getKey().getFileName());
+                }
+            }
+        }
     }
 
     /** Broken cancellation polling is recorded once, preserves primary errors and keeps token cancellation usable. */

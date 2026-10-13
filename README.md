@@ -14,7 +14,7 @@ the command line or a desktop GUI.
 | 3 | Compiler + tester manager | Swee Min | `compile` | from `feat/sm-testing` |
 | 4 | Execution + timeout manager | Eileen | `execution` | `ProcessRunner` integrated through `TestExecutor` |
 | 5 | **Grading engine + analytics** | **Kellysia** | **`grading`, `analytics`** | **complete, with self-test** |
-| 6 | Report + configuration + main controller | Tristan | `report`, `config`, `pipeline` | shared controller, atomic saved runs and course export |
+| 6 | Report + configuration + main controller | Tristan | `report`, `config`, `pipeline` | shared controller, saved diagnostics, atomic runs and course export |
 | - | User interfaces | - | `ui.cli`, `ui.gui` | CLI + Swing GUI over the pipeline |
 
 Shared data types live in `model`. `ExecutionResult` / `ExecutionStatus` are the
@@ -60,6 +60,7 @@ grade [command] [options]
   ranking              students ranked by total, with percentile and z-score
   student <username>   one student's marks, test by test (part of a name is enough)
   runs                 list saved runs
+  diagnostics          inspect saved anomalies, errors and captured evidence
   export <file.csv>    write a run's marks sheet
   export-scoresheet <file.csv>  fill the course template from a saved run
   gui                  open the GUI
@@ -70,6 +71,9 @@ grade [command] [options]
   -r, --results <dir>       where runs are saved
       --run <id>            saved run to read (default: latest)
       --section <name>      only include this section in analytics
+      --student <username>  exact username filter for diagnostics (case insensitive)
+      --details             include captured evidence text (diagnostics only)
+      --attempt <dir>       read attempt diagnostics directly, without loading config
   -v, --verbose             show every sub-question while grading
 ```
 
@@ -92,6 +96,9 @@ Exit codes: 0 success, 1 failure, 2 bad usage.
 - **Questions**: difficulty and discrimination for each question and sub-question, a facility
   chart, and pass rates per test case.
 - **Section** filter applies to all three tabs. **Export marks CSV** saves the marks sheet.
+- **View diagnostics...** opens a read-only report for the selected saved run or the most
+  recent exceptional attempt in this session. Filter by student, stage or automatic-fix
+  status, then select a record to inspect its metadata and captured evidence.
 
 ## Grading rules
 
@@ -193,6 +200,10 @@ use the same config/override precedence, and post-run summaries use the run's se
 - `tests.csv`: one row per test case (outcome, expected, actual)
 - `raw/<user>/<part>.txt`: tester output kept for review
 - `arrangement-report.csv`: arrangement diagnostics for that batch
+- `diagnostics.csv`: structured records across arrangement, compilation, execution and grading
+- `diagnostics.txt`: readable summary, record details and links to evidence
+- `diagnostics.properties`: diagnostic schema, attempt/outcome/coverage and artifact checksums
+- `evidence/<record>-<channel>.txt`: separate original captured compiler/tester streams and exception traces
 - `run.properties`: run identity and completed storage version
 
 New runs are written to a private pending folder, then published with an atomic directory
@@ -202,8 +213,64 @@ atomic moves within the results directory; failures report an error without expo
 partially completed run. The `.publication.lock` file coordinates writers and should remain
 in place. Valid legacy runs remain readable.
 
+Controller runs use storage version 3: diagnostics and evidence are validated before the
+same atomic publication as marks. Missing or altered diagnostic artifacts invalidate that
+bundle; they do not silently become an empty report. Earlier save overloads still create
+version 2 runs. Valid version 2 and older runs remain readable, but their diagnostics say
+**UNAVAILABLE**, since the missing original capture cannot be reconstructed honestly.
+
 Text that looks like a spreadsheet formula is prefixed with `'` so opening the CSV in Excel
 cannot run anything a student printed.
+
+## Anomaly and error reports
+
+Every attempt that enters `GradingPipeline.run` collects arrangement anomalies and fixes,
+batch warnings, compiler and tester phase outcomes, exit codes, durations, captured stdout
+and stderr, grading statuses, review flags and penalty reasons. Successful compilation
+output is retained too. Reports are separate from the grading calculations; they preserve
+existing marks and course-export behaviour. The arrangement CSV and grading raw output
+remain available for compatibility.
+
+**COMPLETE** means all evidence captured by the finished attempt is included. It does not
+mean unlimited process output: each stream is bounded by the configured capture limit,
+and truncation is explicit. Separate compiler/tester streams bypass the grading module's
+64 KiB raw-output limit. Older/custom executors can supply aggregate results without phase
+metadata; these records explicitly state that phase metadata is unavailable. Null metadata
+means unknown or not applicable, never an invented successful exit or zero duration.
+Exception traces are capped at 131,072 characters plus a truncation marker. Record totals
+count observations; a compiler error and its grading review flag can describe the same cause.
+
+Failed and cancelled attempts retain **PARTIAL** diagnostics after bounded worker shutdown
+and cleanup are attempted. If workers cannot stop within the deadline, their workspace is
+retained and the snapshot cannot include later output. Reports are saved under
+`results.dir/.attempts/<unique-folder>/`, outside completed
+run history, analytics and course export. If results storage was not safely validated, or
+writing there fails, a private `autograder-attempt-*` directory in system temporary storage
+is used and its location is printed. Copy fallback reports somewhere durable before system
+temporary files are cleaned. If both destinations fail, the original grading error remains
+primary and the reporting failure is displayed; no completed run is announced. Errors before
+the controller starts, such as an unreadable config file or invalid CLI syntax, are displayed
+by the interface and do not create an attempt report.
+
+A successful saved bundle is frozen at publication. Any captured operational warning after
+publication goes into a separate report under `.attempts`, with outcome **COMPLETED** and a
+link to the saved run ID. This preserves the completed marks and their original evidence.
+
+```powershell
+# Inspect the latest completed run, or select an ID shown by .\grade.bat runs.
+.\grade.bat diagnostics
+.\grade.bat diagnostics --run <run-id>
+# Use the exact archive username shown in the report, including any year prefix.
+.\grade.bat diagnostics --run <run-id> --student "2023-2024-example.student" --details
+# Inspect the folder printed after a failed/cancelled attempt, even with an invalid config.
+.\grade.bat diagnostics --attempt "output/results/.attempts/<unique-folder>" --details
+```
+
+Use `./grade.sh` on macOS/Linux. Replace placeholders with actual IDs or paths. `--attempt`
+and `--run` are mutually exclusive. `--student`, `--details` and `--attempt` apply only to
+`diagnostics`. Filters change the displayed records; summary totals still describe the whole
+report. The analytics section filter does not restrict diagnostics. Menu option **11** opens
+the saved report. None of these commands reruns student code or edits stored files.
 
 ## Course scoresheet export
 
@@ -286,6 +353,21 @@ compile error, timeout with partial credit) runs through grading, saving, reopen
 export. Tests use synthetic identities and temporary files; no real roster is checked into
 the new fixtures.
 
+Diagnostic suites cover immutable records, compiler/tester evidence (including cancellation,
+timeouts and output limits), UTF-8/CSV round trips, large separate streams, evidence corruption,
+atomic bundle publication, failed/cancelled attempt storage and temporary fallback, listener
+failures, CLI filtering and the GUI's headless presentation model. The mixed workflow deletes
+scratch inputs before reopening diagnostics and verifies unchanged fresh/reopened course exports.
+Both harnesses retain the platform's standard temporary directory for test fixtures.
+
+Verification on Windows (2026-10-14): **1,238 checks across 28 suites passed** with Java 17
+source compatibility. The isolated six-student course regression preserved marks of
+20, 12, 10, 10, 0 and 1 out of 20, saved 160 diagnostic records with 112 evidence files,
+and preserved 441 input SHA256 hashes. Reopened course exports were byte-identical.
+Shell script syntax was checked through WSL; interactive GUI and Linux/macOS JVM execution
+remain separate acceptance checks. The diagnostics codec's native symlink case was unavailable
+on this Windows account; the attempt-directory Windows junction regression did run and pass.
+
 Manual GUI acceptance: open a saved run, export a valid template, preview a conflicting mark,
 cancel both choosers, refuse/accept file replacement, try an unwritable or protected destination,
 and confirm the UI remains responsive and usable after errors. Automated checks do not prove
@@ -299,6 +381,14 @@ cleanup, and start another batch. Confirm previous results survive a cancelled o
 During saving, verify Cancel is disabled. Repeat closing the window during testing and saving.
 These interactive behaviours require a desktop check; headless tests cover the shared
 controller and option contract. The shell launchers should also be run with a Linux/macOS JDK.
+
+Diagnostic GUI acceptance: open a newly saved run and inspect compiler stderr, timeout output,
+automatic fixes and the student/stage/resolution filters. Open a legacy run and confirm coverage
+is unavailable. Cancel a batch or use invalid settings, then view its partial report while the
+previous grades remain selected. Check that report loading stays responsive and corrupt evidence
+shows an error. These window interactions remain manual acceptance checks.
+Sort the record table, apply filters and confirm the selected row's details still match.
+Close during report loading and confirm the window waits for the operation to finish.
 
 ## AI use for course scoresheet export
 
@@ -322,6 +412,17 @@ Grading rules and course-template reconciliation remain in their existing module
 members should review the commit sequence and add the prompts, adopted decisions, verification
 and remaining manual acceptance to the presentation's AI Use appendix.
 
+## AI use for run diagnostics
+
+OpenAI Codex assisted with the approved nine-commit plan, implementation, tests and documentation
+for "Save a complete anomaly/error report with every run". The design uses immutable structured
+records, bounded compiler/tester evidence, atomic publication with grades, separate failed/cancelled
+attempt reports and shared read-only CLI/GUI presentation. Existing scoring and course-template
+rules remain unchanged. Review found and corrected attempt-directory aliases, listener polling
+failures and damaged bundles being mistaken for legacy runs. Team members should review the
+commits and include the prompts, adopted design choices, test evidence and remaining manual checks
+in the presentation's AI Use appendix.
+
 ## Layout
 
 ```
@@ -336,7 +437,7 @@ app/backend/src/
   analytics/    class analytics
   pipeline/     GradingPipeline controller
   csv/          raw CSV syntax (grading adds its own spreadsheet guards)
-  report/       arrangement report and course scoresheet export
+  report/       arrangement report, run diagnostics and course scoresheet export
   ui/cli/       command line
   ui/gui/       Swing GUI
 app/backend/test/grading/GradingSelfTest.java

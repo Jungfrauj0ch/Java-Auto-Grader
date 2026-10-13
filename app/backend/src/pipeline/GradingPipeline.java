@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import config.AppConfig;
 import execution.ProcessTestExecutor;
@@ -73,6 +75,10 @@ public final class GradingPipeline {
                     @Override public Path save(GradingRun run, Path report, RunDiagnostics diagnostics) throws IOException {
                         return new ResultStore(settings().resultsDir()).save(run, report, diagnostics);
                     }
+                    @Override public Path save(GradingRun run, Path report, RunDiagnostics diagnostics,
+                            Consumer<IOException> postCommitWarning) throws IOException {
+                        return new ResultStore(settings().resultsDir()).save(run, report, diagnostics, postCommitWarning);
+                    }
                 };
     }
 
@@ -114,6 +120,7 @@ public final class GradingPipeline {
         Path validatedResults = null;
         Path savedFolder = null;
         int publishedCallbackFailures = 0;
+        AtomicBoolean publicationWarning = new AtomicBoolean();
         try {
             events.stage(PipelineStage.PREPARING);
             checkCancelled(events);
@@ -150,7 +157,10 @@ public final class GradingPipeline {
             GradingRun run = GradingRun.create(config.submissionsDir().toAbsolutePath().toString(), results);
             RunDiagnostics publishedDiagnostics = diagnostics.snapshot(run.runId(), RunDiagnostics.Outcome.COMPLETED);
             publishedCallbackFailures = events.callbackFailures();
-            Path saved = persistence.save(run, workspace.config.reportFile(), publishedDiagnostics);
+            Path saved = persistence.save(run, workspace.config.reportFile(), publishedDiagnostics, warning -> {
+                publicationWarning.set(true);
+                events.warn("PUBLICATION_CLEANUP_WARNING", "Grading results were published, but publication cleanup failed: " + warning);
+            });
             savedFolder = saved;
             outcome = PipelineStage.COMPLETED;
             workspace.retain();
@@ -193,7 +203,7 @@ public final class GradingPipeline {
                 } else { diagnostics.failure(events.currentStage().name(), "", "", failure); }
             }
             events.stage(outcome);
-            boolean attemptNeeded = outcome != PipelineStage.COMPLETED || cleanupFailed
+            boolean attemptNeeded = outcome != PipelineStage.COMPLETED || cleanupFailed || publicationWarning.get()
                     || events.callbackFailures() > publishedCallbackFailures;
             if (!attemptNeeded && savedFolder != null) {
                 events.diagnosticsSaved(savedFolder);

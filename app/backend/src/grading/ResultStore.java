@@ -24,11 +24,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.function.Consumer;
 
 import report.diagnostics.DiagnosticsIO;
 import report.diagnostics.RunDiagnostics;
@@ -68,6 +70,8 @@ public final class ResultStore {
     @FunctionalInterface
     interface SaveObserver {
         void fileWritten(Path file) throws IOException;
+        /** Test seam for failures at the committed-publication boundary, such as releasing resources. */
+        default void afterPublication(Path directory) throws IOException { }
     }
 
     ResultStore(Path root, SaveObserver observer) {
@@ -87,18 +91,27 @@ public final class ResultStore {
     /** Publishes the complete run and, if supplied, its arrangement report as one saved folder. */
     // AI-assisted with Codex: keep unfinished output private and remove failed stages without masking the cause.
     public Path save(GradingRun run, Path arrangementReport) throws IOException {
-        return saveBundle(run, arrangementReport, null);
+        return saveBundle(run, arrangementReport, null, ResultStore::printPublicationWarning);
     }
 
     /** Publishes grades and their diagnostics together; callers using earlier overloads retain the v2 format. */
     // AI-assisted with Codex: the diagnostic report is part of the same atomic publication as its grades.
     public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics) throws IOException {
-        if (diagnostics == null) { throw new IOException("A diagnostic bundle requires a run report"); }
-        validateDiagnostics(run, diagnostics);
-        return saveBundle(run, arrangementReport, diagnostics);
+        return save(run, arrangementReport, diagnostics, ResultStore::printPublicationWarning);
     }
 
-    private Path saveBundle(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics) throws IOException {
+    /** Post-publication warnings cannot undo saved grades; callers may retain them in a linked attempt report. */
+    // AI-assisted with Codex: expose late resource failures without changing the successful save result.
+    public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics,
+            Consumer<IOException> postCommitWarning) throws IOException {
+        Objects.requireNonNull(postCommitWarning, "postCommitWarning");
+        if (diagnostics == null) { throw new IOException("A diagnostic bundle requires a run report"); }
+        validateDiagnostics(run, diagnostics);
+        return saveBundle(run, arrangementReport, diagnostics, postCommitWarning);
+    }
+
+    private Path saveBundle(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics,
+            Consumer<IOException> postCommitWarning) throws IOException {
         validateNumbers(run);
         validateStorageNames(run);
         if (arrangementReport != null && !Files.isRegularFile(arrangementReport)) {
@@ -129,7 +142,7 @@ public final class ResultStore {
                 Files.copy(arrangementReport, report);
                 observer.fileWritten(report);
             }
-            return publish(run, stage, arrangementReport != null, diagnostics);
+            return publish(run, stage, arrangementReport != null, diagnostics, postCommitWarning);
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 deleteStage(stage);
@@ -141,7 +154,8 @@ public final class ResultStore {
     }
 
     // AI-assisted with Codex: a JVM lock avoids overlapping FileLocks; the OS lock coordinates separate processes.
-    private Path publish(GradingRun run, Path stage, boolean hasReport, RunDiagnostics diagnostics) throws IOException {
+    private Path publish(GradingRun run, Path stage, boolean hasReport, RunDiagnostics diagnostics,
+            Consumer<IOException> postCommitWarning) throws IOException {
         synchronized (PUBLICATION_LOCK) {
             Path published = null;
             // Keep the lock file: deleting it lets another process lock a different inode at the same path.
@@ -180,12 +194,27 @@ public final class ResultStore {
                 } catch (AtomicMoveNotSupportedException e) {
                     throw new IOException("Results storage does not support atomic run publication: " + root, e);
                 }
+                observer.afterPublication(published);
             } catch (IOException releaseFailure) {
                 // Atomic rename is the commit point; releasing a lock cannot undo an already published run.
                 if (published == null) { throw releaseFailure; }
+                deliverPublicationWarning(postCommitWarning, releaseFailure);
             }
             return published;
         }
+    }
+
+    private static void deliverPublicationWarning(Consumer<IOException> callback, IOException warning) {
+        try { callback.accept(warning); }
+        catch (RuntimeException | Error callbackFailure) {
+            warning.addSuppressed(callbackFailure);
+            printPublicationWarning(warning);
+            System.err.println("Warning: publication warning callback failed: " + callbackFailure);
+        }
+    }
+
+    private static void printPublicationWarning(IOException warning) {
+        System.err.println("Warning: grading results were published, but publication cleanup failed: " + warning);
     }
 
     /**
@@ -391,8 +420,11 @@ public final class ResultStore {
             }
         }
         String version = meta.getProperty("storage.version");
+        // AI-assisted with Codex: lost manifests must not disguise remaining v3 artifacts as a legacy run.
         boolean declaresDiagnostics = meta.stringPropertyNames().stream().anyMatch(key -> key.startsWith("diagnostics."))
-                || Files.exists(dir.resolve(DiagnosticsIO.METADATA_FILE));
+                || List.of(DiagnosticsIO.METADATA_FILE, DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE,
+                        DiagnosticsIO.EVIDENCE_DIRECTORY).stream()
+                        .anyMatch(name -> Files.exists(dir.resolve(name), LinkOption.NOFOLLOW_LINKS));
         if (declaresDiagnostics && !DIAGNOSTICS_STORAGE_VERSION.equals(version)) {
             throw new IOException("Diagnostic bundle is missing supported storage metadata: " + metadata);
         }

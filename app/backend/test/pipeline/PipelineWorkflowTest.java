@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import report.scoresheet.ScoresheetExporter;
 import report.scoresheet.ScoresheetTemplate;
+import report.diagnostics.DiagnosticsIO;
+import report.diagnostics.RunDiagnostics;
 
 /** AI-assisted with Codex: real arrangement, child JVMs, atomic storage and course export together. */
 public final class PipelineWorkflowTest {
@@ -61,6 +63,32 @@ public final class PipelineWorkflowTest {
             var reopened = store.load(result.savedTo());
             require(reopened.equals(result.run()), "persisted identity and marks equal the returned run");
             require(store.listRuns().size() == 1, "one complete run is visible");
+            // Reports must remain useful after the disposable arrangement and execution inputs are gone.
+            PreparedInputs.deleteOwnedTree(fixture.root.resolve("work"));
+            PreparedInputs.deleteOwnedTree(fixture.root.resolve("arranged"));
+            RunDiagnostics diagnostics = store.loadDiagnostics(result.savedTo());
+            require(diagnostics.equals(result.diagnostics()), "saved diagnostics equal the published snapshot");
+            require(diagnostics.outcome() == RunDiagnostics.Outcome.COMPLETED
+                    && diagnostics.coverage() == RunDiagnostics.Coverage.COMPLETE, "mixed batch has complete captured diagnostics");
+            require(diagnostics.runId().equals(reopened.runId()) && !diagnostics.attemptId().isBlank(), "run and attempt identities retained");
+            require(diagnostics.entries().stream().anyMatch(e -> Boolean.TRUE.equals(e.autoFixed())), "automatic fixes retained");
+            require(diagnostics.entries().stream().anyMatch(e -> Boolean.FALSE.equals(e.autoFixed())), "unresolved anomalies retained");
+            var compiler = diagnostics.entries().stream().filter(e -> e.student().equals("compile")
+                    && e.code().equals("COMPILATION_FAILED")).findFirst().orElseThrow();
+            require(compiler.exitCode() != null && compiler.exitCode() != 0
+                    && compiler.durationMillis() != null && compiler.question().equals("Q1")
+                    && compiler.tester().equals("Q1aTester"), "compiler phase metadata and context retained");
+            require(compiler.evidence().get("stderr").contains("error"), "full captured compiler diagnostics survive scratch cleanup");
+            var timeout = diagnostics.entries().stream().filter(e -> e.student().equals("timeout")
+                    && e.code().equals("EXECUTION_TIMEOUT")).findFirst().orElseThrow();
+            require(timeout.evidence().get("stdout").contains("Passed"), "partial timeout stdout survives scratch cleanup");
+            require(diagnostics.entries().stream().anyMatch(e -> e.student().equals("timeout")
+                    && e.gradeStatus().equals("TIMEOUT")), "grading interpretation retained separately from execution evidence");
+            require(diagnostics.entries().stream().anyMatch(e -> e.student().equals("missing")
+                    && e.executionStatus().equals("MISSING_SOURCE")), "skipped execution is represented honestly");
+            require(Files.isRegularFile(result.savedTo().resolve(DiagnosticsIO.CSV_FILE))
+                    && Files.isRegularFile(result.savedTo().resolve(DiagnosticsIO.TEXT_FILE))
+                    && Files.isRegularFile(result.savedTo().resolve(DiagnosticsIO.METADATA_FILE)), "all diagnostic report artifacts published");
 
             Path templateFile = fixture.root.resolve("template.csv");
             List<List<String>> rows = new ArrayList<>();
@@ -94,6 +122,7 @@ public final class PipelineWorkflowTest {
                 require(Arrays.equals(original.getValue(), Files.readAllBytes(original.getKey())), "input archive untouched");
             }
             require(store.load(result.savedTo()).equals(reopened), "export does not mutate saved results");
+            require(store.loadDiagnostics(result.savedTo()).equals(diagnostics), "export does not mutate saved diagnostics");
         }
         System.out.println("PipelineWorkflowTest: " + checks + " checks passed.");
     }
