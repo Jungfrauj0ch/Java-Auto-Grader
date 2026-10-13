@@ -47,6 +47,7 @@ final class ScoresheetExportDialog extends JDialog {
 
     private final transient GradingRun run;
     private final transient Path storedRunFolder;
+    private final transient Path extraResultsRoot;
     private final transient Consumer<Path> onSaved;
     private final transient ScoresheetExporter exporter = new ScoresheetExporter();
     private final JTextField templateField = new JTextField(45);
@@ -66,15 +67,23 @@ final class ScoresheetExportDialog extends JDialog {
 
     static void open(Frame owner, GradingRun run, Path storedRunFolder, Path configPath,
             Consumer<Path> onSaved) {
-        ScoresheetExportDialog dialog = new ScoresheetExportDialog(owner, run, storedRunFolder, onSaved);
+        open(owner, run, storedRunFolder, configPath, null, onSaved);
+    }
+
+    // AI-assisted with Codex: retain the actual results root when GUI launch options override the config.
+    static void open(Frame owner, GradingRun run, Path storedRunFolder, Path configPath, Path extraResultsRoot,
+            Consumer<Path> onSaved) {
+        ScoresheetExportDialog dialog = new ScoresheetExportDialog(owner, run, storedRunFolder, extraResultsRoot, onSaved);
         dialog.loadSettings(configPath);
         dialog.setVisible(true);
     }
 
-    private ScoresheetExportDialog(Frame owner, GradingRun run, Path storedRunFolder, Consumer<Path> onSaved) {
+    private ScoresheetExportDialog(Frame owner, GradingRun run, Path storedRunFolder, Path extraResultsRoot,
+            Consumer<Path> onSaved) {
         super(owner, "Export course scoresheet", true);
         this.run = run;
         this.storedRunFolder = storedRunFolder;
+        this.extraResultsRoot = extraResultsRoot;
         this.onSaved = onSaved;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setMinimumSize(new Dimension(800, 520));
@@ -145,6 +154,9 @@ final class ScoresheetExportDialog extends JDialog {
                 AppConfig config = AppConfig.load(configPath);
                 List<Path> protectedPaths = new ArrayList<>();
                 protectedPaths.add(GraderSettings.from(config).resultsDir());
+                if (extraResultsRoot != null) {
+                    protectedPaths.add(extraResultsRoot);
+                }
                 if (storedRunFolder != null) {
                     protectedPaths.add(storedRunFolder);
                 }

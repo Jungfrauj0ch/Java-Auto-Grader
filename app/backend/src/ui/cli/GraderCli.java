@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Scanner;
 import java.util.concurrent.CancellationException;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import analytics.ClassAnalytics;
@@ -25,6 +26,7 @@ import report.scoresheet.ExportPreview;
 import report.scoresheet.ScoresheetExporter;
 import report.scoresheet.ScoresheetTemplate;
 import ui.gui.GraderGui;
+import ui.LaunchOptions;
 
 /**
  * Command-line front end for the grading engine.
@@ -34,7 +36,7 @@ import ui.gui.GraderGui;
  */
 public final class GraderCli {
 
-    static final String DEFAULT_CONFIG = "app/backend/config/app.properties";
+    static final String DEFAULT_CONFIG = LaunchOptions.DEFAULT_CONFIG;
 
     private static final String USAGE = String.join("\n",
             "Usage: grade [command] [options]",
@@ -78,6 +80,7 @@ public final class GraderCli {
     private final PrintStream out;
     private final PrintStream err;
     private final ConsoleReport report;
+    private final Consumer<LaunchOptions> guiLauncher;
 
     private Path configPath = Path.of(DEFAULT_CONFIG);
     private String submissions;
@@ -92,9 +95,15 @@ public final class GraderCli {
     private boolean scoresheetOverwrite;
 
     GraderCli(PrintStream out, PrintStream err) {
+        this(out, err, GraderGui::launch);
+    }
+
+    // AI-assisted with Codex: the GUI boundary is injectable so option forwarding can be tested headlessly.
+    GraderCli(PrintStream out, PrintStream err, Consumer<LaunchOptions> guiLauncher) {
         this.out = out;
         this.err = err;
         this.report = new ConsoleReport(out);
+        this.guiLauncher = guiLauncher;
     }
 
     public static void main(String[] args) {
@@ -192,6 +201,7 @@ public final class GraderCli {
                 return exportScoresheet(Path.of(rest.get(0)), scoresheetTemplate,
                         scoresheetCheck, scoresheetOverwrite);
             case "gui":
+                if (!rest.isEmpty()) { throw new UsageException("gui accepts named options; use --config <file>"); }
                 openGui();
                 return 0;
             case "menu":
@@ -207,8 +217,9 @@ public final class GraderCli {
         AppConfig config = config();
         GradingPipeline pipeline = new GradingPipeline(config, testers == null ? null : Path.of(testers));
         GradingPipeline.Result result = pipeline.run(new ConsoleListener());
-        showReport(result.run());
-        report.questions(analytics(result.run()));
+        ClassAnalytics completedAnalytics = analytics(result.run(), result.settings());
+        report.overview(completedAnalytics, result.run());
+        report.questions(completedAnalytics);
         out.println();
         out.println("Saved to " + result.savedTo().toAbsolutePath());
         out.println("Next: 'grade student <username>' for a breakdown, 'grade ranking', or 'grade gui'.");
@@ -243,8 +254,14 @@ public final class GraderCli {
     }
 
     private void openGui() {
-        GraderGui.launch(configPath);
+        guiLauncher.accept(launchOptions());
         guiOpened = true;
+    }
+
+    private LaunchOptions launchOptions() {
+        return new LaunchOptions(configPath, submissions == null ? null : Path.of(submissions),
+                testers == null ? null : Path.of(testers), results == null ? null : Path.of(results),
+                runId, section);
     }
 
     private void export(GradingRun run, Path file) throws IOException {
@@ -318,18 +335,7 @@ public final class GraderCli {
     // ---------------------------------------------------------------- helpers
 
     private AppConfig config() throws IOException {
-        if (!Files.isRegularFile(configPath)) {
-            throw new IOException("Config file not found: " + configPath.toAbsolutePath()
-                    + " (run from the project folder, or pass --config <file>)");
-        }
-        AppConfig config = AppConfig.load(configPath);
-        if (submissions != null) {
-            config = config.with("submissions.dir", submissions);
-        }
-        if (results != null) {
-            config = config.with("results.dir", results);
-        }
-        return config;
+        return launchOptions().loadConfig();
     }
 
     private GraderSettings settings() throws IOException {
@@ -352,11 +358,15 @@ public final class GraderCli {
     }
 
     private ClassAnalytics analytics(GradingRun run) throws IOException {
+        return analytics(run, settings());
+    }
+
+    private ClassAnalytics analytics(GradingRun run, GraderSettings settings) {
         if (section != null && run.students().stream().noneMatch(s -> s.section().equalsIgnoreCase(section))) {
             throw new IllegalArgumentException("No students in section '" + section + "'. Sections in this run: "
                     + run.sections());
         }
-        return ClassAnalytics.compute(run.students(), section, settings().analytics());
+        return ClassAnalytics.compute(run.students(), section, settings.analytics());
     }
 
     private static String value(String[] args, int index, String option) {

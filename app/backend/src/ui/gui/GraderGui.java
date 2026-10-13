@@ -3,22 +3,25 @@ package ui.gui;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -51,6 +54,10 @@ import grading.StudentResult;
 import pipeline.GraderSettings;
 import pipeline.GradingPipeline;
 import pipeline.PipelineListener;
+import pipeline.PipelineStage;
+import pipeline.RunControl;
+import ui.LaunchOptions;
+import ui.cli.GuiLauncher;
 
 /**
  * Swing front end for the grading engine: choose (or drop) submissions and
@@ -80,34 +87,56 @@ public final class GraderGui extends JFrame {
     private final QuestionsPanel questions = new QuestionsPanel();
     private final JTextArea log = new JTextArea();
 
+    private final transient LaunchOptions launchOptions;
+    private final List<JButton> browseButtons = new ArrayList<>();
+    private final List<Path> ownedUploads = new ArrayList<>();
+    private transient GraderSettings currentSettings;
+    private transient Path currentResultsRoot;
     private transient GradingRun currentRun;
     private transient Path currentRunFolder;
     private transient SwingWorker<GradingPipeline.Result, Object> worker;
-    private final AtomicBoolean cancelRequested = new AtomicBoolean();
+    private transient RunControl runControl;
+    private boolean busy;
+    private boolean closeWhenFinished;
     private boolean updatingSections;
 
     /** Opens the window on the Swing event thread. Safe to call from any thread. */
     public static void launch(Path configPath) {
+        launch(new LaunchOptions(configPath));
+    }
+
+    public static void launch(LaunchOptions options) {
+        if (GraphicsEnvironment.isHeadless()) {
+            throw new IllegalStateException("The graphical interface needs a desktop; use the command-line menu instead.");
+        }
         SwingUtilities.invokeLater(() -> {
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
             } catch (ReflectiveOperationException | UnsupportedLookAndFeelException ignored) {
                 // the default look and feel is fine
             }
-            new GraderGui(configPath).setVisible(true);
+            new GraderGui(options).setVisible(true);
         });
     }
 
     public static void main(String[] args) {
-        launch(Path.of(args.length > 0 ? args[0] : "app/backend/config/app.properties"));
+        GuiLauncher.main(args);
     }
 
-    private GraderGui(Path configPath) {
+    private GraderGui(LaunchOptions options) {
         super("Java Auto-Grader - Grading Engine");
-        setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        launchOptions = options;
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) { requestClose(); }
+
+            @Override
+            public void windowClosed(WindowEvent event) { cleanupUploads(); }
+        });
         setMinimumSize(new Dimension(980, 680));
 
-        configField.setText(configPath.toString());
+        configField.setText(options.configPath().toString());
         JPanel north = new JPanel(new BorderLayout());
         north.add(inputsPanel(), BorderLayout.CENTER);
         north.add(statusBar(), BorderLayout.SOUTH);
@@ -135,10 +164,7 @@ public final class GraderGui extends JFrame {
         courseExportButton.addActionListener(e -> exportCourseScoresheet());
         exportButton.setEnabled(false);
         courseExportButton.setEnabled(false);
-        cancelButton.addActionListener(e -> {
-            cancelRequested.set(true);
-            status.setText("Cancelling after the current tester finishes...");
-        });
+        cancelButton.addActionListener(e -> requestCancellation());
         sectionBox.addActionListener(e -> {
             if (!updatingSections) {
                 refreshViews();
@@ -149,7 +175,7 @@ public final class GraderGui extends JFrame {
         pack();
         setSize(new Dimension(1180, 800));
         setLocationRelativeTo(null);
-        loadDefaults();
+        loadDefaults(true);
     }
 
     // ------------------------------------------------------------------ layout
@@ -214,6 +240,7 @@ public final class GraderGui extends JFrame {
         c.fill = GridBagConstraints.NONE;
         JButton browse = new JButton("Browse...");
         browse.addActionListener(e -> browseAction.run());
+        browseButtons.add(browse);
         panel.add(browse, c);
     }
 
@@ -244,64 +271,106 @@ public final class GraderGui extends JFrame {
 
     // ----------------------------------------------------------------- actions
 
-    /** Fills the inputs from the config and shows the latest saved run, if any. */
-    private void loadDefaults() {
+    /** AI-assisted with Codex: discover defaults and load saved data away from the Swing event thread. */
+    private void loadDefaults(boolean initial) {
+        final Path configPath;
         try {
-            AppConfig config = loadConfig(false);
-            submissionsField.setText(config.submissionsDir().toString());
-            Path testers = Files.isDirectory(config.testerSearchDir())
-                    ? FileChecker.findFolder(config.testerSearchDir(), config.testerFolderName())
-                    : null;
-            testersField.setText(testers == null ? "" : testers.toString());
-            ResultStore store = new ResultStore(GraderSettings.from(config).resultsDir());
-            var latest = store.latestRun();
-            if (latest.isPresent()) {
-                showRun(store.load(latest.get()), latest.get());
-                status.setText("Showing the latest saved run. Press Grade submissions to run again.");
-            } else {
-                status.setText("Choose submissions and testers (or drop them on the window), then press Grade.");
-            }
-        } catch (IOException | RuntimeException e) {
-            status.setText("Config problem: " + e.getMessage());
-            appendLog("Config problem: " + e.getMessage());
-        }
-    }
-
-    private void grade() {
-        AppConfig config;
-        try {
-            config = loadConfig(true);
-        } catch (IOException | RuntimeException e) {
-            error("Cannot start grading", e.getMessage());
-            return;
-        }
-        String testersText = testersField.getText().trim();
-        Path testers = testersText.isEmpty() ? null : Path.of(testersText);
-        if (testers != null && !Files.exists(testers)) {
-            error("Testers not found", "No folder or file at\n" + testers.toAbsolutePath());
-            return;
-        }
-
-        GradingPipeline pipeline;
-        try {
-            pipeline = new GradingPipeline(config, testers);
+            configPath = Path.of(configField.getText().trim());
         } catch (RuntimeException e) {
             error("Config problem", e.getMessage());
             return;
         }
-
-        cancelRequested.set(false);
         setBusy(true);
+        status.setText("Loading configuration and saved results...");
+        new SwingWorker<Defaults, Void>() {
+            @Override
+            protected Defaults doInBackground() throws Exception {
+                AppConfig config = launchOptions.loadConfig(configPath);
+                GraderSettings settings = GraderSettings.from(config);
+                Path testers = launchOptions.testers();
+                if (testers == null && Files.isDirectory(config.testerSearchDir())) {
+                    testers = FileChecker.findFolder(config.testerSearchDir(), config.testerFolderName());
+                }
+                ResultStore store = new ResultStore(settings.resultsDir());
+                Path selected = initial && launchOptions.runId() != null
+                        ? store.resolveRun(launchOptions.runId()) : store.latestRun().orElse(null);
+                return new Defaults(config.submissionsDir(), testers, settings, selected,
+                        selected == null ? null : store.load(selected));
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    Defaults defaults = get();
+                    submissionsField.setText(defaults.submissions().toString());
+                    testersField.setText(defaults.testers() == null ? "" : defaults.testers().toString());
+                    currentSettings = defaults.settings();
+                    currentResultsRoot = currentSettings.resultsDir();
+                    if (defaults.run() != null) {
+                        showRun(defaults.run(), defaults.folder(), defaults.settings());
+                        status.setText("Showing saved run " + defaults.run().runId() + ". Grade to create a new run.");
+                    } else {
+                        currentRun = null;
+                        currentRunFolder = null;
+                        runLabel.setText(" ");
+                        refreshViews();
+                        status.setText("Choose submissions and testers, then press Grade.");
+                    }
+                    if (initial && launchOptions.section() != null && currentRun != null) {
+                        currentRun.sections().stream()
+                                .filter(s -> s.equalsIgnoreCase(launchOptions.section()))
+                                .findFirst().ifPresentOrElse(sectionBox::setSelectedItem,
+                                        () -> appendLog("No section '" + launchOptions.section()
+                                                + "' in this run; showing all sections."));
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    error("Config problem", "Loading was interrupted.");
+                } catch (ExecutionException e) {
+                    status.setText("Cannot load configuration or saved results.");
+                    error("Config problem", failureMessage(e));
+                } finally {
+                    finishOperation();
+                }
+            }
+        }.execute();
+    }
+
+    private record Defaults(Path submissions, Path testers, GraderSettings settings, Path folder, GradingRun run) {
+    }
+
+    private void grade() {
+        if (busy) { return; }
+        final String configText = configField.getText().trim();
+        final String submissionsText = submissionsField.getText().trim();
+        final String testersText = testersField.getText().trim();
+        RunControl control = new RunControl();
+        runControl = control;
+        setBusy(true);
+        status.setText("Preparing grading...");
         log.setText("");
         long started = System.currentTimeMillis();
 
+        // AI-assisted with Codex: freeze one request; configuration and grading run on the worker.
         worker = new SwingWorker<>() {
             @Override
             protected GradingPipeline.Result doInBackground() throws Exception {
+                AppConfig config = launchOptions.loadConfig(Path.of(configText));
+                if (submissionsText.isEmpty()) {
+                    throw new IOException("Choose the submissions folder or ZIP first.");
+                }
+                config = config.with("submissions.dir", submissionsText);
+                Path testers = testersText.isEmpty() ? null : Path.of(testersText);
+                GradingPipeline pipeline = new GradingPipeline(config, testers);
                 return pipeline.run(new PipelineListener() {
                     @Override
+                    public void stage(PipelineStage stage) {
+                        publish(new Stage(stage, stage.displayName()));
+                    }
+
+                    @Override
                     public void stage(String name) {
-                        publish(new Stage(name));
+                        publish(new Stage(null, name));
                     }
 
                     @Override
@@ -310,14 +379,10 @@ public final class GraderGui extends JFrame {
                     }
 
                     @Override
-                    public void log(String message) {
-                        publish(message);
-                    }
+                    public void log(String message) { publish(message); }
 
                     @Override
-                    public void warn(String message) {
-                        publish("WARNING: " + message);
-                    }
+                    public void warn(String message) { publish("WARNING: " + message); }
 
                     @Override
                     public void graded(StudentResult r, int done, int total) {
@@ -327,26 +392,27 @@ public final class GraderGui extends JFrame {
                     }
 
                     @Override
-                    public boolean isCancelled() {
-                        return cancelRequested.get();
-                    }
-                });
+                    public boolean isCancelled() { return control.isCancellationRequested(); }
+                }, control);
             }
 
             @Override
             protected void process(List<Object> events) {
                 for (Object event : events) {
                     if (event instanceof Stage s) {
-                        status.setText(s.name() + "...");
+                        if (!closeWhenFinished) { status.setText(s.name() + "..."); }
                         progress.setIndeterminate(true);
                         progress.setString(s.name());
+                        if (s.stage() == PipelineStage.SAVING) { cancelButton.setEnabled(false); }
                         appendLog("== " + s.name());
                     } else if (event instanceof Progress p) {
                         progress.setIndeterminate(false);
                         progress.setMaximum(p.total());
                         progress.setValue(p.done());
                         progress.setString(p.done() + " / " + p.total());
-                        status.setText(p.message());
+                        if (!closeWhenFinished && !control.isCancellationRequested()) {
+                            status.setText(p.message());
+                        }
                     } else {
                         appendLog(String.valueOf(event));
                     }
@@ -355,10 +421,9 @@ public final class GraderGui extends JFrame {
 
             @Override
             protected void done() {
-                setBusy(false);
                 try {
                     GradingPipeline.Result result = get();
-                    showRun(result.run(), result.savedTo());
+                    showRun(result.run(), result.savedTo(), result.settings());
                     long seconds = (System.currentTimeMillis() - started) / 1000;
                     status.setText("Graded " + result.run().students().size() + " student(s) in " + seconds
                             + "s. Saved to " + result.savedTo().toAbsolutePath());
@@ -366,52 +431,116 @@ public final class GraderGui extends JFrame {
                 } catch (ExecutionException e) {
                     Throwable cause = e.getCause();
                     if (cause instanceof CancellationException) {
-                        status.setText("Grading cancelled. Nothing was saved.");
-                        appendLog("Cancelled.");
+                        status.setText("Grading cancelled. No completed grading run was saved.");
+                        appendLog("Cancelled. No completed grading run was saved.");
                     } else {
-                        status.setText("Grading failed.");
-                        appendLog("ERROR: " + cause);
-                        error("Grading failed", String.valueOf(cause.getMessage()));
+                        status.setText("Grading failed; previous results remain available.");
+                        error("Grading failed", failureMessage(e));
                     }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                    status.setText("Grading was interrupted.");
+                } finally {
+                    runControl = null;
+                    worker = null;
+                    finishOperation();
                 }
             }
         };
         worker.execute();
     }
 
-    private record Stage(String name) {
+    private record Stage(PipelineStage stage, String name) {
     }
 
     private record Progress(int done, int total, String message) {
     }
 
     private void openSavedRun() {
+        if (busy) { return; }
+        final Path configPath;
         try {
-            ResultStore store = new ResultStore(GraderSettings.from(loadConfig(false)).resultsDir());
-            List<Path> runs = store.listRuns();
-            if (runs.isEmpty()) {
-                JFileChooser chooser = new JFileChooser(store.root().toFile());
-                chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-                chooser.setDialogTitle("No runs in " + store.root() + " - choose a run folder");
-                if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-                    Path runFolder = chooser.getSelectedFile().toPath();
-                    showRun(store.load(runFolder), runFolder);
-                }
-                return;
-            }
-            String[] names = runs.stream().map(p -> p.getFileName().toString()).toArray(String[]::new);
-            Object choice = JOptionPane.showInputDialog(this, "Saved runs (newest first):", "Open saved run",
-                    JOptionPane.PLAIN_MESSAGE, null, names, names[0]);
-            if (choice != null) {
-                Path runFolder = store.root().resolve(choice.toString());
-                showRun(store.load(runFolder), runFolder);
-                status.setText("Opened run " + choice + ".");
-            }
-        } catch (IOException | RuntimeException e) {
+            configPath = Path.of(configField.getText().trim());
+        } catch (RuntimeException e) {
             error("Cannot open run", e.getMessage());
+            return;
         }
+        setBusy(true);
+        status.setText("Finding saved runs...");
+        new SwingWorker<SavedRuns, Void>() {
+            @Override
+            protected SavedRuns doInBackground() throws Exception {
+                GraderSettings settings = GraderSettings.from(launchOptions.loadConfig(configPath));
+                ResultStore store = new ResultStore(settings.resultsDir());
+                return new SavedRuns(settings, store.listRuns());
+            }
+
+            @Override
+            protected void done() {
+                boolean loading = false;
+                try {
+                    SavedRuns saved = get();
+                    if (closeWhenFinished) { return; }
+                    Path selected = chooseSavedRun(saved);
+                    if (selected != null) {
+                        loadSavedRun(selected, saved.settings());
+                        loading = true;
+                    } else {
+                        status.setText("Opening a saved run was cancelled.");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    error("Cannot open run", "Loading was interrupted.");
+                } catch (ExecutionException | RuntimeException e) {
+                    error("Cannot open run", failureMessage(e));
+                } finally {
+                    if (!loading) { finishOperation(); }
+                }
+            }
+        }.execute();
+    }
+
+    private record SavedRuns(GraderSettings settings, List<Path> folders) {
+    }
+
+    private Path chooseSavedRun(SavedRuns saved) {
+        if (saved.folders().isEmpty()) {
+            JFileChooser chooser = new JFileChooser(saved.settings().resultsDir().toFile());
+            chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            chooser.setDialogTitle("No saved runs found - choose a run folder");
+            return chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION
+                    ? chooser.getSelectedFile().toPath() : null;
+        }
+        String[] names = saved.folders().stream().map(p -> p.getFileName().toString()).toArray(String[]::new);
+        Object choice = JOptionPane.showInputDialog(this, "Saved runs (newest first):", "Open saved run",
+                JOptionPane.PLAIN_MESSAGE, null, names, names[0]);
+        return choice == null ? null : saved.settings().resultsDir().resolve(choice.toString());
+    }
+
+    private void loadSavedRun(Path folder, GraderSettings settings) {
+        status.setText("Loading saved run...");
+        new SwingWorker<GradingRun, Void>() {
+            @Override
+            protected GradingRun doInBackground() throws Exception {
+                return new ResultStore(settings.resultsDir()).load(folder);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    GradingRun run = get();
+                    showRun(run, folder, settings);
+                    status.setText("Opened run " + run.runId() + ".");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    error("Cannot open run", "Loading was interrupted.");
+                } catch (ExecutionException e) {
+                    error("Cannot open run", failureMessage(e));
+                } finally {
+                    finishOperation();
+                }
+            }
+        }.execute();
     }
 
     private void exportCsv() {
@@ -434,12 +563,32 @@ public final class GraderGui extends JFrame {
                 "Replace file", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
             return;
         }
-        try {
-            new ResultStore(file.getParent() == null ? Path.of(".") : file.getParent()).writeScores(currentRun, file);
-            status.setText("Marks sheet saved to " + file.toAbsolutePath());
-        } catch (IOException e) {
-            error("Export failed", e.getMessage());
-        }
+        final Path destination = file;
+        final GradingRun capturedRun = currentRun;
+        setBusy(true);
+        status.setText("Saving marks sheet...");
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws Exception {
+                new ResultStore(destination.toAbsolutePath().getParent()).writeScores(capturedRun, destination);
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    status.setText("Marks sheet saved to " + destination.toAbsolutePath());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    error("Export failed", "Export was interrupted.");
+                } catch (ExecutionException e) {
+                    error("Export failed", failureMessage(e));
+                } finally {
+                    finishOperation();
+                }
+            }
+        }.execute();
     }
 
     private void exportCourseScoresheet() {
@@ -452,19 +601,24 @@ public final class GraderGui extends JFrame {
             GradingRun run = currentRun;
             Path runFolder = currentRunFolder;
             Path configPath = Path.of(configField.getText().trim());
-            ScoresheetExportDialog.open(this, run, runFolder, configPath, file -> {
+            setBusy(true);
+            ScoresheetExportDialog.open(this, run, runFolder, configPath, currentResultsRoot, file -> {
                 status.setText("Course scoresheet saved to " + file.toAbsolutePath());
                 appendLog("Exported course scoresheet for whole run " + run.runId() + " to "
                         + file.toAbsolutePath());
             });
         } catch (RuntimeException e) {
             error("Cannot export course scoresheet", e.getMessage());
+        } finally {
+            finishOperation();
         }
     }
 
     // --------------------------------------------------------------- rendering
 
-    private void showRun(GradingRun run, Path storedRunFolder) {
+    private void showRun(GradingRun run, Path storedRunFolder, GraderSettings settings) {
+        currentSettings = settings;
+        currentResultsRoot = settings.resultsDir();
         currentRun = run;
         currentRunFolder = storedRunFolder;
         updatingSections = true;
@@ -475,8 +629,8 @@ public final class GraderGui extends JFrame {
         sectionBox.setSelectedItem(run.sections().contains(previous) ? previous : ALL_SECTIONS);
         updatingSections = false;
         runLabel.setText("Run " + run.runId() + "  |  " + run.students().size() + " student(s)");
-        exportButton.setEnabled(true);
-        courseExportButton.setEnabled(true);
+        exportButton.setEnabled(!busy);
+        courseExportButton.setEnabled(!busy);
         refreshViews();
     }
 
@@ -491,12 +645,8 @@ public final class GraderGui extends JFrame {
         }
         String section = ALL_SECTIONS.equals(sectionBox.getSelectedItem()) ? null
                 : (String) sectionBox.getSelectedItem();
-        ClassAnalytics.Settings settings;
-        try {
-            settings = GraderSettings.from(loadConfig(false)).analytics();
-        } catch (IOException | RuntimeException e) {
-            settings = ClassAnalytics.Settings.DEFAULT;
-        }
+        ClassAnalytics.Settings settings = currentSettings == null
+                ? ClassAnalytics.Settings.DEFAULT : currentSettings.analytics();
         ClassAnalytics analytics = ClassAnalytics.compute(currentRun.students(), section, settings);
         overview.show(analytics);
         questions.show(analytics);
@@ -504,25 +654,6 @@ public final class GraderGui extends JFrame {
     }
 
     // ----------------------------------------------------------------- helpers
-
-    private AppConfig loadConfig(boolean withInputs) throws IOException {
-        Path path = Path.of(configField.getText().trim());
-        if (!Files.isRegularFile(path)) {
-            throw new IOException("Config file not found: " + path.toAbsolutePath());
-        }
-        AppConfig config = AppConfig.load(path);
-        if (withInputs) {
-            String subs = submissionsField.getText().trim();
-            if (subs.isEmpty()) {
-                throw new IOException("Choose the submissions folder (or a .zip of submissions) first.");
-            }
-            if (!Files.exists(Path.of(subs))) {
-                throw new IOException("Submissions not found:\n" + Path.of(subs).toAbsolutePath());
-            }
-            config = config.with("submissions.dir", subs);
-        }
-        return config;
-    }
 
     private void browse(JTextField field, boolean filesAndDirs, String title) {
         String current = field.getText().trim();
@@ -532,7 +663,7 @@ public final class GraderGui extends JFrame {
         if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
             field.setText(relativeIfInside(chooser.getSelectedFile().toPath()));
             if (field == configField) {
-                loadDefaults();
+                loadDefaults(false);
             }
         }
     }
@@ -544,12 +675,13 @@ public final class GraderGui extends JFrame {
 
             @Override
             public boolean canImport(TransferSupport support) {
-                return support.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
+                return !busy && support.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
             }
 
             @Override
             @SuppressWarnings("unchecked")
             public boolean importData(TransferSupport support) {
+                if (busy) { return false; }
                 try {
                     List<File> files = (List<File>) support.getTransferable()
                             .getTransferData(DataFlavor.javaFileListFlavor);
@@ -563,35 +695,98 @@ public final class GraderGui extends JFrame {
         });
     }
 
-    private void handleDrop(List<File> files) throws IOException {
-        List<Path> studentZips = new ArrayList<>();
-        for (File f : files) {
-            Path p = f.toPath();
-            String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
-            if (name.contains("tester")) {
-                testersField.setText(relativeIfInside(p));
-            } else if (Files.isDirectory(p) || files.size() == 1) {
-                submissionsField.setText(relativeIfInside(p));
-            } else if (name.endsWith(".zip")) {
-                studentZips.add(p);
+    /** AI-assisted with Codex: copy multi-ZIP drops into a new owned input folder outside pipeline outputs. */
+    private void handleDrop(List<File> files) {
+        if (busy) { return; }
+        String previousSubmissions = submissionsField.getText();
+        String previousTesters = testersField.getText();
+        setBusy(true);
+        status.setText("Preparing dropped inputs...");
+        new SwingWorker<DroppedInputs, Void>() {
+            @Override
+            protected DroppedInputs doInBackground() throws Exception {
+                String submissions = previousSubmissions;
+                String testers = previousTesters;
+                List<Path> studentZips = new ArrayList<>();
+                for (File file : files) {
+                    Path path = file.toPath();
+                    String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+                    if (name.contains("tester")) {
+                        testers = relativeIfInside(path);
+                    } else if (Files.isDirectory(path) || files.size() == 1) {
+                        submissions = relativeIfInside(path);
+                    } else if (name.endsWith(".zip")) {
+                        studentZips.add(path);
+                    }
+                }
+                Path upload = null;
+                if (!studentZips.isEmpty()) {
+                    Set<String> filenames = new HashSet<>();
+                    for (Path zip : studentZips) {
+                        if (!filenames.add(zip.getFileName().toString().toLowerCase(Locale.ROOT))) {
+                            throw new IOException("Dropped ZIPs have duplicate filenames: " + zip.getFileName());
+                        }
+                    }
+                    upload = Files.createTempDirectory("autograder-dropped-");
+                    upload.toFile().deleteOnExit();
+                    try {
+                        for (Path zip : studentZips) {
+                            Path copied = upload.resolve(zip.getFileName());
+                            Files.copy(zip, copied);
+                            copied.toFile().deleteOnExit();
+                        }
+                    } catch (IOException e) {
+                        deleteOwnedUpload(upload);
+                        throw e;
+                    }
+                    submissions = upload.toString();
+                }
+                return new DroppedInputs(submissions, testers, upload);
             }
-        }
-        if (!studentZips.isEmpty()) {
-            // Several individual student zips: gather them into one upload folder.
-            AppConfig config = loadConfig(false);
-            Path upload = config.workDir().resolve("_dropped");
-            Files.createDirectories(upload);
-            try (var old = Files.list(upload)) {
-                for (Path p : old.toList()) {
-                    Files.deleteIfExists(p);
+
+            @Override
+            protected void done() {
+                try {
+                    DroppedInputs dropped = get();
+                    if (dropped.upload() != null) { ownedUploads.add(dropped.upload()); }
+                    submissionsField.setText(dropped.submissions());
+                    testersField.setText(dropped.testers());
+                    status.setText("Inputs updated from dropped files. Press Grade when ready.");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    error("Could not use dropped files", "Preparing inputs was interrupted.");
+                } catch (ExecutionException e) {
+                    error("Could not use dropped files", failureMessage(e));
+                } finally {
+                    finishOperation();
                 }
             }
-            for (Path zip : studentZips) {
-                Files.copy(zip, upload.resolve(zip.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        }.execute();
+    }
+
+    private record DroppedInputs(String submissions, String testers, Path upload) {
+    }
+
+    private void cleanupUploads() {
+        List<Path> uploads = List.copyOf(ownedUploads);
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
+                for (Path upload : uploads) {
+                    try { deleteOwnedUpload(upload); }
+                    catch (IOException ignored) { /* deleteOnExit remains a fallback for locked files. */ }
+                }
+                return null;
             }
-            submissionsField.setText(upload.toString());
+        }.execute();
+    }
+
+    private static void deleteOwnedUpload(Path upload) throws IOException {
+        // Only directories created by this window reach here; their children are copied ZIP files.
+        try (var files = Files.list(upload)) {
+            for (Path file : files.toList()) { Files.deleteIfExists(file); }
         }
-        status.setText("Inputs updated from dropped files. Press Grade submissions when ready.");
+        Files.deleteIfExists(upload);
     }
 
     private static String relativeIfInside(Path path) {
@@ -601,11 +796,17 @@ public final class GraderGui extends JFrame {
     }
 
     private void setBusy(boolean busy) {
+        this.busy = busy;
         gradeButton.setEnabled(!busy);
         openButton.setEnabled(!busy);
         exportButton.setEnabled(!busy && currentRun != null);
         courseExportButton.setEnabled(!busy && currentRun != null);
-        cancelButton.setEnabled(busy);
+        cancelButton.setEnabled(busy && runControl != null && !runControl.isSaving()
+                && !runControl.isCancellationRequested());
+        configField.setEnabled(!busy);
+        submissionsField.setEnabled(!busy);
+        testersField.setEnabled(!busy);
+        browseButtons.forEach(button -> button.setEnabled(!busy));
         sectionBox.setEnabled(!busy);
         if (!busy) {
             progress.setIndeterminate(false);
@@ -614,12 +815,50 @@ public final class GraderGui extends JFrame {
         }
     }
 
+    private void finishOperation() {
+        setBusy(false);
+        if (closeWhenFinished) { dispose(); }
+    }
+
+    private void requestCancellation() {
+        if (runControl != null && runControl.requestCancellation()) {
+            cancelButton.setEnabled(false);
+            status.setText("Cancellation requested; waiting for grading to stop...");
+        } else if (runControl != null && runControl.isSaving()) {
+            cancelButton.setEnabled(false);
+            status.setText("Saving has started; waiting for the completed run to be saved...");
+        }
+    }
+
+    /** Closing never detaches a grading worker from the UI or interrupts an in-progress save. */
+    private void requestClose() {
+        if (!busy) {
+            dispose();
+            return;
+        }
+        closeWhenFinished = true;
+        if (runControl != null) {
+            requestCancellation();
+        } else {
+            status.setText("Finishing the current operation before closing...");
+        }
+    }
+
+    private static String failureMessage(Throwable failure) {
+        Throwable cause = failure instanceof ExecutionException && failure.getCause() != null
+                ? failure.getCause() : failure;
+        return cause.getMessage() == null ? cause.toString() : cause.getMessage();
+    }
+
     private void appendLog(String line) {
         log.append(line + "\n");
         log.setCaretPosition(log.getDocument().getLength());
     }
 
     private void error(String title, String message) {
-        JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE);
+        appendLog("ERROR: " + message);
+        if (!closeWhenFinished) {
+            JOptionPane.showMessageDialog(this, message, title, JOptionPane.ERROR_MESSAGE);
+        }
     }
 }
