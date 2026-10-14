@@ -3,6 +3,7 @@ package grading;
 import execution.ExecutionResult;
 
 import java.util.List;
+import java.util.OptionalDouble;
 
 /**
  * Reads a score from tester output.
@@ -13,19 +14,37 @@ public class ScoreParser {
     private static final String PASSED_LINE = "Passed";
 
     public ScoreResult parse(ExecutionResult result) {
-        // splits the output into lines, remove spaces at each end, drop blank lines
-        List<String> lines = result.stdout().lines().map(String::trim).filter(l -> !l.isEmpty()).toList();
-        // only trust the last line if the program finished
-        if (!result.timedOut() && !lines.isEmpty()) {
-            try {
-                // if last line is not a number, the tester crashed before the end
-                return new ScoreResult(Double.parseDouble(lines.get(lines.size() - 1)), true);
-            } catch (NumberFormatException e) {
-                // tester stopped before printing its total: fall back to counting passes
+        List<String> lines = nonBlankLines(result.stdout());
+        // Only trust the last line if the program finished.
+        if (!result.timedOut()) {
+            OptionalDouble total = lastLineScore(lines);
+            if (total.isPresent()) {
+                return new ScoreResult(total.getAsDouble(), true);
             }
         }
-        // countes line that are exactly Passed. failed and failed -> exception lines arent't counted
-        long passed = lines.stream().filter(PASSED_LINE::equals).count();
-        return new ScoreResult(passed, false);
+        // The tester stopped before printing its total: fall back to counting passes.
+        return new ScoreResult(countPassed(lines), false);
+    }
+
+    /** Splits output into trimmed lines and drops blank ones. */
+    private static List<String> nonBlankLines(String output) {
+        return output.lines().map(String::trim).filter(line -> !line.isEmpty()).toList();
+    }
+
+    /** The total printed on the last line, or empty if the tester crashed before printing it. */
+    private static OptionalDouble lastLineScore(List<String> lines) {
+        if (lines.isEmpty()) {
+            return OptionalDouble.empty();
+        }
+        try {
+            return OptionalDouble.of(Double.parseDouble(lines.get(lines.size() - 1)));
+        } catch (NumberFormatException e) {
+            return OptionalDouble.empty();
+        }
+    }
+
+    /** Counts lines that are exactly "Passed"; "Failed" and "Failed -> exception" lines are not counted. */
+    private static long countPassed(List<String> lines) {
+        return lines.stream().filter(PASSED_LINE::equals).count();
     }
 }
