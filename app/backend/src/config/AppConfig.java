@@ -45,6 +45,11 @@ public final class AppConfig {
         return Path.of(required("report.file"));
     }
 
+    public Path gradingResultsFile() {
+        String value = props.getProperty("grading.results.file", "output/grading-results.csv").trim();
+        return Path.of(value.isEmpty() ? "output/grading-results.csv" : value);
+    }
+
     public Path testerSearchDir() {
         return Path.of(required("tester.search.dir"));
     }

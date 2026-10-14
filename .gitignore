@@ -9,3 +9,6 @@ output/
 # OS / editor clutter
 .DS_Store
 __MACOSX/
+
+# Javelit dashboard build output
+target/
