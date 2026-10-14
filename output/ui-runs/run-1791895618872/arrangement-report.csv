@@ -1,8 +1,0 @@
-username,anomaly,detail,auto_fixed
-student-submission,INVALID_USERNAME,student-submission,no
-student-submission,MISSING_USERNAME_FOLDER,,yes
-student-submission,MISSING_HEADER,Q3/Q3.java,yes
-student-submission,MISSING_HEADER,Q2/Q2a.java,yes
-student-submission,MISSING_HEADER,Q2/Q2b.java,yes
-student-submission,MISSING_HEADER,Q1/Q1a.java,yes
-student-submission,MISSING_HEADER,Q1/Q1b.java,yes
