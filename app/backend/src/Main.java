@@ -1,44 +1,3 @@
-// package autograder;
-
-// import java.io.File;
-// import java.nio.file.Path;
-// import java.nio.file.Paths;
-
-// public class Main {
-
-//     public static void main(String[] args) {
-
-//         // File submissions = new File(
-//         // "Java-Auto-Grader-OOP\\data\\unzipped-student-sub");
-
-//         // File testers = new File(
-//         // "Java-Auto-Grader-OOP\\data\\Tester-Files");
-
-//         Path submissions = Paths.get("data", "unzipped-student-sub");
-//         Path testers = Paths.get("data", "Tester-Files");
-
-//         testers = FileChecker.findTesterFolder(Paths.get("data"));
-
-//         if (testers == null) {
-//             System.out.println("Tester-Files folder not found.");
-//             return;
-//         }
-
-//         for (File student : submissions.toFile().listFiles()) {
-
-//             if (!student.isDirectory())
-//                 continue;
-
-//             System.out.println("\n===== " + student.getName() + " =====");
-
-//             TesterRunner.testStudent(
-//                     student.getPath(),
-//                     testers.toFile().getPath());
-//         }
-//     }
-// }
-
-// import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -108,17 +67,39 @@ public class Main {
                             + submissions.toAbsolutePath());
         }
 
+        List<TesterRunner.TesterResult> gradingResults = new ArrayList<>();
         try (Stream<Path> students = Files.list(submissions)) {
             for (Path student : students.filter(Files::isDirectory).sorted().collect(Collectors.toList())) {
                 System.out.println(
                         "\n===== Grading "
                                 + student.getFileName() + " =====");
 
-                testerRunner.testStudent(
+                gradingResults.addAll(testerRunner.testStudent(
                         student.toAbsolutePath().toString(),
-                        testers.toAbsolutePath().toString());
+                        testers.toAbsolutePath().toString()));
             }
         }
+        Path resultsFile = config.gradingResultsFile();
+        writeGradingResults(gradingResults, resultsFile);
+        System.out.println("\nGrading results saved to: " + resultsFile.toAbsolutePath());
+    }
+
+    private static void writeGradingResults(List<TesterRunner.TesterResult> results, Path file)
+            throws IOException {
+        Files.createDirectories(file.toAbsolutePath().getParent());
+        try (var writer = Files.newBufferedWriter(file)) {
+            writer.write("tester,status,exitCode,durationMs,score,stdout,stderr\n");
+            for (TesterRunner.TesterResult result : results) {
+                writer.write(csv(result.tester()) + "," + csv(result.status()) + ","
+                        + result.exitCode() + "," + result.durationMs() + ","
+                        + csv(result.score()) + "," + csv(result.stdout()) + ","
+                        + csv(result.stderr()) + "\n");
+            }
+        }
+    }
+
+    private static String csv(String value) {
+        return "\"" + value.replace("\r", "").replace("\n", "\\n").replace("\"", "\"\"") + "\"";
     }
 
     private static void arrangeSubmissions(AppConfig config)
@@ -138,12 +119,11 @@ public class Main {
             System.out.println(
                     "No submission archives found in "
                             + submissionsDir.toAbsolutePath());
-            return;
+        } else {
+            System.out.println(
+                    "Arranging " + archives.size()
+                            + " submission archive(s)...\n");
         }
-
-        System.out.println(
-                "Arranging " + archives.size()
-                        + " submission(s)...\n");
 
         ArrangementPipeline pipeline = new ArrangementPipeline(config);
 
@@ -160,6 +140,13 @@ public class Main {
                     i + 1, archives.size(), submission);
         }
 
+        List<Path> folders = listSubmissionFolders(submissionsDir, config.expectedFiles().keySet());
+        for (Path folder : folders) {
+            Submission submission = pipeline.processFolder(folder);
+            results.add(submission);
+            report.printSubmission(results.size(), archives.size() + folders.size(), submission);
+        }
+
         report.printSummary(results);
         report.writeCsv(results, config.reportFile());
 
@@ -171,6 +158,36 @@ public class Main {
                 "Report saved to: "
                         + config.reportFile().toAbsolutePath());
     }
+
+    private static List<Path> listSubmissionFolders(Path root, java.util.Set<String> questions)
+            throws IOException {
+        try (Stream<Path> paths = Files.walk(root)) {
+            return paths.filter(Files::isDirectory)
+                    .filter(path -> !path.equals(root))
+                    .filter(path -> hasQuestionFolder(path, questions))
+                    .sorted()
+                    .collect(Collectors.toList());
+        }
+    }
+
+    private static boolean hasQuestionFolder(Path folder, java.util.Set<String> questions) {
+        try (Stream<Path> children = Files.list(folder)) {
+            return children.filter(Files::isDirectory).anyMatch(child -> questions.stream()
+                    .anyMatch(question -> child.getFileName().toString().equalsIgnoreCase(question)));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    // private static boolean hasZipFile(Path folder) {
+    // try (Stream<Path> children = Files.list(folder)) {
+    // return children.filter(Files::isRegularFile)
+    // .anyMatch(child ->
+    // child.getFileName().toString().toLowerCase().endsWith(".zip"));
+    // } catch (IOException e) {
+    // return false;
+    // }
+    // }
 
     private static List<Path> listArchives(Path dir)
             throws IOException {

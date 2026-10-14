@@ -1,0 +1,1130 @@
+Arranging 7 submission archive(s)...
+
+[1/7] 2023-2024-chee.teo.2022   NEEDS ATTENTION
+        ERROR: Zip name does not look like a username (2023-2024-chee.teo.2022)
+        fixed: Question folders sit directly in the zip, no username folder
+        fixed: Java file has no name/email header (Q3/Q3.java)
+[2/7] 2023-2024-david.2024      NEEDS ATTENTION
+        ERROR: Zip name does not look like a username (2023-2024-david.2024)
+        fixed: Username folder name does not match the zip name (found '01400003')
+        fixed: Java file has no name/email header (Q3/Q3.java)
+[3/7] 2023-2024-fen.lai.2022    NEEDS ATTENTION
+        ERROR: Zip name does not look like a username (2023-2024-fen.lai.2022)
+        fixed: Username folder name does not match the zip name (found 'RenameToYourStudentID')
+[4/7] 2023-2024-jing.lim.2021   NEEDS ATTENTION
+        ERROR: Zip name does not look like a username (2023-2024-jing.lim.2021)
+        fixed: Question folders sit directly in the zip, no username folder
+        fixed: Java file has no name/email header (Q3/Q3.java)
+        fixed: Java file has no name/email header (Q2/Q2a.java)
+        fixed: Java file has no name/email header (Q2/Q2b.java)
+        fixed: Java file has no name/email header (Q1/Q1a.java)
+        fixed: Java file has no name/email header (Q1/Q1b.java)
+[5/7] 2023-2024-ping.lee.2023   NEEDS ATTENTION
+        ERROR: Zip name does not look like a username (2023-2024-ping.lee.2023)
+        fixed: Username folder name does not match the zip name (found 'ping.lee.2023')
+[6/7] 2023-2024-xing.yan.2023   NEEDS ATTENTION
+        ERROR: Zip name does not look like a username (2023-2024-xing.yan.2023)
+        fixed: Username folder name does not match the zip name (found 'xing.yan.2023')
+[7/7] T2                        NEEDS ATTENTION
+        ERROR: Zip name does not look like a username (T2)
+        fixed: Username folder name does not match the zip name (found 'xing.yan.2023')
+        ERROR: Question folder contains no submitted files (Q3)
+        ERROR: Question folder is missing (Q2)
+
+===== Step 1 summary =====
+Submissions: 7 | clean: 0 | auto-fixed: 0 | need attention: 7
+    7 x Zip name does not look like a username
+    2 x Question folders sit directly in the zip, no username folder
+    5 x Username folder name does not match the zip name
+    1 x Question folder is missing
+    1 x Question folder contains no submitted files
+    7 x Java file has no name/email header
+
+Arranged submissions: C:\Users\sweem\OneDrive - Singapore Management University\Java-Auto-Grader-OOP\output\ui-runs\run-1791897489776\arranged
+Report saved to: C:\Users\sweem\OneDrive - Singapore Management University\Java-Auto-Grader-OOP\output\ui-runs\run-1791897489776\arrangement-report.csv
+
+===== Grading 2023-2024-chee.teo.2022 =====
+
+Testing Q1aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1a ----------------------------
+-------------------------------------------------------
+Test 1: getIsogramWords([alice, ben, cathy])
+Expected  :|[alice, ben, cathy]|
+Actual    :|[alice, ben, cathy]|
+Passed
+-------------------------------------------------------
+Test 2: getIsogramWords([ellen, alan, zoe])
+Expected  :|[zoe]|
+Actual    :|[zoe]|
+Passed
+-------------------------------------------------------
+Test 3: getIsogramWords([Elle, alan, Daniel, Canny])
+Expected  :|[Daniel]|
+Actual    :|[Daniel]|
+Passed
+-------------------------------------------------------
+3.0
+
+SCORE: 3.0
+
+Testing Q1bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1b ----------------------------
+-------------------------------------------------------
+Test 1: getSumOfEvenIntegers([2, 4])
+Expected  :|6|
+Actual    :|6|
+Passed
+-------------------------------------------------------
+Test 2: getSumOfEvenIntegers([2, false, 4.0, two])
+Expected  :|2|
+Actual    :|2|
+Passed
+-------------------------------------------------------
+Test 3: getSumOfEvenIntegers([9, 2, 10, 3, 5, 8])
+Expected  :|20|
+Actual    :|20|
+Passed
+-------------------------------------------------------
+3.0
+
+SCORE: 3.0
+
+Testing Q2aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2a ----------------------------
+-------------------------------------------------------
+Test 1: getAverageAge(is442.txt, LEE)
+Expected  :|-1.0|
+Actual    :|-1.0|
+Passed
+-------------------------------------------------------
+Test 2: getAverageAge(personstester.txt, TAY)
+Expected  :|30.0|
+Actual    :|30.0|
+Passed
+-------------------------------------------------------
+Test 3: getAverageAge(personstester.txt, LEE)
+Expected  :|37.0|
+Actual    :|37.0|
+Passed
+-------------------------------------------------------
+Test 4: getAverageAge(personstester.txt, Wong)
+Expected  :|26.0|
+Actual    :|26.0|
+Passed
+-------------------------------------------------------
+Test 5: getAverageAge(personstester.txt, Ong)
+Expected  :|0.0|
+Actual    :|0.0|
+Passed
+-------------------------------------------------------
+5.0
+
+SCORE: 5.0
+
+Testing Q2bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2b ----------------------------
+-------------------------------------------------------
+Test 1: getTopStudent(is442.txt, IS101)
+Passed
+-------------------------------------------------------
+Test 2: getTopStudent(studentstester.txt, SMU101)
+Failed -> Expecting a Data Exception
+-------------------------------------------------------
+Test 3: getTopStudent(studentstester.txt, CS101)
+Expected  :|LEE Teck Yang-4.0|
+Actual    :|Jason LEE|
+Failed
+-------------------------------------------------------
+Test 4: getTopStudent(studentstester.txt, CS102)
+Expected  :|Jason LEE-4.0|
+Actual    :|Jason LEE|
+Failed
+-------------------------------------------------------
+Test 5: getTopStudent(studentstester.txt, CS103)
+Expected  :|TAY Evelyn-4.0|
+Actual    :|Jason LEE|
+Failed
+-------------------------------------------------------
+1.0
+
+SCORE: 1.0
+
+Testing Q3Tester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q3 ----------------------------
+-------------------------------------------------------
+Test 1: sortShapes([R1=>20.0:24.0, R2=>15.0:16.0, R3=>60.0:46.0, R4=>1500.0:1006.0])
+Expected  :|[R3=>60.0:46.0, R1=>20.0:24.0, R2=>15.0:16.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 2: sortShapes([R1=>200.0:204.0, R2=>200.0:402.0, R3=>200.0:108.0, R4=>200.0:90.0])
+Expected  :|[R2=>200.0:402.0, R1=>200.0:204.0, R3=>200.0:108.0, R4=>200.0:90.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 3: sortShapes([C1=>785000.0:3140.0, C2=>28.0:19.0, R1=>20000.0:20004.0, R2=>15.0:16.0])
+Expected  :|[C2=>28.0:19.0, R2=>15.0:16.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 4: sortShapes([C1=>79.0:31.0, C2=>28.0:19.0, R2=>24.0:22.0, R1=>24.0:28.0, R3=>24.0:20.0])
+Expected  :|[C1=>79.0:31.0, C2=>28.0:19.0, R1=>24.0:28.0, R2=>24.0:22.0, R3=>24.0:20.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+===== Grading 2023-2024-david.2024 =====
+
+Testing Q1aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1a ----------------------------
+-------------------------------------------------------
+Test 1: getIsogramWords([alice, ben, cathy])
+Expected  :|[alice, ben, cathy]|
+Actual    :|[alice, ben, cathy]|
+Passed
+-------------------------------------------------------
+Test 2: getIsogramWords([ellen, alan, zoe])
+Expected  :|[zoe]|
+Actual    :|[zoe]|
+Passed
+-------------------------------------------------------
+Test 3: getIsogramWords([Elle, alan, Daniel, Canny])
+Expected  :|[Daniel]|
+Actual    :|[Daniel]|
+Passed
+-------------------------------------------------------
+3.0
+
+SCORE: 3.0
+
+Testing Q1bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1b ----------------------------
+-------------------------------------------------------
+Test 1: getSumOfEvenIntegers([2, 4])
+Expected  :|6|
+Actual    :|6|
+Passed
+-------------------------------------------------------
+Test 2: getSumOfEvenIntegers([2, false, 4.0, two])
+Expected  :|2|
+Actual    :|2|
+Passed
+-------------------------------------------------------
+Test 3: getSumOfEvenIntegers([9, 2, 10, 3, 5, 8])
+Expected  :|20|
+Actual    :|20|
+Passed
+-------------------------------------------------------
+3.0
+
+SCORE: 3.0
+
+Testing Q2aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2a ----------------------------
+-------------------------------------------------------
+Test 1: getAverageAge(is442.txt, LEE)
+is442.txt is invalid
+Expected  :|-1.0|
+Actual    :|-1.0|
+Passed
+-------------------------------------------------------
+Test 2: getAverageAge(personstester.txt, TAY)
+The sum is 30
+Expected  :|30.0|
+Actual    :|30.0|
+Passed
+-------------------------------------------------------
+Test 3: getAverageAge(personstester.txt, LEE)
+The sum is 111
+Expected  :|37.0|
+Actual    :|37.0|
+Passed
+-------------------------------------------------------
+Test 4: getAverageAge(personstester.txt, Wong)
+The sum is 84
+Expected  :|26.0|
+Actual    :|28.0|
+Failed
+-------------------------------------------------------
+Test 5: getAverageAge(personstester.txt, Ong)
+The sum is 0
+Expected  :|0.0|
+Actual    :|0.0|
+Passed
+-------------------------------------------------------
+4.0
+
+SCORE: 4.0
+
+Testing Q2bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2b ----------------------------
+-------------------------------------------------------
+Test 1: getTopStudent(is442.txt, IS101)
+is442.txt is invalid
+Failed -> Expecting a Data Exception
+-------------------------------------------------------
+Test 2: getTopStudent(studentstester.txt, SMU101)
+Failed -> Expecting a Data Exception
+-------------------------------------------------------
+Test 3: getTopStudent(studentstester.txt, CS101)
+Expected  :|LEE Teck Yang-4.0|
+Actual    :||
+Failed
+-------------------------------------------------------
+Test 4: getTopStudent(studentstester.txt, CS102)
+Expected  :|Jason LEE-4.0|
+Actual    :||
+Failed
+-------------------------------------------------------
+Test 5: getTopStudent(studentstester.txt, CS103)
+Expected  :|TAY Evelyn-4.0|
+Actual    :||
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q3Tester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q3 ----------------------------
+-------------------------------------------------------
+Test 1: sortShapes([R1=>20.0:24.0, R2=>15.0:16.0, R3=>60.0:46.0, R4=>1500.0:1006.0])
+Expected  :|[R3=>60.0:46.0, R1=>20.0:24.0, R2=>15.0:16.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 2: sortShapes([R1=>200.0:204.0, R2=>200.0:402.0, R3=>200.0:108.0, R4=>200.0:90.0])
+Expected  :|[R2=>200.0:402.0, R1=>200.0:204.0, R3=>200.0:108.0, R4=>200.0:90.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 3: sortShapes([C1=>785000.0:3140.0, C2=>28.0:19.0, R1=>20000.0:20004.0, R2=>15.0:16.0])
+Expected  :|[C2=>28.0:19.0, R2=>15.0:16.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 4: sortShapes([C1=>79.0:31.0, C2=>28.0:19.0, R2=>24.0:22.0, R1=>24.0:28.0, R3=>24.0:20.0])
+Expected  :|[C1=>79.0:31.0, C2=>28.0:19.0, R1=>24.0:28.0, R2=>24.0:22.0, R3=>24.0:20.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+===== Grading 2023-2024-fen.lai.2022 =====
+
+Testing Q1aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1a ----------------------------
+-------------------------------------------------------
+Test 1: getIsogramWords([alice, ben, cathy])
+Expected  :|[alice, ben, cathy]|
+Actual    :|[alice, ben, cathy]|
+Passed
+-------------------------------------------------------
+Test 2: getIsogramWords([ellen, alan, zoe])
+Expected  :|[zoe]|
+Actual    :|[ellen, alan, zoe]|
+Failed
+-------------------------------------------------------
+Test 3: getIsogramWords([Elle, alan, Daniel, Canny])
+Expected  :|[Daniel]|
+Actual    :|[Elle, alan, Daniel, Canny]|
+Failed
+-------------------------------------------------------
+1.0
+
+SCORE: 1.0
+
+Testing Q1bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1b ----------------------------
+-------------------------------------------------------
+Test 1: getSumOfEvenIntegers([2, 4])
+Expected  :|6|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+Test 2: getSumOfEvenIntegers([2, false, 4.0, two])
+Expected  :|2|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+Test 3: getSumOfEvenIntegers([9, 2, 10, 3, 5, 8])
+Expected  :|20|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q2aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2a ----------------------------
+-------------------------------------------------------
+Test 1: getAverageAge(is442.txt, LEE)
+Expected  :|-1.0|
+Actual    :|-1.0|
+Passed
+-------------------------------------------------------
+Test 2: getAverageAge(personstester.txt, TAY)
+Expected  :|30.0|
+Actual    :|30.0|
+Passed
+-------------------------------------------------------
+Test 3: getAverageAge(personstester.txt, LEE)
+Expected  :|37.0|
+Actual    :|37.0|
+Passed
+-------------------------------------------------------
+Test 4: getAverageAge(personstester.txt, Wong)
+Expected  :|26.0|
+Actual    :|26.0|
+Passed
+-------------------------------------------------------
+Test 5: getAverageAge(personstester.txt, Ong)
+Expected  :|0.0|
+Actual    :|0.0|
+Passed
+-------------------------------------------------------
+5.0
+
+SCORE: 5.0
+
+Testing Q2bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2b ----------------------------
+-------------------------------------------------------
+Test 1: getTopStudent(is442.txt, IS101)
+Passed
+-------------------------------------------------------
+Test 2: getTopStudent(studentstester.txt, SMU101)
+Failed -> Expecting a Data Exception
+-------------------------------------------------------
+Test 3: getTopStudent(studentstester.txt, CS101)
+3.0 : 0.0
+3.0 : 3.0
+4.0 : 3.0
+3.5 : 4.0
+4.0 : 4.0
+Expected  :|LEE Teck Yang-4.0|
+Actual    :|LEE Teck Yang-4.0|
+Passed
+-------------------------------------------------------
+Test 4: getTopStudent(studentstester.txt, CS102)
+4.0 : 0.0
+3.0 : 4.0
+3.0 : 4.0
+3.5 : 4.0
+Expected  :|Jason LEE-4.0|
+Actual    :|Jason LEE-4.0|
+Passed
+-------------------------------------------------------
+Test 5: getTopStudent(studentstester.txt, CS103)
+2.5 : 0.0
+4.0 : 2.5
+4.0 : 4.0
+3.0 : 4.0
+2.0 : 4.0
+4.0 : 4.0
+2.0 : 4.0
+Expected  :|TAY Evelyn-4.0|
+Actual    :|TAY Evelyn-4.0|
+Passed
+-------------------------------------------------------
+4.0
+
+SCORE: 4.0
+
+Testing Q3Tester.java
+COMPILE FAILED
+Q3.java:17: error: cannot find symbol
+            if (shape.getArea() <= 1000) {
+                     ^
+  symbol:   method getArea()
+  location: variable shape of type Shape
+Q3.java:22: error: cannot find symbol
+        ShapeComparator shapeComparator = new shapeComparator();
+                                              ^
+  symbol:   class shapeComparator
+  location: class Q3
+Q3.java:24: error: cannot find symbol
+        Collections.sort(compareList, shapeComparator.compare);
+                                                     ^
+  symbol:   variable compare
+  location: variable shapeComparator of type ShapeComparator
+Q3.java:26: error: cannot find symbol
+        return compareList();
+               ^
+  symbol:   method compareList()
+  location: class Q3
+Q3.java:35: error: incompatible types: Rectangle cannot be converted to Shape
+            shapes.add(new Rectangle("R1", 1000, 2));
+                       ^
+Q3.java:36: error: incompatible types: Rectangle cannot be converted to Shape
+            shapes.add(new Rectangle("R2", 4, 2.5));
+                       ^
+Q3.java:37: error: incompatible types: Circle cannot be converted to Shape
+            shapes.add(new Circle("C1", 50));
+                       ^
+Q3.java:56: error: incompatible types: Rectangle cannot be converted to Shape
+            shapes.add(new Rectangle("R1", 10, 2));
+                       ^
+Q3.java:57: error: incompatible types: Rectangle cannot be converted to Shape
+            shapes.add(new Rectangle("R2", 4, 2.5));
+                       ^
+Q3.java:58: error: incompatible types: Rectangle cannot be converted to Shape
+            shapes.add(new Rectangle("R3", 5, 6));
+                       ^
+Q3.java:77: error: incompatible types: Rectangle cannot be converted to Shape
+            shapes.add(new Rectangle("R1", 8, 3));
+                       ^
+Q3.java:78: error: incompatible types: Rectangle cannot be converted to Shape
+            shapes.add(new Rectangle("R2", 6, 4));
+                       ^
+Q3.java:79: error: incompatible types: Rectangle cannot be converted to Shape
+            shapes.add(new Rectangle("R3", 12, 2));
+                       ^
+Q3.java:98: error: incompatible types: Rectangle cannot be converted to Shape
+            shapes.add(new Rectangle("R1", 8, 3));
+                       ^
+Q3.java:99: error: incompatible types: Rectangle cannot be converted to Shape
+            shapes.add(new Rectangle("R2", 12, 2));
+                       ^
+Q3.java:100: error: incompatible types: Circle cannot be converted to Shape
+            shapes.add(new Circle("C1", 10));
+                       ^
+Q3.java:101: error: incompatible types: Circle cannot be converted to Shape
+            shapes.add(new Circle("C2", 1));
+                       ^
+Q3Tester.java:30: error: incompatible types: ArrayList<Shape> cannot be converted to List<java.awt.Shape>
+                List<Shape> result = sortShapes(inputs);
+                                                ^
+Q3Tester.java:55: error: incompatible types: ArrayList<Shape> cannot be converted to List<java.awt.Shape>
+                List<Shape> result = sortShapes(inputs);
+                                                ^
+Q3Tester.java:81: error: incompatible types: ArrayList<Shape> cannot be converted to List<java.awt.Shape>
+                List<Shape> result = sortShapes(inputs);
+                                                ^
+Q3Tester.java:108: error: incompatible types: ArrayList<Shape> cannot be converted to List<java.awt.Shape>
+                List<Shape> result = sortShapes(inputs);
+                                                ^
+Note: Some messages have been simplified; recompile with -Xdiags:verbose to get full output
+21 errors
+
+
+===== Grading 2023-2024-jing.lim.2021 =====
+
+Testing Q1aTester.java
+COMPILE FAILED
+Q1a.java:23: error: cannot find symbol
+            for (i = 0; i <= input.length();i++){
+                 ^
+  symbol:   variable i
+  location: class Q1a
+Q1a.java:23: error: cannot find symbol
+            for (i = 0; i <= input.length();i++){
+                        ^
+  symbol:   variable i
+  location: class Q1a
+Q1a.java:23: error: cannot find symbol
+            for (i = 0; i <= input.length();i++){
+                                            ^
+  symbol:   variable i
+  location: class Q1a
+Q1b.java:23: error: primitive patterns are a preview feature and are disabled by default.
+            if (input instanceof int) {
+                                 ^
+  (use --enable-preview to enable primitive patterns)
+Q1b.java:24: error: bad operand types for binary operator '+'
+                sum += input;
+                    ^
+  first type:  int
+  second type: Object
+5 errors
+
+
+Testing Q1bTester.java
+COMPILE FAILED
+Q1a.java:23: error: cannot find symbol
+            for (i = 0; i <= input.length();i++){
+                 ^
+  symbol:   variable i
+  location: class Q1a
+Q1a.java:23: error: cannot find symbol
+            for (i = 0; i <= input.length();i++){
+                        ^
+  symbol:   variable i
+  location: class Q1a
+Q1a.java:23: error: cannot find symbol
+            for (i = 0; i <= input.length();i++){
+                                            ^
+  symbol:   variable i
+  location: class Q1a
+Q1b.java:23: error: primitive patterns are a preview feature and are disabled by default.
+            if (input instanceof int) {
+                                 ^
+  (use --enable-preview to enable primitive patterns)
+Q1b.java:24: error: bad operand types for binary operator '+'
+                sum += input;
+                    ^
+  first type:  int
+  second type: Object
+5 errors
+
+
+Testing Q2aTester.java
+COMPILE FAILED
+Q2a.java:27: error: incompatible types: String cannot be converted to int
+        if(filename.substring(0, surname) != surname){
+                                 ^
+Note: Some messages have been simplified; recompile with -Xdiags:verbose to get full output
+1 error
+
+
+Testing Q2bTester.java
+COMPILE FAILED
+Q2a.java:27: error: incompatible types: String cannot be converted to int
+        if(filename.substring(0, surname) != surname){
+                                 ^
+Note: Some messages have been simplified; recompile with -Xdiags:verbose to get full output
+1 error
+
+
+Testing Q3Tester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q3 ----------------------------
+-------------------------------------------------------
+Test 1: sortShapes([R1=>20.0:24.0, R2=>15.0:16.0, R3=>60.0:46.0, R4=>1500.0:1006.0])
+Expected  :|[R3=>60.0:46.0, R1=>20.0:24.0, R2=>15.0:16.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 2: sortShapes([R1=>200.0:204.0, R2=>200.0:402.0, R3=>200.0:108.0, R4=>200.0:90.0])
+Expected  :|[R2=>200.0:402.0, R1=>200.0:204.0, R3=>200.0:108.0, R4=>200.0:90.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 3: sortShapes([C1=>785000.0:3140.0, C2=>28.0:19.0, R1=>20000.0:20004.0, R2=>15.0:16.0])
+Expected  :|[C2=>28.0:19.0, R2=>15.0:16.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 4: sortShapes([C1=>79.0:31.0, C2=>28.0:19.0, R2=>24.0:22.0, R1=>24.0:28.0, R3=>24.0:20.0])
+Expected  :|[C1=>79.0:31.0, C2=>28.0:19.0, R1=>24.0:28.0, R2=>24.0:22.0, R3=>24.0:20.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+===== Grading 2023-2024-ping.lee.2023 =====
+
+Testing Q1aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1a ----------------------------
+-------------------------------------------------------
+Test 1: getIsogramWords([alice, ben, cathy])
+Expected  :|[alice, ben, cathy]|
+Actual    :|[alice, ben, cathy]|
+Passed
+-------------------------------------------------------
+Test 2: getIsogramWords([ellen, alan, zoe])
+Expected  :|[zoe]|
+Actual    :|[zoe]|
+Passed
+-------------------------------------------------------
+Test 3: getIsogramWords([Elle, alan, Daniel, Canny])
+Expected  :|[Daniel]|
+Actual    :|[Daniel]|
+Passed
+-------------------------------------------------------
+3.0
+
+SCORE: 3.0
+
+Testing Q1bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1b ----------------------------
+-------------------------------------------------------
+Test 1: getSumOfEvenIntegers([2, 4])
+Expected  :|6|
+Actual    :|6|
+Passed
+-------------------------------------------------------
+Test 2: getSumOfEvenIntegers([2, false, 4.0, two])
+Expected  :|2|
+Actual    :|2|
+Passed
+-------------------------------------------------------
+Test 3: getSumOfEvenIntegers([9, 2, 10, 3, 5, 8])
+Expected  :|20|
+Actual    :|20|
+Passed
+-------------------------------------------------------
+3.0
+
+SCORE: 3.0
+
+Testing Q2aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2a ----------------------------
+-------------------------------------------------------
+Test 1: getAverageAge(is442.txt, LEE)
+Expected  :|-1.0|
+Actual    :|-1.0|
+Passed
+-------------------------------------------------------
+Test 2: getAverageAge(personstester.txt, TAY)
+Expected  :|30.0|
+Actual    :|30.0|
+Passed
+-------------------------------------------------------
+Test 3: getAverageAge(personstester.txt, LEE)
+Expected  :|37.0|
+Actual    :|37.0|
+Passed
+-------------------------------------------------------
+Test 4: getAverageAge(personstester.txt, Wong)
+Expected  :|26.0|
+Actual    :|26.0|
+Passed
+-------------------------------------------------------
+Test 5: getAverageAge(personstester.txt, Ong)
+Expected  :|0.0|
+Actual    :|0.0|
+Passed
+-------------------------------------------------------
+5.0
+
+SCORE: 5.0
+
+Testing Q2bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2b ----------------------------
+-------------------------------------------------------
+Test 1: getTopStudent(is442.txt, IS101)
+Passed
+-------------------------------------------------------
+Test 2: getTopStudent(studentstester.txt, SMU101)
+Passed
+-------------------------------------------------------
+Test 3: getTopStudent(studentstester.txt, CS101)
+Expected  :|LEE Teck Yang-4.0|
+Actual    :|LEE Teck Yang-4.0|
+Passed
+-------------------------------------------------------
+Test 4: getTopStudent(studentstester.txt, CS102)
+Expected  :|Jason LEE-4.0|
+Actual    :|Jason LEE-4.0|
+Passed
+-------------------------------------------------------
+Test 5: getTopStudent(studentstester.txt, CS103)
+Expected  :|TAY Evelyn-4.0|
+Actual    :|TAY Evelyn-4.0|
+Passed
+-------------------------------------------------------
+5.0
+
+SCORE: 5.0
+
+Testing Q3Tester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q3 ----------------------------
+-------------------------------------------------------
+Test 1: sortShapes([R1=>20.0:24.0, R2=>15.0:16.0, R3=>60.0:46.0, R4=>1500.0:1006.0])
+Expected  :|[R3=>60.0:46.0, R1=>20.0:24.0, R2=>15.0:16.0]|
+Actual    :|[R3=>60.0:46.0, R1=>20.0:24.0, R2=>15.0:16.0]|
+Passed
+-------------------------------------------------------
+Test 2: sortShapes([R1=>200.0:204.0, R2=>200.0:402.0, R3=>200.0:108.0, R4=>200.0:90.0])
+Expected  :|[R2=>200.0:402.0, R1=>200.0:204.0, R3=>200.0:108.0, R4=>200.0:90.0]|
+Actual    :|[R2=>200.0:402.0, R1=>200.0:204.0, R3=>200.0:108.0, R4=>200.0:90.0]|
+Passed
+-------------------------------------------------------
+Test 3: sortShapes([C1=>785000.0:3140.0, C2=>28.0:19.0, R1=>20000.0:20004.0, R2=>15.0:16.0])
+Expected  :|[C2=>28.0:19.0, R2=>15.0:16.0]|
+Actual    :|[C2=>28.0:19.0, R2=>15.0:16.0]|
+Passed
+-------------------------------------------------------
+Test 4: sortShapes([C1=>79.0:31.0, C2=>28.0:19.0, R2=>24.0:22.0, R1=>24.0:28.0, R3=>24.0:20.0])
+Expected  :|[C1=>79.0:31.0, C2=>28.0:19.0, R1=>24.0:28.0, R2=>24.0:22.0, R3=>24.0:20.0]|
+Actual    :|[C1=>79.0:31.0, C2=>28.0:19.0, R1=>24.0:28.0, R2=>24.0:22.0, R3=>24.0:20.0]|
+Passed
+-------------------------------------------------------
+4.0
+
+SCORE: 4.0
+
+===== Grading 2023-2024-xing.yan.2023 =====
+
+Testing Q1aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1a ----------------------------
+-------------------------------------------------------
+Test 1: getIsogramWords([alice, ben, cathy])
+Expected  :|[alice, ben, cathy]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 2: getIsogramWords([ellen, alan, zoe])
+Expected  :|[zoe]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 3: getIsogramWords([Elle, alan, Daniel, Canny])
+Expected  :|[Daniel]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q1bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1b ----------------------------
+-------------------------------------------------------
+Test 1: getSumOfEvenIntegers([2, 4])
+Expected  :|6|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+Test 2: getSumOfEvenIntegers([2, false, 4.0, two])
+Expected  :|2|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+Test 3: getSumOfEvenIntegers([9, 2, 10, 3, 5, 8])
+Expected  :|20|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q2aTester.java
+COMPILE SUCCESS
+TEST TIMEOUT after 3043 ms
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2a ----------------------------
+-------------------------------------------------------
+Test 1: getAverageAge(is442.txt, LEE)
+Expected  :|-1.0|
+Actual    :|-1.0|
+Passed
+-------------------------------------------------------
+Test 2: getAverageAge(personstester.txt, TAY)
+
+SCORE: 1.0 (partial: only cases that finished before the program stopped)
+
+Testing Q2bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2b ----------------------------
+-------------------------------------------------------
+Test 1: getTopStudent(is442.txt, IS101)
+Failed -> Expecting a Data Exception
+-------------------------------------------------------
+Test 2: getTopStudent(studentstester.txt, SMU101)
+Failed -> Expecting a Data Exception
+-------------------------------------------------------
+Test 3: getTopStudent(studentstester.txt, CS101)
+Expected  :|LEE Teck Yang-4.0|
+Actual    :||
+Failed
+-------------------------------------------------------
+Test 4: getTopStudent(studentstester.txt, CS102)
+Expected  :|Jason LEE-4.0|
+Actual    :||
+Failed
+-------------------------------------------------------
+Test 5: getTopStudent(studentstester.txt, CS103)
+Expected  :|TAY Evelyn-4.0|
+Actual    :||
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q3Tester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q3 ----------------------------
+-------------------------------------------------------
+Test 1: sortShapes([R1=>20.0:24.0, R2=>15.0:16.0, R3=>60.0:46.0, R4=>1500.0:1006.0])
+Expected  :|[R3=>60.0:46.0, R1=>20.0:24.0, R2=>15.0:16.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 2: sortShapes([R1=>200.0:204.0, R2=>200.0:402.0, R3=>200.0:108.0, R4=>200.0:90.0])
+Expected  :|[R2=>200.0:402.0, R1=>200.0:204.0, R3=>200.0:108.0, R4=>200.0:90.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 3: sortShapes([C1=>785000.0:3140.0, C2=>28.0:19.0, R1=>20000.0:20004.0, R2=>15.0:16.0])
+Expected  :|[C2=>28.0:19.0, R2=>15.0:16.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 4: sortShapes([C1=>79.0:31.0, C2=>28.0:19.0, R2=>24.0:22.0, R1=>24.0:28.0, R3=>24.0:20.0])
+Expected  :|[C1=>79.0:31.0, C2=>28.0:19.0, R1=>24.0:28.0, R2=>24.0:22.0, R3=>24.0:20.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+===== Grading T2 =====
+
+Testing Q1aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1a ----------------------------
+-------------------------------------------------------
+Test 1: getIsogramWords([alice, ben, cathy])
+Expected  :|[alice, ben, cathy]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 2: getIsogramWords([ellen, alan, zoe])
+Expected  :|[zoe]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 3: getIsogramWords([Elle, alan, Daniel, Canny])
+Expected  :|[Daniel]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q1bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1b ----------------------------
+-------------------------------------------------------
+Test 1: getSumOfEvenIntegers([2, 4])
+Expected  :|6|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+Test 2: getSumOfEvenIntegers([2, false, 4.0, two])
+Expected  :|2|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+Test 3: getSumOfEvenIntegers([9, 2, 10, 3, 5, 8])
+Expected  :|20|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q3Tester.java
+COMPILE FAILED
+Q3Tester.java:3: error: cannot find symbol
+public class Q3Tester extends Q3 {
+                              ^
+  symbol: class Q3
+Q3Tester.java:21: error: cannot find symbol
+                ArrayList<Shape> inputs = new ArrayList<>();
+                          ^
+  symbol:   class Shape
+  location: class Q3Tester
+Q3Tester.java:22: error: cannot find symbol
+                inputs.add(new Rectangle("R1", 10, 2));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:23: error: cannot find symbol
+                inputs.add(new Rectangle("R2", 5, 3));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:24: error: cannot find symbol
+                inputs.add(new Rectangle("R3", 20, 3));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:25: error: cannot find symbol
+                inputs.add(new Rectangle("R4", 500, 3));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:30: error: cannot find symbol
+                List<Shape> result = sortShapes(inputs);
+                     ^
+  symbol:   class Shape
+  location: class Q3Tester
+Q3Tester.java:47: error: cannot find symbol
+                ArrayList<Shape> inputs = new ArrayList<>();
+                          ^
+  symbol:   class Shape
+  location: class Q3Tester
+Q3Tester.java:48: error: cannot find symbol
+                inputs.add(new Rectangle("R1", 100, 2));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:49: error: cannot find symbol
+                inputs.add(new Rectangle("R2", 200, 1));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:50: error: cannot find symbol
+                inputs.add(new Rectangle("R3", 4, 50));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:51: error: cannot find symbol
+                inputs.add(new Rectangle("R4", 40, 5));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:55: error: cannot find symbol
+                List<Shape> result = sortShapes(inputs);
+                     ^
+  symbol:   class Shape
+  location: class Q3Tester
+Q3Tester.java:72: error: cannot find symbol
+                ArrayList<Shape> inputs = new ArrayList<>();
+                          ^
+  symbol:   class Shape
+  location: class Q3Tester
+Q3Tester.java:73: error: cannot find symbol
+                inputs.add(new Circle("C1", 500));
+                               ^
+  symbol:   class Circle
+  location: class Q3Tester
+Q3Tester.java:74: error: cannot find symbol
+                inputs.add(new Circle("C2", 3));
+                               ^
+  symbol:   class Circle
+  location: class Q3Tester
+Q3Tester.java:75: error: cannot find symbol
+                inputs.add(new Rectangle("R1", 10000, 2));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:76: error: cannot find symbol
+                inputs.add(new Rectangle("R2", 5, 3));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:81: error: cannot find symbol
+                List<Shape> result = sortShapes(inputs);
+                     ^
+  symbol:   class Shape
+  location: class Q3Tester
+Q3Tester.java:98: error: cannot find symbol
+                ArrayList<Shape> inputs = new ArrayList<>();
+                          ^
+  symbol:   class Shape
+  location: class Q3Tester
+Q3Tester.java:99: error: cannot find symbol
+                inputs.add(new Circle("C1", 5));
+                               ^
+  symbol:   class Circle
+  location: class Q3Tester
+Q3Tester.java:100: error: cannot find symbol
+                inputs.add(new Circle("C2", 3));
+                               ^
+  symbol:   class Circle
+  location: class Q3Tester
+Q3Tester.java:101: error: cannot find symbol
+                inputs.add(new Rectangle("R2", 8, 3));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:102: error: cannot find symbol
+                inputs.add(new Rectangle("R1", 12, 2));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:103: error: cannot find symbol
+                inputs.add(new Rectangle("R3", 4, 6));
+                               ^
+  symbol:   class Rectangle
+  location: class Q3Tester
+Q3Tester.java:108: error: cannot find symbol
+                List<Shape> result = sortShapes(inputs);
+                     ^
+  symbol:   class Shape
+  location: class Q3Tester
+26 errors
+
+
+Grading results saved to: C:\Users\sweem\OneDrive - Singapore Management University\Java-Auto-Grader-OOP\output\ui-runs\run-1791897489776\grading-results.csv

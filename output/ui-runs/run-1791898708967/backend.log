@@ -1,0 +1,168 @@
+No submission archives found in C:\Users\sweem\OneDrive - Singapore Management University\Java-Auto-Grader-OOP\output\ui-runs\run-1791898708967\submissions
+[1/1] RenameToYourUsername      NEEDS ATTENTION
+        ERROR: Zip name does not look like a username (RenameToYourUsername)
+        fixed: Question folders sit directly in the zip, no username folder
+        fixed: Java file has no name/email header (Q1/Q1a.java)
+        fixed: Java file has no name/email header (Q1/Q1b.java)
+        fixed: Java file has no name/email header (Q2/Q2a.java)
+        fixed: Java file has no name/email header (Q2/Q2b.java)
+        fixed: Java file has no name/email header (Q3/Q3.java)
+
+===== Step 1 summary =====
+Submissions: 1 | clean: 0 | auto-fixed: 0 | need attention: 1
+    1 x Zip name does not look like a username
+    1 x Question folders sit directly in the zip, no username folder
+    5 x Java file has no name/email header
+
+Arranged submissions: C:\Users\sweem\OneDrive - Singapore Management University\Java-Auto-Grader-OOP\output\ui-runs\run-1791898708967\arranged
+Report saved to: C:\Users\sweem\OneDrive - Singapore Management University\Java-Auto-Grader-OOP\output\ui-runs\run-1791898708967\arrangement-report.csv
+
+===== Grading RenameToYourUsername =====
+
+Testing Q1aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1a ----------------------------
+-------------------------------------------------------
+Test 1: getIsogramWords([alice, ben, cathy])
+Expected  :|[alice, ben, cathy]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 2: getIsogramWords([ellen, alan, zoe])
+Expected  :|[zoe]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 3: getIsogramWords([Elle, alan, Daniel, Canny])
+Expected  :|[Daniel]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q1bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q1b ----------------------------
+-------------------------------------------------------
+Test 1: getSumOfEvenIntegers([2, 4])
+Expected  :|6|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+Test 2: getSumOfEvenIntegers([2, false, 4.0, two])
+Expected  :|2|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+Test 3: getSumOfEvenIntegers([9, 2, 10, 3, 5, 8])
+Expected  :|20|
+Actual    :|-1|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q2aTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2a ----------------------------
+-------------------------------------------------------
+Test 1: getAverageAge(is442.txt, LEE)
+Expected  :|-1.0|
+Actual    :|1.0|
+Failed
+-------------------------------------------------------
+Test 2: getAverageAge(personstester.txt, TAY)
+Expected  :|30.0|
+Actual    :|1.0|
+Failed
+-------------------------------------------------------
+Test 3: getAverageAge(personstester.txt, LEE)
+Expected  :|37.0|
+Actual    :|1.0|
+Failed
+-------------------------------------------------------
+Test 4: getAverageAge(personstester.txt, Wong)
+Expected  :|26.0|
+Actual    :|1.0|
+Failed
+-------------------------------------------------------
+Test 5: getAverageAge(personstester.txt, Ong)
+Expected  :|0.0|
+Actual    :|1.0|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q2bTester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q2b ----------------------------
+-------------------------------------------------------
+Test 1: getTopStudent(is442.txt, IS101)
+Failed -> Expecting a Data Exception
+-------------------------------------------------------
+Test 2: getTopStudent(studentstester.txt, SMU101)
+Failed -> Expecting a Data Exception
+-------------------------------------------------------
+Test 3: getTopStudent(studentstester.txt, CS101)
+Expected  :|LEE Teck Yang-4.0|
+Actual    :||
+Failed
+-------------------------------------------------------
+Test 4: getTopStudent(studentstester.txt, CS102)
+Expected  :|Jason LEE-4.0|
+Actual    :||
+Failed
+-------------------------------------------------------
+Test 5: getTopStudent(studentstester.txt, CS103)
+Expected  :|TAY Evelyn-4.0|
+Actual    :||
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Testing Q3Tester.java
+COMPILE SUCCESS
+TESTER OUTPUT:
+-------------------------------------------------------
+---------------------- Q3 ----------------------------
+-------------------------------------------------------
+Test 1: sortShapes([R1=>20.0:24.0, R2=>15.0:16.0, R3=>60.0:46.0, R4=>1500.0:1006.0])
+Expected  :|[R3=>60.0:46.0, R1=>20.0:24.0, R2=>15.0:16.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 2: sortShapes([R1=>200.0:204.0, R2=>200.0:402.0, R3=>200.0:108.0, R4=>200.0:90.0])
+Expected  :|[R2=>200.0:402.0, R1=>200.0:204.0, R3=>200.0:108.0, R4=>200.0:90.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 3: sortShapes([C1=>785000.0:3140.0, C2=>28.0:19.0, R1=>20000.0:20004.0, R2=>15.0:16.0])
+Expected  :|[C2=>28.0:19.0, R2=>15.0:16.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+Test 4: sortShapes([C1=>79.0:31.0, C2=>28.0:19.0, R2=>24.0:22.0, R1=>24.0:28.0, R3=>24.0:20.0])
+Expected  :|[C1=>79.0:31.0, C2=>28.0:19.0, R1=>24.0:28.0, R2=>24.0:22.0, R3=>24.0:20.0]|
+Actual    :|[]|
+Failed
+-------------------------------------------------------
+0.0
+
+SCORE: 0.0
+
+Grading results saved to: C:\Users\sweem\OneDrive - Singapore Management University\Java-Auto-Grader-OOP\output\ui-runs\run-1791898708967\grading-results.csv
