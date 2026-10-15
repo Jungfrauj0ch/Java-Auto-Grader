@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compiles sources plus app/backend/test and runs grading, controller and export checks.
+# Compiles sources plus app/backend/test and runs grading, controller, export, access-control and web checks.
 cd "$(dirname "$0")" || exit 1
 
 OUT=output/test-classes
@@ -17,7 +17,9 @@ for test in grading.GradingSelfTest grading.ResultStoreIntegrityTest grading.Res
     report.diagnostics.DiagnosticsModelTest report.diagnostics.DiagnosticsIOTest \
     report.scoresheet.ScoresheetTemplateTest report.scoresheet.ScoresheetReconciliationTest \
     report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest ui.cli.ScoresheetCliTest \
-    ui.cli.LaunchArgumentsTest ui.cli.LaunchOptionsTest ui.cli.DiagnosticsCliTest ui.gui.DiagnosticsViewModelTest
+    ui.cli.LaunchArgumentsTest ui.cli.LaunchOptionsTest ui.cli.DiagnosticsCliTest ui.gui.DiagnosticsViewModelTest \
+    auth.AuthServiceTest rbac.SectionDirectoryTest rbac.UserDirectoryTest rbac.AccessPolicyTest \
+    ui.web.JsonTest ui.web.WebServerTest ui.cli.ServeCliTest ui.gui.GuiAccessTest
 do
     java -cp "$OUT" "$test" || exit "$?"
 done
