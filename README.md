@@ -7,16 +7,16 @@ the command line or a desktop GUI.
 
 ## Modules
 
-| # | Module | Owner | Package(s) | State on this branch |
-|---|--------|-------|------------|----------------------|
-| 1 | Submission / ZIP processor | Nhat Quang | `loader`, `validation` (arranging) | from `feat/sm-testing` |
-| 2 | Validator + autocorrection | Ashley | `validation` | from `feat/sm-testing` |
-| 3 | Compiler + tester manager | Swee Min | `compile` | from `feat/sm-testing` |
-| 4 | Execution + timeout manager | Eileen | `execution` | `ProcessRunner` integrated through `TestExecutor` |
-| 5 | **Grading engine + analytics** | **Kellysia** | **`grading`, `analytics`** | **complete, with self-test** |
-| 6 | Report + configuration + main controller | Tristan | `report`, `config`, `pipeline` | shared controller, saved diagnostics, atomic runs and course export |
-| - | User interfaces | - | `ui.cli`, `ui.gui`, `ui.web` | CLI, Swing GUI and local web dashboard over the pipeline |
-| - | Access control | - | `auth`, `rbac` | sign-in, roles, section-scoped access and audit log for the GUI and dashboard |
+| #   | Module                                   | Owner        | Package(s)                         | State on this branch                                                |
+| --- | ---------------------------------------- | ------------ | ---------------------------------- | ------------------------------------------------------------------- |
+| 1   | Submission / ZIP processor               | Nhat Quang   | `loader`, `validation` (arranging) | from `feat/sm-testing`                                              |
+| 2   | Validator + autocorrection               | Ashley       | `validation`                       | from `feat/sm-testing`                                              |
+| 3   | Compiler + tester manager                | Swee Min     | `compile`                          | from `feat/sm-testing`                                              |
+| 4   | Execution + timeout manager              | Eileen       | `execution`                        | `ProcessRunner` integrated through `TestExecutor`                   |
+| 5   | **Grading engine + analytics**           | **Kellysia** | **`grading`, `analytics`**         | **complete, with self-test**                                        |
+| 6   | Report + configuration + main controller | Tristan      | `report`, `config`, `pipeline`     | shared controller, saved diagnostics, atomic runs and course export |
+| -   | User interfaces                          | -            | `ui.cli`, `ui.gui`, `ui.web`       | CLI, Swing GUI and local web dashboard over the pipeline            |
+| -   | Access control                           | -            | `auth`, `rbac`                     | sign-in, roles, section scope and audit log (GUI and dashboard)     |
 
 Shared data types live in `model`. `ExecutionResult` / `ExecutionStatus` are the
 contract between execution (module 4) and grading (module 5).
@@ -35,14 +35,14 @@ student .zip files
 
 Needs a JDK 17 or newer (`javac` on the PATH). Run everything from the project folder.
 
-| | Windows | macOS / Linux |
-|---|---|---|
-| Interactive menu | `grade.bat` | `./grade.sh` |
-| Grade everything | `grade.bat run` | `./grade.sh run` |
-| Batch compatibility launcher | `run.bat` | `./run.sh` |
-| GUI | `grade-gui.bat` | `./grade-gui.sh` |
-| Web dashboard | `serve.bat` | `./serve.sh` |
-| Self-test | `test-grading.bat` | `./test-grading.sh` |
+|                              | Windows            | macOS / Linux       |
+| ---------------------------- | ------------------ | ------------------- |
+| Interactive menu             | `grade.bat`        | `./grade.sh`        |
+| Grade everything             | `grade.bat run`    | `./grade.sh run`    |
+| Batch compatibility launcher | `run.bat`          | `./run.sh`          |
+| GUI                          | `grade-gui.bat`    | `./grade-gui.sh`    |
+| Web dashboard                | `serve.bat`        | `./serve.sh`        |
+| Self-test                    | `test-grading.bat` | `./test-grading.sh` |
 
 Each script compiles first. `run.bat` / `run.sh` and the legacy `Main` class now grade a
 complete batch through the same controller as the CLI and GUI. A single config path is
@@ -139,14 +139,14 @@ Each tester (`Q1aTester.java`) grades one sub-question (`Q1a`), and sub-question
 their question (`Q1`). The maximum for a tester is read from its source (the sum of
 `score += n`), so it is known even when a student's code does not compile.
 
-| What happened | Marks | Status |
-|---|---|---|
-| Tester finished and printed its score | that score, clamped to 0..max | Full marks / Partial / Zero |
-| Score disagrees with the number of `Passed` lines | the printed score; flagged for review | |
-| Timed out or crashed part-way | passed tests x (max / tests) with partial credit on, else 0 | Timed out / Runtime error |
-| Exited without printing a score (`System.exit`) | as above | Runtime error |
-| Did not compile | 0, first compiler error recorded | Compile error |
-| Question folder or source file missing | 0 | Missing |
+| What happened                                     | Marks                                                       | Status                      |
+| ------------------------------------------------- | ----------------------------------------------------------- | --------------------------- |
+| Tester finished and printed its score             | that score, clamped to 0..max                               | Full marks / Partial / Zero |
+| Score disagrees with the number of `Passed` lines | the printed score; flagged for review                       |                             |
+| Timed out or crashed part-way                     | passed tests x (max / tests) with partial credit on, else 0 | Timed out / Runtime error   |
+| Exited without printing a score (`System.exit`)   | as above                                                    | Runtime error               |
+| Did not compile                                   | 0, first compiler error recorded                            | Compile error               |
+| Question folder or source file missing            | 0                                                           | Missing                     |
 
 Then question marks are multiplied by any configured weight, configured penalties for
 submission problems are deducted, and the total never goes below 0. A student is flagged for
@@ -155,16 +155,16 @@ arrangement step found a problem it could not fix.
 
 ## Analytics
 
-| Measure | Meaning |
-|---|---|
-| Mean, median, std dev, quartiles, mode | of total marks; std dev is the population form |
-| Skewness | negative: a tail of low scores; positive: a tail of high scores |
-| Distribution | histogram of percentages with the counts a normal curve of the same mean/SD predicts |
-| Facility | mean mark / max mark (0-1, higher is easier): Easy >= 0.85, Moderate >= 0.6, Hard >= 0.35 |
-| Discrimination | facility in the top 27% of the class minus the bottom 27% (>= 0.4 good, < 0 suspicious) |
-| Test-case pass rate | share of students whose code reached a test and passed it |
-| Rank, percentile, z-score | per student; tied totals share a rank |
-| Pass rate / at risk | at or above / below `analytics.pass.percent` |
+| Measure                                | Meaning                                                                                   |
+| -------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Mean, median, std dev, quartiles, mode | of total marks; std dev is the population form                                            |
+| Skewness                               | negative: a tail of low scores; positive: a tail of high scores                           |
+| Distribution                           | histogram of percentages with the counts a normal curve of the same mean/SD predicts      |
+| Facility                               | mean mark / max mark (0-1, higher is easier): Easy >= 0.85, Moderate >= 0.6, Hard >= 0.35 |
+| Discrimination                         | facility in the top 27% of the class minus the bottom 27% (>= 0.4 good, < 0 suspicious)   |
+| Test-case pass rate                    | share of students whose code reached a test and passed it                                 |
+| Rank, percentile, z-score              | per student; tied totals share a rank                                                     |
+| Pass rate / at risk                    | at or above / below `analytics.pass.percent`                                              |
 
 ## Configuration
 
@@ -198,17 +198,27 @@ tester execution run in child processes with timeouts and bounded output capture
 limits apply to the tester JVM. Truncation and compile/runtime failures remain review
 diagnostics. This is process isolation for grading, not an operating-system security sandbox.
 
+Option 2: Download JAR directly
+Open a terminal and download the Javelit JAR:
+
+# Download Javelit JAR
+
+curl -L -o javelit.jar https://repo1.maven.org/maven2/io/javelit/javelit/0.86.0/javelit-0.86.0-all.jar
+Verify the installation by running:
+
+java -jar javelit.jar --version
+
 ## Access control
 
 The web dashboard always asks for a sign-in; the GUI does when `rbac.gui.login=true`. A role
 decides what someone may do, and their sections decide whose results it applies to:
 
-| Role | Sections | May |
-|---|---|---|
-| Administrator | all | everything, plus user accounts and the audit log |
-| Professor | their sections, or `*` for a course coordinator | results, analytics, test details, diagnostics with evidence, exports, grading runs |
-| Teaching assistant | only those assigned | results, analytics, test details and diagnostics (without evidence) for those sections, plus a marks export for them |
-| Student | none | their own marks and test outcomes, and the class mean/median |
+| Role               | Sections                                        | May                                                                                                                  |
+| ------------------ | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Administrator      | all                                             | everything, plus user accounts and the audit log                                                                     |
+| Professor          | their sections, or `*` for a course coordinator | results, analytics, test details, diagnostics with evidence, exports, grading runs                                   |
+| Teaching assistant | only those assigned                             | results, analytics, test details and diagnostics (without evidence) for those sections, plus a marks export for them |
+| Student            | none                                            | their own marks and test outcomes, and the class mean/median                                                         |
 
 Students the roster leaves `Unassigned` are visible only to all-sections staff, as are
 batch-level diagnostics and failed-attempt reports. The server checks every request, so
@@ -386,16 +396,16 @@ with CRLF records. Quoting may change, but parsed cell text is preserved, includ
 and formula-like text already present in the instructor's template. Unlike diagnostic reports,
 this template export does not add spreadsheet formula guards to those existing cells.
 
-| Case | Export behaviour |
-|---|---|
-| Matching | Ignore surrounding whitespace/case for lookup, remove one template username `#` and only a leading `YYYY-YYYY-` submission prefix. No name/email guessing. |
-| Existing mark equals computed mark | Preserve original text, including decimal places. |
-| Existing mark differs or is nonnumeric for a matched student | Block; review the template and result. There is no automatic mark override. |
-| Template student has no result | Warn and preserve the existing mark or blank; do not invent zero. |
-| Result has no template student, or identity is duplicated | Block and list the conflict. Select the correct assessment/template or correct the source roster. |
-| Denominator differs from result maximum at two decimal places | Block; no implicit mark rescaling or denominator rewriting. |
-| Compile error, missing source, timeout or other review flag | Preserve the engine's computed marks and display warnings. |
-| Incomplete grading, unknown maximum or invalid numerical data | Block; resolve configuration/grading and produce a complete result first. |
+| Case                                                          | Export behaviour                                                                                                                                           |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Matching                                                      | Ignore surrounding whitespace/case for lookup, remove one template username `#` and only a leading `YYYY-YYYY-` submission prefix. No name/email guessing. |
+| Existing mark equals computed mark                            | Preserve original text, including decimal places.                                                                                                          |
+| Existing mark differs or is nonnumeric for a matched student  | Block; review the template and result. There is no automatic mark override.                                                                                |
+| Template student has no result                                | Warn and preserve the existing mark or blank; do not invent zero.                                                                                          |
+| Result has no template student, or identity is duplicated     | Block and list the conflict. Select the correct assessment/template or correct the source roster.                                                          |
+| Denominator differs from result maximum at two decimal places | Block; no implicit mark rescaling or denominator rewriting.                                                                                                |
+| Compile error, missing source, timeout or other review flag   | Preserve the engine's computed marks and display warnings.                                                                                                 |
+| Incomplete grading, unknown maximum or invalid numerical data | Block; resolve configuration/grading and produce a complete result first.                                                                                  |
 
 Both interfaces export the **entire selected run**, regardless of the analytics section filter.
 CLI output identifies the run, template, matches, changes and warnings/conflicts. `--check`

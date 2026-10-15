@@ -1,3 +1,5 @@
+//DEPS io.javelit:javelit:0.86.0
+
 import io.javelit.core.Jt;
 import io.javelit.core.JtUploadedFile;
 import io.javelit.datastructure.TypedMap;
@@ -6,11 +8,16 @@ import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaCompiler;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
 
 public class App {
     private static final String SUBMISSIONS_CACHE_KEY = "java-auto-grader.submissions";
@@ -27,9 +34,9 @@ public class App {
             try {
                 BackendRunResult result = runBackend(submissions, testers);
                 Jt.success("Grading run finished.").use();
-                Jt.subheader("Results by Student Folder").use();
+                Jt.subheader("Results by Student").use();
                 Jt.html(renderGradingTable(gradingTableColumns(result.gradingResults()))).use();
-                Jt.text("Full CSV report: " + result.reportPath()).use();
+                Jt.text("Full marks CSV: " + result.reportPath()).use();
                 Jt.subheader("Detailed Test Output").use();
                 Jt.code(result.log()).use();
             } catch (Exception e) {
@@ -158,13 +165,15 @@ public class App {
         config.setProperty("report.file", runDir.resolve("arrangement-report.csv").toString());
         config.setProperty("tester.search.dir", runDir.resolve("testers").toString());
         config.setProperty("tester.folder", "Tester-Files");
-        config.setProperty("grading.results.file", runDir.resolve("grading-results.csv").toString());
+        Path resultsDir = runDir.resolve("results");
+        config.setProperty("results.dir", resultsDir.toString());
         try (var writer = Files.newBufferedWriter(configPath)) {
             config.store(writer, "Temporary config for this grading run");
         }
 
         String javaName = System.getProperty("os.name").toLowerCase().contains("win") ? "java.exe" : "java";
         Path java = Path.of(System.getProperty("java.home"), "bin", javaName);
+        compileBackend(root);
         Path logFile = runDir.resolve("backend.log");
         Process process = new ProcessBuilder(java.toString(), "-cp",
                 root.resolve("app/backend/classes").toString(), "Main", configPath.toString())
@@ -177,9 +186,48 @@ public class App {
         String log = Files.exists(logFile) ? Files.readString(logFile) : "";
         if (exitCode != 0)
             throw new IOException("Backend exited with code " + exitCode + ".\n" + log);
-        Path resultsFile = runDir.resolve("grading-results.csv");
-        String results = Files.exists(resultsFile) ? Files.readString(resultsFile) : "No grading results were written.";
-        return new BackendRunResult(log, results, resultsFile.toString());
+        Path savedRun;
+        try (var savedRuns = Files.list(resultsDir)) {
+            savedRun = savedRuns.filter(Files::isDirectory).findFirst()
+                    .orElseThrow(() -> new IOException("Backend finished without publishing a results folder.\n" + log));
+        }
+        Path scoresFile = savedRun.resolve("scores.csv");
+        if (!Files.isRegularFile(scoresFile)) {
+            throw new IOException("Backend results are missing scores.csv: " + savedRun);
+        }
+        return new BackendRunResult(log, Files.readString(scoresFile), scoresFile.toString());
+    }
+
+    private static void compileBackend(Path root) throws IOException {
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        if (compiler == null) {
+            throw new IOException("A JDK is required to compile the grading backend. Install JDK 17 or newer.");
+        }
+        Path sourceDir = root.resolve("app/backend/src");
+        Path classesDir = root.resolve("app/backend/classes");
+        Files.createDirectories(classesDir);
+        List<Path> sources;
+        try (var paths = Files.walk(sourceDir)) {
+            sources = paths.filter(path -> Files.isRegularFile(path) && path.toString().endsWith(".java"))
+                    .sorted(Comparator.naturalOrder()).toList();
+        }
+        if (sources.isEmpty()) {
+            throw new IOException("No backend Java sources found under " + sourceDir);
+        }
+
+        DiagnosticCollector<javax.tools.JavaFileObject> diagnostics = new DiagnosticCollector<>();
+        try (StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, null, null)) {
+            var units = files.getJavaFileObjectsFromPaths(sources);
+            boolean compiled = Boolean.TRUE.equals(compiler.getTask(null, files, diagnostics,
+                    List.of("--release", "17", "-encoding", "UTF-8", "-d", classesDir.toString()), null, units).call());
+            if (!compiled) {
+                String details = diagnostics.getDiagnostics().stream()
+                        .map(diagnostic -> diagnostic.getKind() + ": " + diagnostic.getMessage(null))
+                        .reduce((left, right) -> left + System.lineSeparator() + right)
+                        .orElse("No compiler details available.");
+                throw new IOException("Could not compile the grading backend:\n" + details);
+            }
+        }
     }
 
     private static Map<String, List<Object>> gradingTableColumns(String csv) throws IOException {
@@ -190,35 +238,26 @@ public class App {
         }
 
         List<String> header = rows.get(0);
-        int testerColumn = header.indexOf("tester");
+        int usernameColumn = header.indexOf("username");
+        int sectionColumn = header.indexOf("section");
+        int totalColumn = header.indexOf("total");
+        int percentColumn = header.indexOf("percent");
         int statusColumn = header.indexOf("status");
-        int scoreColumn = header.indexOf("score");
-        Map<String, Map<String, String>> students = new LinkedHashMap<>();
-        List<String> testerNames = new ArrayList<>();
+        if (usernameColumn < 0 || totalColumn < 0 || percentColumn < 0) {
+            throw new IOException("Backend scores.csv is missing required columns (username, total, percent).");
+        }
+        columns.put("Student", new ArrayList<>());
+        columns.put("Section", new ArrayList<>());
+        columns.put("Total", new ArrayList<>());
+        columns.put("Percent", new ArrayList<>());
+        columns.put("Status", new ArrayList<>());
         for (int rowIndex = 1; rowIndex < rows.size(); rowIndex++) {
             List<String> row = rows.get(rowIndex);
-            String tester = csvValue(row, testerColumn);
-            int separator = tester.lastIndexOf('/');
-            String student = separator < 0 ? tester : tester.substring(0, separator);
-            String testerName = separator < 0 ? "Tester" : tester.substring(separator + 1);
-            Map<String, String> studentResults = students.computeIfAbsent(student, key -> new LinkedHashMap<>());
-            if (!testerNames.contains(testerName)) {
-                testerNames.add(testerName);
-            }
-            String status = csvValue(row, statusColumn);
-            String score = csvValue(row, scoreColumn);
-            studentResults.put(testerName, score.isBlank() ? status : status + " (score: " + score + ")");
-        }
-
-        columns.put("Student Folder", new ArrayList<>());
-        for (String testerName : testerNames) {
-            columns.put(testerName, new ArrayList<>());
-        }
-        for (Map.Entry<String, Map<String, String>> entry : students.entrySet()) {
-            columns.get("Student Folder").add(entry.getKey());
-            for (String testerName : testerNames) {
-                columns.get(testerName).add(entry.getValue().getOrDefault(testerName, "—"));
-            }
+            columns.get("Student").add(csvValue(row, usernameColumn));
+            columns.get("Section").add(csvValue(row, sectionColumn));
+            columns.get("Total").add(csvValue(row, totalColumn));
+            columns.get("Percent").add(csvValue(row, percentColumn) + "%");
+            columns.get("Status").add(csvValue(row, statusColumn));
         }
         return columns;
     }
@@ -320,6 +359,8 @@ public class App {
         Path output = targetDir.resolve(relative).normalize();
         if (!output.startsWith(targetDir))
             throw new IOException("Invalid uploaded path: " + upload.filename());
+        if (Files.exists(output))
+            throw new IOException("Duplicate uploaded submission path: " + relative);
         Files.createDirectories(output.getParent());
         Files.write(output, upload.content());
     }
