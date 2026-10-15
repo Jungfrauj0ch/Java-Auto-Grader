@@ -2862,6 +2862,9 @@ textarea {
 .dialog {
     width: min(520px, calc(100vw - 32px));
     max-height: calc(100vh - 48px);
+    /* The panel scrolls its own body; at fractional pixel ratios a full-height panel can overrun
+       the dialog by a sub-pixel, which the browser's default overflow would turn into scrollbars. */
+    overflow: hidden;
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 12px;
