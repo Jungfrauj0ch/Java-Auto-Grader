@@ -1,8 +1,0 @@
-username,anomaly,detail,auto_fixed
-RenameToYourUsername,INVALID_USERNAME,RenameToYourUsername,no
-RenameToYourUsername,MISSING_USERNAME_FOLDER,,yes
-RenameToYourUsername,MISSING_HEADER,Q1/Q1a.java,yes
-RenameToYourUsername,MISSING_HEADER,Q1/Q1b.java,yes
-RenameToYourUsername,MISSING_HEADER,Q2/Q2a.java,yes
-RenameToYourUsername,MISSING_HEADER,Q2/Q2b.java,yes
-RenameToYourUsername,MISSING_HEADER,Q3/Q3.java,yes

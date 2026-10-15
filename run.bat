@@ -2,11 +2,9 @@
 setlocal
 cd /d "%~dp0"
 
-call compile.bat
+call "%~dp0compile.bat"
 if errorlevel 1 exit /b %errorlevel%
 
-set "config=%~1"
-if "%config%"=="" set "config=app\backend\config\app.properties"
-
-java -cp "app\backend\classes" Main "%config%"
+rem AI-assisted with Codex: Main supports batch defaults, a legacy config path, and modern CLI options.
+java -cp "app\backend\classes" Main %*
 exit /b %errorlevel%

@@ -1,7 +1,6 @@
 package config;
 
-import java.io.IOException;
-import java.io.Reader;
+import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -11,6 +10,8 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.stream.Collectors;
 import java.util.regex.Pattern;
+
+import execution.JavaHeapSize;
 
 public final class AppConfig {
 
@@ -62,19 +63,32 @@ public final class AppConfig {
     }
 
     public int testerTimeoutSeconds() {
-        return positiveInt("tester.timeout.seconds");
+        return positiveInt("tester.timeout.seconds", 3);
     }
 
     public int compileTimeoutSeconds() {
-        return positiveInt("compile.timeout.seconds");
+        return positiveInt("compile.timeout.seconds", 30);
     }
 
     public int maxOutputBytes() {
-        return positiveInt("tester.max.output.bytes");
+        // AI-assisted with Codex: use one cap for both execution paths and retain legacy configs.
+        if (!optional("tester.max.output.bytes", "").isEmpty()) {
+            return positiveInt("tester.max.output.bytes", 512 * 1024);
+        }
+        int kilobytes = positiveInt("execution.max.output.kb", 512);
+        try {
+            return Math.multiplyExact(kilobytes, 1024);
+        } catch (ArithmeticException e) {
+            throw new IllegalStateException("Config value execution.max.output.kb is too large: " + kilobytes);
+        }
     }
 
     public String testerMaxHeap() {
-        return required("tester.max.heap");
+        try {
+            return JavaHeapSize.validate(optional("tester.max.heap", "256m"));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
     }
 
     public String placeholderFolder() {
@@ -108,6 +122,20 @@ public final class AppConfig {
         return Map.copyOf(filesByQuestion);
     }
 
+    /** Value for an optional key, or {@code defaultValue} when it is absent or blank. */
+    public String optional(String key, String defaultValue) {
+        String value = props.getProperty(key);
+        return value == null || value.isBlank() ? defaultValue : value.trim();
+    }
+
+    /** A copy of this config with one key replaced, used for command-line and GUI overrides. */
+    public AppConfig with(String key, String value) {
+        Properties copy = new Properties();
+        copy.putAll(props);
+        copy.setProperty(key, value);
+        return new AppConfig(copy);
+    }
+
     private String required(String key) {
         String value = props.getProperty(key);
         if (value == null || value.isBlank()) {
@@ -116,8 +144,8 @@ public final class AppConfig {
         return value.trim();
     }
     
-    private int positiveInt(String key) {
-        String value = required(key);
+    private int positiveInt(String key, int fallback) {
+        String value = optional(key, Integer.toString(fallback));
         try {
             int number = Integer.parseInt(value);
             if (number > 0) {

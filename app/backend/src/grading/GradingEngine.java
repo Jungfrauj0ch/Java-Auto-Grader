@@ -1,0 +1,253 @@
+package grading;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import model.Anomaly;
+import model.ExecutionResult;
+import model.ExecutionStatus;
+
+/**
+ * Converts tester runs into marks for one student.
+ *
+ * <p>Rules, per sub-question:
+ * <ul>
+ *   <li><b>Tester finished</b> - the score it printed is used, clamped to [0, max].
+ *       If that score disagrees with the number of "Passed" lines the part is
+ *       flagged for review, since student code can print misleading text.</li>
+ *   <li><b>Timed out / crashed / exited early</b> - with partial credit on, each
+ *       test that passed before it stopped earns max / testCount; otherwise 0.</li>
+ *   <li><b>Compile error / missing file / not run</b> - 0, with the reason recorded.</li>
+ * </ul>
+ * Question marks are the weighted sum of their parts. Configured penalties for
+ * submission problems are then deducted from the total, which never goes below 0.
+ *
+ * <p>The engine holds no per-student state and can grade students in parallel.
+ */
+public final class GradingEngine {
+
+    /** Remarks starting with this marker are surfaced as review flags even when the status is normal. */
+    static final String REVIEW_PREFIX = "Review: ";
+
+    private static final int RAW_OUTPUT_LIMIT = 64 * 1024;
+
+    private final MarkingScheme scheme;
+    private final TesterOutputParser parser = new TesterOutputParser();
+
+    public GradingEngine(MarkingScheme scheme) {
+        this.scheme = scheme;
+    }
+
+    public MarkingScheme scheme() {
+        return scheme;
+    }
+
+    /**
+     * @param username   student
+     * @param section    tutorial section, see {@link Roster}
+     * @param executions one result per tester run; testers with no result are marked not graded
+     * @param anomalies  problems found while arranging the submission, used for penalties and flags
+     */
+    public StudentResult grade(String username, String section, Collection<ExecutionResult> executions,
+            List<Anomaly> anomalies) {
+
+        Map<String, ExecutionResult> byTester = executions.stream()
+                .collect(Collectors.toMap(ExecutionResult::testerName, Function.identity(), (a, b) -> b));
+
+        List<QuestionResult> questions = new ArrayList<>();
+        List<String> flags = new ArrayList<>();
+
+        for (String question : scheme.questions()) {
+            List<PartResult> parts = new ArrayList<>();
+            for (TesterSpec spec : scheme.partsOf(question)) {
+                PartResult part = gradePart(spec, byTester.get(spec.testerName()));
+                parts.add(part);
+                if (part.status().isProblem()) {
+                    flags.add(part.part() + ": " + part.status().label()
+                            + (part.remarks().isEmpty() ? "" : " - " + part.remarks().get(0)));
+                } else {
+                    part.remarks().stream()
+                            .filter(r -> r.startsWith(REVIEW_PREFIX))
+                            .forEach(r -> flags.add(part.part() + ": " + r.substring(REVIEW_PREFIX.length())));
+                }
+            }
+            questions.add(new QuestionResult(question, scheme.weight(question), parts));
+        }
+
+        double penalty = 0;
+        List<String> penaltyReasons = new ArrayList<>();
+        for (Anomaly anomaly : anomalies) {
+            double deduction = scheme.penalty(anomaly.type());
+            if (deduction > 0) {
+                penalty += deduction;
+                penaltyReasons.add("-" + MarkMath.format(deduction) + " " + anomaly.type().description()
+                        + (anomaly.detail().isEmpty() ? "" : " (" + anomaly.detail() + ")"));
+            }
+            if (!anomaly.autoFixed()) {
+                flags.add("Submission: " + anomaly.type().description()
+                        + (anomaly.detail().isEmpty() ? "" : " (" + anomaly.detail() + ")"));
+            }
+        }
+
+        return new StudentResult(username, section, questions, MarkMath.round(penalty), penaltyReasons, flags);
+    }
+
+    /** Grades one tester run. Package-private so the self-test can exercise each rule directly. */
+    PartResult gradePart(TesterSpec spec, ExecutionResult execution) {
+        double max = MarkingScheme.safeMax(spec);
+        List<String> remarks = new ArrayList<>();
+        if (Double.isNaN(spec.maxMarks())) {
+            remarks.add(REVIEW_PREFIX + "maximum marks unknown; set grading.max." + spec.part() + " in the config");
+        }
+
+        if (execution == null) {
+            remarks.add(0, "Tester was not run");
+            return result(spec, max, 0, GradeStatus.NOT_GRADED, placeholders(spec, "Tester was not run"), remarks, "");
+        }
+
+        switch (execution.status()) {
+            case MISSING_SOURCE:
+                remarks.add(0, firstLine(execution.stderr(), "Required source file is missing"));
+                return result(spec, max, 0, GradeStatus.MISSING,
+                        placeholders(spec, "Source missing"), remarks, execution.stderr());
+            case COMPILE_ERROR:
+                remarks.add(0, firstLine(firstCompileError(execution.compilerOutput()), "Compilation failed"));
+                return result(spec, max, 0, GradeStatus.COMPILE_ERROR,
+                        placeholders(spec, "Did not compile"), remarks, execution.compilerOutput());
+            case NOT_RUN:
+                remarks.add(0, firstLine(execution.stderr(), "Tester was not run"));
+                return result(spec, max, 0, GradeStatus.NOT_GRADED,
+                        placeholders(spec, "Tester was not run"), remarks, execution.stderr());
+            default:
+                return gradeRun(spec, max, execution, remarks);
+        }
+    }
+
+    private PartResult gradeRun(TesterSpec spec, double max, ExecutionResult execution, List<String> remarks) {
+        TesterOutput output = parser.parse(execution.stdout());
+        List<TestCaseResult> cases = withUnreachedTests(output.testCases(), spec.testCount());
+        long passed = output.passedCount();
+        double perTest = spec.testCount() > 0 && max > 0 ? max / spec.testCount() : 1.0;
+        String raw = rawOutput(execution);
+
+        if (execution.outputTruncated()) {
+            remarks.add(REVIEW_PREFIX + "output was cut off at the size limit");
+        }
+
+        if (execution.status() == ExecutionStatus.COMPLETED && output.finished()) {
+            double reported = output.reportedScore().getAsDouble();
+            double awarded = MarkMath.round(MarkMath.clamp(reported, 0, max));
+            if (Math.abs(reported - passed * perTest) > MarkMath.EPSILON) {
+                remarks.add(REVIEW_PREFIX + "tester reported " + MarkMath.format(reported) + " but "
+                        + passed + " test(s) printed Passed");
+            }
+            if (reported > max + MarkMath.EPSILON || reported < -MarkMath.EPSILON) {
+                remarks.add(REVIEW_PREFIX + "reported score " + MarkMath.format(reported)
+                        + " is outside 0.." + MarkMath.format(max) + ", clamped");
+            }
+            remarks.add(0, passed + "/" + cases.size() + " tests passed");
+            return result(spec, max, awarded, GradeStatus.forScore(awarded, max), cases, remarks, raw);
+        }
+
+        GradeStatus status;
+        String what;
+        if (execution.status() == ExecutionStatus.TIMEOUT) {
+            status = GradeStatus.TIMEOUT;
+            what = "Stopped at the time limit" + lastTestReached(output);
+        } else if (execution.status() == ExecutionStatus.COMPLETED) {
+            status = GradeStatus.RUNTIME_ERROR;
+            what = "Exited without printing a score" + lastTestReached(output) + " (System.exit in student code?)";
+        } else {
+            status = GradeStatus.RUNTIME_ERROR;
+            String exception = exceptionLine(execution.stderr());
+            String cause = !exception.isEmpty() ? " - " + exception
+                    : execution.exitCode() >= 0 ? " (exit code " + execution.exitCode() + ")"
+                    : " - " + firstLine(execution.stderr(), "tester process could not start");
+            what = "Crashed" + lastTestReached(output) + cause;
+        }
+
+        double awarded = scheme.partialCredit() ? MarkMath.round(MarkMath.clamp(passed * perTest, 0, max)) : 0;
+        remarks.add(0, what + "; " + (scheme.partialCredit()
+                ? "credited " + passed + " passed test(s)"
+                : "no partial credit"));
+        return result(spec, max, awarded, status, cases, remarks, raw);
+    }
+
+    private static PartResult result(TesterSpec spec, double max, double awarded, GradeStatus status,
+            List<TestCaseResult> cases, List<String> remarks, String raw) {
+        return new PartResult(spec.part(), spec.question(), spec.testerName(), max, awarded, status, cases,
+                remarks, truncate(raw));
+    }
+
+    /** Pads the list with NOT_RUN entries for tests the tester never reached. */
+    private static List<TestCaseResult> withUnreachedTests(List<TestCaseResult> printed, int expectedCount) {
+        List<TestCaseResult> all = new ArrayList<>(printed);
+        int next = printed.stream().mapToInt(TestCaseResult::number).max().orElse(0) + 1;
+        while (all.size() < expectedCount) {
+            all.add(TestCaseResult.notRun(next++, "Not reached"));
+        }
+        return all;
+    }
+
+    private static List<TestCaseResult> placeholders(TesterSpec spec, String reason) {
+        List<TestCaseResult> cases = new ArrayList<>();
+        for (int i = 1; i <= spec.testCount(); i++) {
+            cases.add(TestCaseResult.notRun(i, reason));
+        }
+        return cases;
+    }
+
+    private static String lastTestReached(TesterOutput output) {
+        List<TestCaseResult> cases = output.testCases();
+        return cases.isEmpty() ? " before the first test" : " during test " + cases.get(cases.size() - 1).number();
+    }
+
+    private static String firstCompileError(String compilerOutput) {
+        for (String line : compilerOutput.split("\\R")) {
+            if (line.contains("error:")) {
+                int slash = Math.max(line.lastIndexOf('/'), line.lastIndexOf('\\'));
+                return slash >= 0 ? line.substring(slash + 1).trim() : line.trim();
+            }
+        }
+        return compilerOutput;
+    }
+
+    private static String exceptionLine(String stderr) {
+        for (String line : stderr.split("\\R")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("Exception in thread") || trimmed.matches("^[\\w.$]+(Error|Exception)\\b.*")) {
+                return trimmed;
+            }
+        }
+        return "";
+    }
+
+    private static String firstLine(String text, String fallback) {
+        if (text == null) {
+            return fallback;
+        }
+        for (String line : text.split("\\R")) {
+            if (!line.isBlank()) {
+                return line.trim();
+            }
+        }
+        return fallback;
+    }
+
+    private static String rawOutput(ExecutionResult execution) {
+        StringBuilder raw = new StringBuilder(execution.stdout());
+        if (!execution.stderr().isBlank()) {
+            raw.append("\n--- stderr ---\n").append(execution.stderr());
+        }
+        return raw.toString();
+    }
+
+    private static String truncate(String text) {
+        return text.length() <= RAW_OUTPUT_LIMIT ? text
+                : text.substring(0, RAW_OUTPUT_LIMIT) + "\n... (output truncated)";
+    }
+}
