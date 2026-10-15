@@ -66,11 +66,15 @@ import ui.cli.GuiLauncher;
  * Swing front end for the grading engine: choose (or drop) submissions and
  * testers, grade with visible progress, then explore the class overview,
  * per-student breakdowns and per-question analytics.
+ *
+ * <p>When the config sets {@code rbac.gui.login=true} the window opens only after a course
+ * account signs in, and every action and view is limited by that account's role and sections
+ * (see {@link GuiAccess}). Otherwise the local operator has full access, as before.
  */
 public final class GraderGui extends JFrame {
 
     private static final long serialVersionUID = 1L;
-    private static final String ALL_SECTIONS = "All sections";
+    private static final String ALL_SECTIONS = GuiAccess.ALL_SECTIONS;
 
     private final JTextField configField = new JTextField(36);
     private final JTextField submissionsField = new JTextField(36);
@@ -81,9 +85,12 @@ public final class GraderGui extends JFrame {
     private final JButton courseExportButton = new JButton("Export course scoresheet...");
     private final JButton diagnosticsButton = new JButton("View diagnostics...");
     private final JButton cancelButton = new JButton("Cancel");
+    private final JButton accessButton = new JButton("Access...");
+    private final JButton signOutButton = new JButton("Sign out");
     private final JProgressBar progress = new JProgressBar();
     private final JLabel status = new JLabel(" ");
     private final JLabel runLabel = new JLabel(" ");
+    private final JLabel userLabel = new JLabel(" ");
     private final JComboBox<String> sectionBox = new JComboBox<>(new String[] {ALL_SECTIONS});
     private final JTabbedPane tabs = new JTabbedPane();
     private final OverviewPanel overview = new OverviewPanel();
@@ -92,6 +99,7 @@ public final class GraderGui extends JFrame {
     private final JTextArea log = new JTextArea();
 
     private final transient LaunchOptions launchOptions;
+    private final transient GuiAccess access;
     private final List<JButton> browseButtons = new ArrayList<>();
     private final List<Path> ownedUploads = new ArrayList<>();
     private transient GraderSettings currentSettings;
@@ -103,6 +111,7 @@ public final class GraderGui extends JFrame {
     private transient RunControl runControl;
     private boolean busy;
     private boolean closeWhenFinished;
+    private boolean signingOut;
     private boolean updatingSections;
 
     /** Opens the window on the Swing event thread. Safe to call from any thread. */
@@ -120,7 +129,7 @@ public final class GraderGui extends JFrame {
             } catch (ReflectiveOperationException | UnsupportedLookAndFeelException ignored) {
                 // the default look and feel is fine
             }
-            new GraderGui(options).setVisible(true);
+            signIn(options);
         });
     }
 
@@ -128,16 +137,34 @@ public final class GraderGui extends JFrame {
         GuiLauncher.main(args);
     }
 
-    private GraderGui(LaunchOptions options) {
-        super("Java Auto-Grader - Grading Engine");
+    /**
+     * Shows the sign-in dialog when the config asks for one (otherwise goes straight in as the
+     * local operator), then opens the window for whoever signed in. Event thread only.
+     */
+    private static void signIn(LaunchOptions options) {
+        LoginDialog.start(options, access -> new GraderGui(options, access).setVisible(true));
+    }
+
+    private GraderGui(LaunchOptions options, GuiAccess access) {
+        super("Java Auto-Grader - Grading Engine" + access.titleSuffix());
         launchOptions = options;
+        this.access = access;
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
-            public void windowClosing(WindowEvent event) { requestClose(); }
+            public void windowClosing(WindowEvent event) {
+                signingOut = false; // closing the window always quits, even after "Sign out" was pressed
+                requestClose();
+            }
 
             @Override
-            public void windowClosed(WindowEvent event) { cleanupUploads(); }
+            public void windowClosed(WindowEvent event) {
+                cleanupUploads();
+                endSession();
+                if (signingOut) {
+                    signIn(launchOptions);
+                }
+            }
         });
         setMinimumSize(new Dimension(980, 680));
 
@@ -168,15 +195,16 @@ public final class GraderGui extends JFrame {
         exportButton.addActionListener(e -> exportCsv());
         courseExportButton.addActionListener(e -> exportCourseScoresheet());
         diagnosticsButton.addActionListener(e -> viewDiagnostics());
-        exportButton.setEnabled(false);
-        courseExportButton.setEnabled(false);
-        diagnosticsButton.setEnabled(false);
         cancelButton.addActionListener(e -> requestCancellation());
+        accessButton.addActionListener(e -> showAccess());
+        signOutButton.addActionListener(e -> signOut());
         sectionBox.addActionListener(e -> {
             if (!updatingSections) {
                 refreshViews();
             }
         });
+        students.setRawOutputAllowed(access.canViewTestDetails());
+        updateActions();
         getRootPane().setDefaultButton(gradeButton);
 
         pack();
@@ -258,11 +286,17 @@ public final class GraderGui extends JFrame {
         bar.setBorder(BorderFactory.createEmptyBorder(4, 14, 8, 14));
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         left.add(new JLabel("Section:"));
-        sectionBox.setToolTipText("Limit the overview, students and question analytics to one tutorial section");
+        sectionBox.setToolTipText(access.allSections()
+                ? "Limit the overview, students and question analytics to one tutorial section"
+                : "Only the sections assigned to you are listed");
         left.add(sectionBox);
         runLabel.setForeground(Ui.MUTED);
+        runLabel.putClientProperty("html.disable", Boolean.TRUE);
         left.add(runLabel);
         bar.add(left, BorderLayout.WEST);
+        if (!access.isLocalOperator()) {
+            bar.add(accountRow(), BorderLayout.SOUTH);
+        }
 
         JPanel right = new JPanel(new BorderLayout(6, 0));
         progress.setStringPainted(true);
@@ -276,6 +310,22 @@ public final class GraderGui extends JFrame {
         rightWrap.add(cancelButton, BorderLayout.EAST);
         bar.add(rightWrap, BorderLayout.CENTER);
         return bar;
+    }
+
+    /** Who is signed in, with their role and sections, plus sign-out (and the user list for admins). */
+    private JPanel accountRow() {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        row.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+        userLabel.putClientProperty("html.disable", Boolean.TRUE);
+        userLabel.setText(access.describe());
+        row.add(userLabel);
+        if (access.canManageUsers()) {
+            accessButton.setToolTipText("Read-only list of accounts, roles and section assignments");
+            row.add(accessButton);
+        }
+        signOutButton.setToolTipText("Close this window and return to the sign-in dialog");
+        row.add(signOutButton);
+        return row;
     }
 
     // ----------------------------------------------------------------- actions
@@ -301,8 +351,11 @@ public final class GraderGui extends JFrame {
                     testers = FileChecker.findFolder(config.testerSearchDir(), config.testerFolderName());
                 }
                 ResultStore store = new ResultStore(settings.resultsDir());
-                Path selected = initial && launchOptions.runId() != null
-                        ? store.resolveRun(launchOptions.runId()) : store.latestRun().orElse(null);
+                Path selected = null;
+                if (access.canOpenRuns()) {
+                    selected = initial && launchOptions.runId() != null
+                            ? store.resolveRun(launchOptions.runId()) : store.latestRun().orElse(null);
+                }
                 return new Defaults(config.submissionsDir(), testers, settings, selected,
                         selected == null ? null : store.load(selected));
             }
@@ -326,11 +379,13 @@ public final class GraderGui extends JFrame {
                         status.setText("Choose submissions and testers, then press Grade.");
                     }
                     if (initial && launchOptions.section() != null && currentRun != null) {
-                        currentRun.sections().stream()
-                                .filter(s -> s.equalsIgnoreCase(launchOptions.section()))
+                        // Only a section this user may choose; --section never widens access.
+                        access.sectionChoices(currentRun).stream()
+                                .filter(s -> !ALL_SECTIONS.equals(s) && s.equalsIgnoreCase(launchOptions.section()))
                                 .findFirst().ifPresentOrElse(sectionBox::setSelectedItem,
-                                        () -> appendLog("No section '" + launchOptions.section()
-                                                + "' in this run; showing all sections."));
+                                        () -> appendLog("No section '" + launchOptions.section() + "' "
+                                                + (access.allSections() ? "in this run; showing all sections."
+                                                        : "you can view in this run.")));
                     }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -349,7 +404,7 @@ public final class GraderGui extends JFrame {
     }
 
     private void grade() {
-        if (busy) { return; }
+        if (busy || !access.canGrade()) { return; }
         final String configText = configField.getText().trim();
         final String submissionsText = submissionsField.getText().trim();
         final String testersText = testersField.getText().trim();
@@ -487,16 +542,18 @@ public final class GraderGui extends JFrame {
 
     // AI-assisted with Codex: read reports on a worker; retain the displayed grades during failed-attempt inspection.
     private void viewDiagnostics() {
-        if (busy) { return; }
+        if (busy || !access.canViewDiagnostics()) { return; }
         List<DiagnosticsSource> sources = new ArrayList<>();
         if (currentRun != null && currentRunFolder != null) {
             sources.add(new DiagnosticsSource(currentRunFolder, true, "Selected saved run " + currentRun.runId()));
         }
-        if (lastAttemptDiagnostics != null) {
+        // A failed attempt has no saved run to limit it to some sections, so only all-sections users see it.
+        if (lastAttemptDiagnostics != null && access.canViewAttemptDiagnostics()) {
             sources.add(new DiagnosticsSource(lastAttemptDiagnostics, false,
                     "Most recent attempt report: " + lastAttemptDiagnostics.getFileName()));
         }
         if (sources.isEmpty()) { return; }
+        final GradingRun shownRun = currentRun;
         setBusy(true);
         DiagnosticsSource selected = sources.get(0);
         if (sources.size() > 1) {
@@ -521,9 +578,10 @@ public final class GraderGui extends JFrame {
             @Override
             protected void done() {
                 try {
-                    RunDiagnostics report = get();
+                    RunDiagnostics report = access.visibleDiagnostics(get(), source.savedRun() ? shownRun : null);
                     if (!closeWhenFinished) {
-                        DiagnosticsDialog.open(GraderGui.this, report, source.folder(), source.label());
+                        DiagnosticsDialog.open(GraderGui.this, report, source.folder(),
+                                source.label() + diagnosticsLimits());
                         status.setText("Viewed " + source.label() + ". Grading results unchanged.");
                     }
                 } catch (InterruptedException e) {
@@ -542,8 +600,20 @@ public final class GraderGui extends JFrame {
         @Override public String toString() { return label; }
     }
 
+    /** Notes for the diagnostics viewer when this user sees less than the whole report. */
+    private String diagnosticsLimits() {
+        String notes = "";
+        if (!access.allSections()) {
+            notes += "\nShowing records for students in your sections only; batch-level records are hidden.";
+        }
+        if (!access.canViewDiagnosticEvidence()) {
+            notes += "\nCaptured evidence (stdout, stderr, compiler output) is hidden for your role.";
+        }
+        return notes;
+    }
+
     private void openSavedRun() {
-        if (busy) { return; }
+        if (busy || !access.canOpenRuns()) { return; }
         final Path configPath;
         try {
             configPath = Path.of(configField.getText().trim());
@@ -630,8 +700,15 @@ public final class GraderGui extends JFrame {
     }
 
     private void exportCsv() {
+        if (busy || !access.canExportMarks()) { return; }
         if (currentRun == null) {
             error("Nothing to export", "Grade submissions or open a saved run first.");
+            return;
+        }
+        // Section-limited users export only their own students.
+        final GradingRun capturedRun = access.visibleRun(currentRun);
+        if (capturedRun.students().isEmpty() && !currentRun.students().isEmpty()) {
+            error("Nothing to export", "This run has no students in your sections.");
             return;
         }
         JFileChooser chooser = new JFileChooser();
@@ -650,7 +727,6 @@ public final class GraderGui extends JFrame {
             return;
         }
         final Path destination = file;
-        final GradingRun capturedRun = currentRun;
         setBusy(true);
         status.setText("Saving marks sheet...");
         new SwingWorker<Void, Void>() {
@@ -678,6 +754,7 @@ public final class GraderGui extends JFrame {
     }
 
     private void exportCourseScoresheet() {
+        if (busy || !access.canExportCourse()) { return; }
         if (currentRun == null) {
             error("Nothing to export", "Grade submissions or open a saved run first.");
             return;
@@ -707,41 +784,53 @@ public final class GraderGui extends JFrame {
         currentResultsRoot = settings.resultsDir();
         currentRun = run;
         currentRunFolder = storedRunFolder;
+        // Only sections this user may view; "All sections" only for users who cover every section.
+        List<String> choices = access.sectionChoices(run);
         updatingSections = true;
         Object previous = sectionBox.getSelectedItem();
         sectionBox.removeAllItems();
-        sectionBox.addItem(ALL_SECTIONS);
-        run.sections().forEach(sectionBox::addItem);
-        sectionBox.setSelectedItem(run.sections().contains(previous) ? previous : ALL_SECTIONS);
+        choices.forEach(sectionBox::addItem);
+        if (choices.contains(previous)) {
+            sectionBox.setSelectedItem(previous);
+        } else if (!choices.isEmpty()) {
+            sectionBox.setSelectedIndex(0);
+        }
         updatingSections = false;
-        runLabel.setText("Run " + run.runId() + "  |  " + run.students().size() + " student(s)");
-        exportButton.setEnabled(!busy);
-        courseExportButton.setEnabled(!busy);
-        refreshViews();
+        int shown = access.visibleRun(run).students().size();
+        runLabel.setText("Run " + run.runId() + "  |  " + shown + " student(s)"
+                + (access.allSections() ? "" : " in your sections"));
+        refreshViews(); // also updates which actions are enabled
     }
 
+    /**
+     * Recomputes every view from the students this user may see, so class-wide figures (the
+     * sections table, ranks, item analysis) never include anyone outside their sections.
+     */
     private void refreshViews() {
         if (currentRun == null) {
             overview.show(null);
             questions.show(null);
             students.setRun(null, null, null);
-            exportButton.setEnabled(false);
-            courseExportButton.setEnabled(false);
+            updateActions();
             return;
         }
-        String section = ALL_SECTIONS.equals(sectionBox.getSelectedItem()) ? null
-                : (String) sectionBox.getSelectedItem();
+        Object choice = sectionBox.getSelectedItem();
+        String section = choice == null || ALL_SECTIONS.equals(choice) ? null : choice.toString();
         ClassAnalytics.Settings settings = currentSettings == null
                 ? ClassAnalytics.Settings.DEFAULT : currentSettings.analytics();
-        ClassAnalytics analytics = ClassAnalytics.compute(currentRun.students(), section, settings);
-        overview.show(analytics);
-        questions.show(analytics);
-        students.setRun(currentRun, analytics, section);
+        GradingRun visible = access.visibleRun(currentRun);
+        ClassAnalytics analytics = ClassAnalytics.compute(visible.students(), section, settings);
+        ClassAnalytics shownAnalytics = access.canViewAnalytics() ? analytics : null;
+        overview.show(shownAnalytics);
+        questions.show(shownAnalytics);
+        students.setRun(visible, shownAnalytics, section);
+        updateActions();
     }
 
     // ----------------------------------------------------------------- helpers
 
     private void browse(JTextField field, boolean filesAndDirs, String title) {
+        if (busy || !access.canChangeInputs()) { return; }
         String current = field.getText().trim();
         JFileChooser chooser = new JFileChooser(current.isEmpty() ? new File(".") : new File(current));
         chooser.setDialogTitle(title);
@@ -761,13 +850,13 @@ public final class GraderGui extends JFrame {
 
             @Override
             public boolean canImport(TransferSupport support) {
-                return !busy && support.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
+                return !busy && access.canDropInputs() && support.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
             }
 
             @Override
             @SuppressWarnings("unchecked")
             public boolean importData(TransferSupport support) {
-                if (busy) { return false; }
+                if (busy || !access.canDropInputs()) { return false; }
                 try {
                     List<File> files = (List<File>) support.getTransferable()
                             .getTransferData(DataFlavor.javaFileListFlavor);
@@ -783,7 +872,7 @@ public final class GraderGui extends JFrame {
 
     /** AI-assisted with Codex: copy multi-ZIP drops into a new owned input folder outside pipeline outputs. */
     private void handleDrop(List<File> files) {
-        if (busy) { return; }
+        if (busy || !access.canDropInputs()) { return; }
         String previousSubmissions = submissionsField.getText();
         String previousTesters = testersField.getText();
         setBusy(true);
@@ -883,23 +972,38 @@ public final class GraderGui extends JFrame {
 
     private void setBusy(boolean busy) {
         this.busy = busy;
-        gradeButton.setEnabled(!busy);
-        openButton.setEnabled(!busy);
-        exportButton.setEnabled(!busy && currentRun != null);
-        courseExportButton.setEnabled(!busy && currentRun != null);
-        diagnosticsButton.setEnabled(!busy && (currentRunFolder != null || lastAttemptDiagnostics != null));
-        cancelButton.setEnabled(busy && runControl != null && !runControl.isSaving()
-                && !runControl.isCancellationRequested());
-        configField.setEnabled(!busy);
-        submissionsField.setEnabled(!busy);
-        testersField.setEnabled(!busy);
-        browseButtons.forEach(button -> button.setEnabled(!busy));
-        sectionBox.setEnabled(!busy);
+        updateActions();
         if (!busy) {
             progress.setIndeterminate(false);
             progress.setValue(0);
             progress.setString("");
         }
+    }
+
+    /**
+     * The one place that decides which controls are usable: each control's own state condition
+     * AND the signed-in user's permission. Button state is a convenience; every action method
+     * repeats its permission check because drag-and-drop and keyboard paths bypass the buttons.
+     */
+    private void updateActions() {
+        boolean idle = !busy;
+        boolean hasRun = currentRun != null;
+        gradeButton.setEnabled(idle && access.canGrade());
+        openButton.setEnabled(idle && access.canOpenRuns());
+        exportButton.setEnabled(idle && hasRun && access.canExportMarks());
+        courseExportButton.setEnabled(idle && hasRun && access.canExportCourse());
+        diagnosticsButton.setEnabled(idle && access.canViewDiagnostics() && (currentRunFolder != null
+                || (lastAttemptDiagnostics != null && access.canViewAttemptDiagnostics())));
+        cancelButton.setEnabled(busy && access.canCancel() && runControl != null && !runControl.isSaving()
+                && !runControl.isCancellationRequested());
+        boolean inputs = idle && access.canChangeInputs();
+        configField.setEnabled(inputs);
+        submissionsField.setEnabled(inputs);
+        testersField.setEnabled(inputs);
+        browseButtons.forEach(button -> button.setEnabled(inputs));
+        sectionBox.setEnabled(idle && sectionBox.getItemCount() > 1);
+        accessButton.setEnabled(idle && access.canManageUsers());
+        signOutButton.setEnabled(!closeWhenFinished);
     }
 
     private void finishOperation() {
@@ -908,6 +1012,7 @@ public final class GraderGui extends JFrame {
     }
 
     private void requestCancellation() {
+        if (!access.canCancel()) { return; }
         if (runControl != null && runControl.requestCancellation()) {
             cancelButton.setEnabled(false);
             status.setText("Cancellation requested; waiting for grading to stop...");
@@ -924,11 +1029,40 @@ public final class GraderGui extends JFrame {
             return;
         }
         closeWhenFinished = true;
-        if (runControl != null) {
+        updateActions();
+        if (runControl != null && access.canCancel()) {
             requestCancellation();
         } else {
             status.setText("Finishing the current operation before closing...");
         }
+    }
+
+    /** Closes this window through the normal close path, then shows the sign-in dialog again. */
+    private void signOut() {
+        if (access.isLocalOperator() || closeWhenFinished) { return; }
+        if (runControl != null && JOptionPane.showConfirmDialog(this, "Grading is still running. "
+                + (access.canCancel() ? "Signing out cancels it." : "You will be signed out when it finishes.")
+                + " Sign out anyway?", "Sign out", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE)
+                != JOptionPane.YES_OPTION) {
+            return;
+        }
+        signingOut = true;
+        requestClose();
+    }
+
+    /**
+     * Ends the sign-in session once the window has closed. Runs on its own (non-daemon) thread so
+     * the audit entry is written even when closing the window ends the program.
+     */
+    private void endSession() {
+        if (!access.isLocalOperator()) {
+            new Thread(access::signOut, "gui-sign-out").start();
+        }
+    }
+
+    private void showAccess() {
+        if (busy || !access.canManageUsers()) { return; }
+        AccessDialog.open(this, launchOptions, access);
     }
 
     private static String failureMessage(Throwable failure) {

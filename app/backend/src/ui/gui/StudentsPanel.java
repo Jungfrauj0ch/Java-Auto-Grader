@@ -4,12 +4,14 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -24,6 +26,9 @@ import javax.swing.RowFilter;
 import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.table.TableCellRenderer;
+import javax.swing.table.TableColumn;
+import javax.swing.table.TableColumnModel;
 import javax.swing.table.TableRowSorter;
 
 import analytics.ClassAnalytics;
@@ -34,10 +39,17 @@ import grading.PartResult;
 import grading.StudentResult;
 import grading.TestCaseResult;
 
-/** Per-student results: a sortable, searchable class list with a drill-down to every test case. */
+/**
+ * Per-student results: a sortable, searchable class list with a drill-down to every test case.
+ * Test descriptions, values and remarks come from student code, so every cell renders as plain text.
+ */
 final class StudentsPanel extends JPanel {
 
     private static final long serialVersionUID = 1L;
+    private static final String HTML_DISABLE = "html.disable";
+    /** Model indexes of the answer-revealing test columns. */
+    private static final int EXPECTED_COLUMN = 3;
+    private static final int ACTUAL_COLUMN = 4;
 
     private Ui.RowsModel studentModel = new Ui.RowsModel(List.of(), List.of());
     private final JTable studentTable = new JTable();
@@ -52,6 +64,7 @@ final class StudentsPanel extends JPanel {
             List.of("Test", "Outcome", "Call", "Expected", "Actual", "Note"),
             List.of(Integer.class, String.class, String.class, String.class, String.class, String.class));
     private final JTable testTable = new JTable(testModel);
+    private final transient List<TableColumn> detailColumns = new ArrayList<>();
     private final JButton rawButton = new JButton("Show tester output...");
 
     private transient GradingRun run;
@@ -60,6 +73,7 @@ final class StudentsPanel extends JPanel {
     private transient StudentResult selected;
     private transient List<PartResult> selectedParts = List.of();
     private String sectionFilter;
+    private boolean rawOutputAllowed = true;
 
     StudentsPanel() {
         super(new BorderLayout(8, 8));
@@ -115,11 +129,15 @@ final class StudentsPanel extends JPanel {
             List<TestCaseResult> cases = selectedParts.get(part).testCases();
             return row < cases.size() ? Ui.forOutcome(cases.get(row).outcome()) : null;
         }));
+        plainText(studentTable);
+        plainText(partTable);
+        plainText(testTable);
 
         rawButton.setEnabled(false);
         rawButton.addActionListener(e -> showRawOutput());
 
         heading.setFont(Ui.bold(heading.getFont(), 14f));
+        heading.putClientProperty(HTML_DISABLE, Boolean.TRUE);
         flags.setEditable(false);
         flags.setLineWrap(true);
         flags.setWrapStyleWord(true);
@@ -154,6 +172,38 @@ final class StudentsPanel extends JPanel {
         this.classAnalytics = analytics;
         this.sectionFilter = section;
         rebuildTable();
+    }
+
+    /**
+     * Whether expected/actual values and the raw tester output may be shown. They reveal the
+     * answer key, so without permission the columns are removed and the values never reach the
+     * table model.
+     */
+    void setRawOutputAllowed(boolean allowed) {
+        if (allowed == rawOutputAllowed) {
+            return;
+        }
+        rawOutputAllowed = allowed;
+        if (allowed) {
+            for (TableColumn column : detailColumns) {
+                testTable.addColumn(column);
+                int last = testTable.getColumnCount() - 1;
+                testTable.moveColumn(last, Math.min(column.getModelIndex(), last));
+            }
+            detailColumns.clear();
+        } else {
+            TableColumnModel columns = testTable.getColumnModel();
+            for (int i = columns.getColumnCount() - 1; i >= 0; i--) {
+                TableColumn column = columns.getColumn(i);
+                if (column.getModelIndex() == EXPECTED_COLUMN || column.getModelIndex() == ACTUAL_COLUMN) {
+                    detailColumns.add(column);
+                    testTable.removeColumn(column);
+                }
+            }
+            detailColumns.sort(Comparator.comparingInt(TableColumn::getModelIndex));
+        }
+        rawButton.setVisible(allowed);
+        showTests();
     }
 
     private void rebuildTable() {
@@ -267,16 +317,16 @@ final class StudentsPanel extends JPanel {
         PartResult part = selectedParts.get(row);
         List<Object[]> data = new ArrayList<>();
         for (TestCaseResult t : part.testCases()) {
-            data.add(new Object[] {t.number(), t.outcome().label(), t.description(), t.expected(), t.actual(),
-                t.detail()});
+            data.add(new Object[] {t.number(), t.outcome().label(), t.description(),
+                rawOutputAllowed ? t.expected() : "", rawOutputAllowed ? t.actual() : "", t.detail()});
         }
         testModel.setRows(data);
-        rawButton.setEnabled(!part.rawOutput().isEmpty());
+        rawButton.setEnabled(rawOutputAllowed && !part.rawOutput().isEmpty());
     }
 
     private void showRawOutput() {
         int row = partTable.getSelectedRow();
-        if (selected == null || row < 0 || row >= selectedParts.size()) {
+        if (!rawOutputAllowed || selected == null || row < 0 || row >= selectedParts.size()) {
             return;
         }
         PartResult part = selectedParts.get(row);
@@ -289,5 +339,18 @@ final class StudentsPanel extends JPanel {
                 selected.username() + " - " + part.testerName() + " output");
         dialog.setResizable(true);
         dialog.setVisible(true);
+    }
+
+    /**
+     * Stops the table's label renderers from interpreting text that starts with {@code <html>}:
+     * student code controls these strings, and Swing HTML can load remote images.
+     */
+    private static void plainText(JTable table) {
+        for (Class<?> type : List.of(Object.class, String.class)) {
+            TableCellRenderer renderer = table.getDefaultRenderer(type);
+            if (renderer instanceof JComponent component) {
+                component.putClientProperty(HTML_DISABLE, Boolean.TRUE);
+            }
+        }
     }
 }
