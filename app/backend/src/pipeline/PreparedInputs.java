@@ -61,12 +61,8 @@ final class PreparedInputs implements AutoCloseable {
                 sourceFolder = scratch.resolve("upload");
                 new ZipExtractor().extract(source, sourceFolder);
             }
-            List<Path> archives;
-            try (var files = outerZip ? Files.walk(sourceFolder) : Files.list(sourceFolder)) {
-                archives = files.filter(Files::isRegularFile)
-                        .filter(p -> !p.getFileName().toString().startsWith("."))
-                        .filter(p -> !outerZip || isZip(p)).sorted().toList();
-            }
+            List<Path> archives = SubmissionInputNormalizer.findSubmissions(
+                    sourceFolder, scratch, config.expectedFiles().keySet());
             if (archives.isEmpty()) {
                 throw new IOException(outerZip
                         ? "No student ZIPs inside " + source + ". For one student ZIP, place it in a submissions folder."

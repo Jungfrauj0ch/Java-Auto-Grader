@@ -1,385 +1,385 @@
 //DEPS io.javelit:javelit:0.86.0
 
+import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
 import io.javelit.core.Jt;
 import io.javelit.core.JtUploadedFile;
 import io.javelit.datastructure.TypedMap;
-import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
+import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.TimeUnit;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
-import javax.tools.StandardJavaFileManager;
+import javax.tools.JavaFileObject;
 import javax.tools.ToolProvider;
 
+/** Javelit view that gathers uploads and presents the result of a grading run. */
 public class App {
-    private static final String SUBMISSIONS_CACHE_KEY = "java-auto-grader.submissions";
-    private static final String TESTERS_CACHE_KEY = "java-auto-grader.testers";
+    private static final String SUBMISSIONS_CACHE = "grader.submissions";
+    private static final String TESTERS_CACHE = "grader.testers";
+
+    private App() { }
 
     public static void main(String[] args) {
-        renderHeader();
-        renderOverview();
-        List<JtUploadedFile> submissions = renderSubmissionSection();
-        List<JtUploadedFile> testers = renderGradingSection();
-        renderResultsSection();
+        Jt.title("Java Auto-Grader").use();
+        Jt.text("Automated Java assessment management").use();
 
+        List<JtUploadedFile> submissions = upload(
+        "Student Submissions", "Upload student ZIP files or extracted submissions", SUBMISSIONS_CACHE);
+        List<JtUploadedFile> testers = upload(
+        "Tester Files", "Upload Java tester files", TESTERS_CACHE);
+
+        Jt.header("Grading Results").use();
         if (Jt.button("Run Batch Grading").use()) {
             try {
-                BackendRunResult result = runBackend(submissions, testers);
-                Jt.success("Grading run finished.").use();
-                Jt.subheader("Results by Student").use();
-                Jt.html(renderGradingTable(gradingTableColumns(result.gradingResults()))).use();
-                Jt.text("Full marks CSV: " + result.reportPath()).use();
-                Jt.subheader("Detailed Test Output").use();
+                GradingResult result = new GradingService().grade(submissions, testers);
+                Jt.success("Grading completed.").use();
+                Jt.html(ScoresTable.render(result.scoresCsv())).use();
+                Jt.text("Scores: " + result.scoresFile()).use();
+                Jt.subheader("Backend Output").use();
                 Jt.code(result.log()).use();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                Jt.error("Grading was interrupted.").use();
             } catch (Exception e) {
-                Jt.error("Could not run grading: " + e.getMessage()).use();
+                Jt.error("Grading failed: " + e.getMessage()).use();
             }
         }
     }
 
-    private static void renderHeader() {
-        Jt.html("""
-                <div style="padding: 24px; border-radius: 12px; background: #17324d; color: white;">
-                    <h1 style="margin: 0;">Java Auto-Grader</h1>
-                    <p style="margin-bottom: 0;">Automated Java assessment management</p>
-                </div>
-                """).use();
-    }
+    private static List<JtUploadedFile> upload(String heading, String description, String cacheKey) {
+        Jt.header(heading).use();
+        Jt.text(description).use();
 
-    private static void renderOverview() {
-        Jt.header("Dashboard").use();
-        var columns = Jt.columns(3).use();
-        Jt.markdown("### Submissions\n**Ready to upload**").use(columns.col(0));
-        Jt.markdown("### Questions\n**5 configured**").use(columns.col(1));
-        Jt.markdown("### Grading\n**Not started**").use(columns.col(2));
-    }
-
-    private static List<JtUploadedFile> renderSubmissionSection() {
-        Jt.header("1. Student Submissions").use();
-        Jt.text("Choose a folder containing student ZIP submissions or extracted submission folders.").use();
-
-        var uploaded = Jt.fileUploader("Choose submissions folder")
-                .acceptMultipleFiles(MultipleFiles.DIRECTORY)
-                .use();
-        List<JtUploadedFile> files = cacheUploads(SUBMISSIONS_CACHE_KEY, uploaded);
-
-        if (files.isEmpty()) {
-            Jt.info("No submissions uploaded yet.").use();
-        } else {
-            long zipCount = files.stream().filter(file -> file.filename().toLowerCase().endsWith(".zip")).count();
-            Jt.success("Ready: " + files.size() + " cached file(s), including " + zipCount
-                    + " ZIP submission(s). New uploads replace these files.").use();
-        }
-        return files;
-    }
-
-    private static List<JtUploadedFile> renderGradingSection() {
-        Jt.header("2. Grading Configuration").use();
-        Jt.subheader("Tester Files").use();
-        Jt.text("Choose a tester folder containing .java files.").use();
-
-        var uploaded = Jt.fileUploader("Choose tester folder")
-                .acceptMultipleFiles(MultipleFiles.DIRECTORY)
-                .use();
-        List<JtUploadedFile> files = cacheUploads(TESTERS_CACHE_KEY, uploaded);
-
-        if (files.isEmpty()) {
-            Jt.info("No tester files uploaded yet.").use();
-        } else {
-            Jt.success("Ready: " + files.size() + " cached tester file(s). New uploads replace these files.").use();
-        }
-        return files;
-    }
-
-    private static void renderResultsSection() {
-        Jt.header("3. Grading Results").use();
-        Jt.text("Detailed tester output and the grading results appear below after you run grading.").use();
-
-    }
-
-    private record BackendRunResult(String log, String gradingResults, String reportPath) {
-    }
-
-    private static List<JtUploadedFile> cacheUploads(String key, List<JtUploadedFile> uploaded) {
+        List<JtUploadedFile> uploaded = Jt.fileUploader(heading)
+        .acceptMultipleFiles(MultipleFiles.DIRECTORY)
+        .use();
         TypedMap cache = Jt.cache();
-        if (!uploaded.isEmpty()) {
-            List<JtUploadedFile> snapshot = new ArrayList<>(uploaded);
-            cache.put(key, snapshot);
+
+        if (uploaded != null && !uploaded.isEmpty()) {
+            List<JtUploadedFile> snapshot = List.copyOf(uploaded);
+            cache.put(cacheKey, snapshot);
             return snapshot;
         }
 
-        Object cached = cache.get(key);
+        Object cached = cache.get(cacheKey);
         if (cached instanceof List<?> files) {
             return files.stream()
-                    .filter(JtUploadedFile.class::isInstance)
-                    .map(JtUploadedFile.class::cast)
-                    .toList();
+            .filter(JtUploadedFile.class::isInstance)
+            .map(JtUploadedFile.class::cast)
+            .toList();
         }
         return List.of();
     }
+    /** Immutable output shared by the grading workflow and the Javelit view. */
+    public static record GradingResult(String log, String scoresCsv, Path scoresFile) { }
 
-    private static BackendRunResult runBackend(List<JtUploadedFile> submissions,
-            List<JtUploadedFile> testerUploads)
-            throws IOException, InterruptedException {
-        if (submissions.isEmpty())
-            throw new IOException("Choose a submissions folder first.");
-        if (testerUploads.isEmpty())
-            throw new IOException("Choose a tester folder first.");
+    /** Coordinates input staging, backend compilation and execution for one upload batch. */
+    public static final class GradingService {
+        private static final String BACKEND_CLASSES = "app/backend/classes";
+        private static final String BACKEND_CONFIG = "app/backend/config/app.properties";
+        private static final Duration TIMEOUT = Duration.ofMinutes(2);
 
-        Path root = Path.of(".").toAbsolutePath().normalize();
-        Path runDir = Files.createDirectories(root.resolve("output/ui-runs/run-" + System.currentTimeMillis()));
-        Path submissionDir = Files.createDirectories(runDir.resolve("submissions"));
-        Path testerDir = Files.createDirectories(runDir.resolve("testers/Tester-Files"));
-
-        for (JtUploadedFile file : submissions) {
-            saveSubmission(file, submissionDir);
-        }
-
-        int testerCount = 0;
-        for (JtUploadedFile file : testerUploads) {
-            if (file.filename().toLowerCase().endsWith(".java")) {
-                saveTester(file, testerDir);
-                testerCount++;
+        public GradingResult grade(List<JtUploadedFile> submissions, List<JtUploadedFile> testers)
+        throws IOException, InterruptedException {
+            if (submissions.isEmpty() || testers.isEmpty()) {
+                throw new IOException("Upload submissions and tester files first.");
             }
-        }
-        if (testerCount == 0)
-            throw new IOException("The tester folder contains no .java files.");
 
-        Path configPath = runDir.resolve("app.properties");
-        Properties config = new Properties();
-        try (var reader = Files.newBufferedReader(root.resolve("app/backend/config/app.properties"))) {
-            config.load(reader);
-        }
+            Path root = Path.of(".").toAbsolutePath().normalize();
+            Path run = Files.createDirectories(root.resolve("output/ui-runs/run-" + System.currentTimeMillis()));
+            Path submissionDir = Files.createDirectories(run.resolve("submissions"));
+            Path testerDir = Files.createDirectories(run.resolve("testers/Tester-Files"));
 
-        config.setProperty("submissions.dir", submissionDir.toString());
-        config.setProperty("work.dir", runDir.resolve("work").toString());
-        config.setProperty("arranged.dir", runDir.resolve("arranged").toString());
-        config.setProperty("report.file", runDir.resolve("arrangement-report.csv").toString());
-        config.setProperty("tester.search.dir", runDir.resolve("testers").toString());
-        config.setProperty("tester.folder", "Tester-Files");
-        Path resultsDir = runDir.resolve("results");
-        config.setProperty("results.dir", resultsDir.toString());
-        try (var writer = Files.newBufferedWriter(configPath)) {
-            config.store(writer, "Temporary config for this grading run");
+            UploadedFiles.saveSubmissions(submissions, submissionDir);
+            if (UploadedFiles.saveTesters(testers, testerDir) == 0) {
+                throw new IOException("No Java tester files were uploaded.");
+            }
+
+            Path config = createConfig(root, run, submissionDir);
+            new BackendCompiler().compile(root);
+            BackendExecution execution = new BackendRunner(TIMEOUT).run(root, config, run);
+            Path scoresFile = findScoresFile(run.resolve("results"), execution.log());
+            return new GradingResult(execution.log(), Files.readString(scoresFile), scoresFile);
         }
 
-        String javaName = System.getProperty("os.name").toLowerCase().contains("win") ? "java.exe" : "java";
-        Path java = Path.of(System.getProperty("java.home"), "bin", javaName);
-        compileBackend(root);
-        Path logFile = runDir.resolve("backend.log");
-        Process process = new ProcessBuilder(java.toString(), "-cp",
-                root.resolve("app/backend/classes").toString(), "Main", configPath.toString())
-                .directory(root.toFile())
-                .redirectErrorStream(true)
-                .redirectOutput(logFile.toFile())
-                .start();
+        private static Path createConfig(Path root, Path run, Path submissions) throws IOException {
+            Path source = root.resolve(BACKEND_CONFIG);
+            if (!Files.isRegularFile(source)) {
+                throw new IOException("Configuration not found: " + source);
+            }
 
-        int exitCode = process.waitFor();
-        String log = Files.exists(logFile) ? Files.readString(logFile) : "";
-        if (exitCode != 0)
-            throw new IOException("Backend exited with code " + exitCode + ".\n" + log);
-        Path savedRun;
-        try (var savedRuns = Files.list(resultsDir)) {
-            savedRun = savedRuns.filter(Files::isDirectory).findFirst()
-                    .orElseThrow(() -> new IOException("Backend finished without publishing a results folder.\n" + log));
-        }
-        Path scoresFile = savedRun.resolve("scores.csv");
-        if (!Files.isRegularFile(scoresFile)) {
-            throw new IOException("Backend results are missing scores.csv: " + savedRun);
-        }
-        return new BackendRunResult(log, Files.readString(scoresFile), scoresFile.toString());
-    }
+            Properties properties = new Properties();
+            try (var reader = Files.newBufferedReader(source)) {
+                properties.load(reader);
+            }
 
-    private static void compileBackend(Path root) throws IOException {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        if (compiler == null) {
-            throw new IOException("A JDK is required to compile the grading backend. Install JDK 17 or newer.");
-        }
-        Path sourceDir = root.resolve("app/backend/src");
-        Path classesDir = root.resolve("app/backend/classes");
-        Files.createDirectories(classesDir);
-        List<Path> sources;
-        try (var paths = Files.walk(sourceDir)) {
-            sources = paths.filter(path -> Files.isRegularFile(path) && path.toString().endsWith(".java"))
-                    .sorted(Comparator.naturalOrder()).toList();
-        }
-        if (sources.isEmpty()) {
-            throw new IOException("No backend Java sources found under " + sourceDir);
+            properties.setProperty("submissions.dir", submissions.toString());
+            properties.setProperty("work.dir", run.resolve("work").toString());
+            properties.setProperty("arranged.dir", run.resolve("arranged").toString());
+            properties.setProperty("report.file", run.resolve("arrangement-report.csv").toString());
+            properties.setProperty("tester.search.dir", run.resolve("testers").toString());
+            properties.setProperty("tester.folder", "Tester-Files");
+            properties.setProperty("results.dir", run.resolve("results").toString());
+
+            Path config = run.resolve("app.properties");
+            try (var writer = Files.newBufferedWriter(config)) {
+                properties.store(writer, "Grading configuration");
+            }
+            return config;
         }
 
-        DiagnosticCollector<javax.tools.JavaFileObject> diagnostics = new DiagnosticCollector<>();
-        try (StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, null, null)) {
-            var units = files.getJavaFileObjectsFromPaths(sources);
-            boolean compiled = Boolean.TRUE.equals(compiler.getTask(null, files, diagnostics,
-                    List.of("--release", "17", "-encoding", "UTF-8", "-d", classesDir.toString()), null, units).call());
-            if (!compiled) {
-                String details = diagnostics.getDiagnostics().stream()
-                        .map(diagnostic -> diagnostic.getKind() + ": " + diagnostic.getMessage(null))
-                        .reduce((left, right) -> left + System.lineSeparator() + right)
-                        .orElse("No compiler details available.");
-                throw new IOException("Could not compile the grading backend:\n" + details);
+        private static Path findScoresFile(Path results, String backendLog) throws IOException {
+            if (!Files.isDirectory(results)) {
+                throw new IOException("Backend did not create its results directory.\n" + backendLog);
+            }
+            try (var paths = Files.walk(results)) {
+                return paths.filter(Files::isRegularFile)
+                .filter(path -> path.getFileName().toString().equals("scores.csv"))
+                .findFirst()
+                .orElseThrow(() -> new IOException("scores.csv was not generated.\n" + backendLog));
             }
         }
     }
 
-    private static Map<String, List<Object>> gradingTableColumns(String csv) throws IOException {
-        List<List<String>> rows = parseCsv(csv);
-        Map<String, List<Object>> columns = new LinkedHashMap<>();
-        if (rows.isEmpty()) {
-            return columns;
+    /** Persists uploaded files under a validated workspace-relative path. */
+    public static final class UploadedFiles {
+        private UploadedFiles() { }
+
+        public static void saveSubmissions(List<JtUploadedFile> uploads, Path target) throws IOException {
+            for (JtUploadedFile upload : uploads) {
+                Path relative = validatedPath(upload.filename());
+                Path output = target.resolve(relative).normalize();
+                write(upload, output, target, relative);
+            }
         }
 
-        List<String> header = rows.get(0);
-        int usernameColumn = header.indexOf("username");
-        int sectionColumn = header.indexOf("section");
-        int totalColumn = header.indexOf("total");
-        int percentColumn = header.indexOf("percent");
-        int statusColumn = header.indexOf("status");
-        if (usernameColumn < 0 || totalColumn < 0 || percentColumn < 0) {
-            throw new IOException("Backend scores.csv is missing required columns (username, total, percent).");
-        }
-        columns.put("Student", new ArrayList<>());
-        columns.put("Section", new ArrayList<>());
-        columns.put("Total", new ArrayList<>());
-        columns.put("Percent", new ArrayList<>());
-        columns.put("Status", new ArrayList<>());
-        for (int rowIndex = 1; rowIndex < rows.size(); rowIndex++) {
-            List<String> row = rows.get(rowIndex);
-            columns.get("Student").add(csvValue(row, usernameColumn));
-            columns.get("Section").add(csvValue(row, sectionColumn));
-            columns.get("Total").add(csvValue(row, totalColumn));
-            columns.get("Percent").add(csvValue(row, percentColumn) + "%");
-            columns.get("Status").add(csvValue(row, statusColumn));
-        }
-        return columns;
-    }
-
-    private static String csvValue(List<String> row, int index) {
-        return index < 0 || index >= row.size() ? "" : row.get(index);
-    }
-
-    private static String renderGradingTable(Map<String, List<Object>> columns) {
-        if (columns.isEmpty()) {
-            return "<p>No grading result rows were produced.</p>";
-        }
-
-        int rowCount = columns.values().iterator().next().size();
-        StringBuilder html = new StringBuilder(
-                "<div style='overflow-x:auto'><table style='border-collapse:collapse;width:100%'><thead><tr>");
-        for (String name : columns.keySet()) {
-            html.append("<th style='padding:8px;border:1px solid #cbd5e1;text-align:left;background:#f1f5f9'>")
-                    .append(escapeHtml(name)).append("</th>");
-        }
-        html.append("</tr></thead><tbody>");
-
-        for (int row = 0; row < rowCount; row++) {
-            html.append("<tr>");
-            for (Map.Entry<String, List<Object>> column : columns.entrySet()) {
-                String value = String.valueOf(column.getValue().get(row));
-                boolean error = isErrorResult(value);
-                html.append("<td style='padding:8px;border:1px solid #cbd5e1;vertical-align:top;");
-                if (error) {
-                    html.append("background:#fee2e2;color:#991b1b;font-weight:600;");
+        public static int saveTesters(List<JtUploadedFile> uploads, Path target) throws IOException {
+            int saved = 0;
+            for (JtUploadedFile upload : uploads) {
+                String filename = upload.filename();
+                if (filename == null || !filename.toLowerCase().endsWith(".java")) {
+                    continue;
                 }
-                html.append("'>").append(escapeHtml(value)).append("</td>");
+                Path relative = validatedPath(filename);
+                write(upload, target.resolve(relative).normalize(), target, relative);
+                saved++;
             }
-            html.append("</tr>");
+            return saved;
         }
-        return html.append("</tbody></table></div>").toString();
+
+        private static Path validatedPath(String name) throws IOException {
+            if (name == null || name.isBlank()) {
+                throw new IOException("An uploaded file has no filename.");
+            }
+            Path relative = Path.of(name.replace('\\', '/')).normalize();
+            if (relative.isAbsolute() || relative.startsWith("..") || relative.toString().isBlank()) {
+                throw new IOException("Invalid upload path: " + name);
+            }
+            return relative;
+        }
+
+        private static void write(JtUploadedFile upload, Path output, Path target, Path relative) throws IOException {
+            if (!output.startsWith(target)) {
+                throw new IOException("Invalid upload path: " + relative);
+            }
+            if (Files.exists(output)) {
+                throw new IOException("Duplicate upload: " + relative);
+            }
+            Files.createDirectories(output.getParent());
+            Files.write(output, upload.content());
+        }
+
     }
 
-    private static boolean isErrorResult(String value) {
-        String normalized = value.toUpperCase();
-        return normalized.contains("FAILED") || normalized.contains("ERROR") || normalized.contains("TIMEOUT");
+    /** Compiles backend sources into the class directory used by the batch launcher. */
+    public static final class BackendCompiler {
+        private static final String SOURCE_DIRECTORY = "app/backend/src";
+        private static final String CLASS_DIRECTORY = "app/backend/classes";
+
+        public void compile(Path root) throws IOException {
+            JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+            if (compiler == null) {
+                throw new IOException("A JDK is required to compile the backend.");
+            }
+
+            Path sourceDirectory = root.resolve(SOURCE_DIRECTORY);
+            Path classDirectory = Files.createDirectories(root.resolve(CLASS_DIRECTORY));
+            List<Path> sources;
+            try (var paths = Files.walk(sourceDirectory)) {
+                sources = paths.filter(Files::isRegularFile)
+                .filter(path -> path.toString().endsWith(".java"))
+                .sorted(Comparator.naturalOrder())
+                .toList();
+            }
+            if (sources.isEmpty()) {
+                throw new IOException("No backend Java files found.");
+            }
+
+            DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+            try (var manager = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
+                boolean compiled = Boolean.TRUE.equals(compiler.getTask(
+                null, manager, diagnostics,
+                List.of("--release", "17", "-encoding", "UTF-8", "-d", classDirectory.toString()),
+                null, manager.getJavaFileObjectsFromPaths(sources)).call());
+                if (!compiled) {
+                    String details = diagnostics.getDiagnostics().stream()
+                    .map(diagnostic -> diagnostic.getKind() + " at line " + diagnostic.getLineNumber()
+                    + ": " + diagnostic.getMessage(null))
+                    .reduce((left, right) -> left + System.lineSeparator() + right)
+                    .orElse("No compiler details available.");
+                    throw new IOException("Backend compilation failed:\n" + details);
+                }
+            }
+        }
     }
 
-    private static String escapeHtml(String value) {
-        return value.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&#39;");
+    /** Starts the backend in a child process and returns its captured output. */
+    public static final class BackendRunner {
+        private final Duration timeout;
+
+        public BackendRunner(Duration timeout) {
+            this.timeout = timeout;
+        }
+
+        public BackendExecution run(Path root, Path config, Path runDirectory) throws IOException, InterruptedException {
+            Path logFile = runDirectory.resolve("backend.log");
+            Path java = Path.of(System.getProperty("java.home"), "bin", javaExecutableName());
+            Process process = new ProcessBuilder(java.toString(), "-cp",
+            root.resolve("app/backend/classes").toString(), "Main", config.toString())
+            .directory(root.toFile())
+            .redirectErrorStream(true)
+            .redirectOutput(logFile.toFile())
+            .start();
+
+            if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                process.destroyForcibly();
+                process.waitFor();
+                throw new IOException("Backend timed out. See " + logFile);
+            }
+
+            String log = Files.exists(logFile) ? Files.readString(logFile) : "";
+            if (process.exitValue() != 0) {
+                throw new IOException("Backend exited with code " + process.exitValue() + ":\n" + log);
+            }
+            return new BackendExecution(log);
+        }
+
+        private static String javaExecutableName() {
+            return System.getProperty("os.name", "").toLowerCase().contains("win") ? "java.exe" : "java";
+        }
     }
 
-    private static List<List<String>> parseCsv(String csv) throws IOException {
-        List<List<String>> rows = new ArrayList<>();
-        List<String> row = new ArrayList<>();
-        StringBuilder field = new StringBuilder();
-        boolean quoted = false;
+    public static record BackendExecution(String log) { }
 
-        for (int i = 0; i < csv.length(); i++) {
-            char c = csv.charAt(i);
-            if (quoted && c == '"' && i + 1 < csv.length() && csv.charAt(i + 1) == '"') {
-                field.append('"');
-                i++;
-            } else if (c == '"') {
-                quoted = !quoted;
-            } else if (!quoted && c == ',') {
-                row.add(field.toString());
-                field.setLength(0);
-            } else if (!quoted && (c == '\n' || c == '\r')) {
-                if (c == '\r' && i + 1 < csv.length() && csv.charAt(i + 1) == '\n') {
+    /** Converts the backend scores CSV into an escaped HTML table for Javelit. */
+    public static final class ScoresTable {
+        private static final List<String> HEADINGS = List.of("Student", "Section", "Total", "Percent", "Status");
+        private static final String CELL_STYLE = "padding:8px;border:1px solid #ccc";
+
+        private ScoresTable() { }
+
+        public static String render(String csv) throws IOException {
+            List<List<String>> rows = parse(csv);
+            if (rows.isEmpty()) {
+                return "<p>No results available.</p>";
+            }
+
+            List<String> header = rows.get(0);
+            int username = requiredColumn(header, "username");
+            int total = requiredColumn(header, "total");
+            int percent = requiredColumn(header, "percent");
+            int section = header.indexOf("section");
+            int status = header.indexOf("status");
+
+            StringBuilder html = new StringBuilder("<div style='overflow-x:auto'><table "
+            + "style='border-collapse:collapse;width:100%'><thead><tr>");
+            for (String heading : HEADINGS) {
+                html.append("<th style='").append(CELL_STYLE).append("'>")
+                .append(escapeHtml(heading)).append("</th>");
+            }
+            html.append("</tr></thead><tbody>");
+
+            for (List<String> row : rows.subList(1, rows.size())) {
+                if (row.size() == 1 && row.get(0).isBlank()) {
+                    continue;
+                }
+                html.append("<tr>");
+                for (String value : List.of(valueAt(row, username), valueAt(row, section),
+                valueAt(row, total), valueAt(row, percent), valueAt(row, status))) {
+                    html.append("<td style='").append(CELL_STYLE).append("'>")
+                    .append(escapeHtml(value)).append("</td>");
+                }
+                html.append("</tr>");
+            }
+            return html.append("</tbody></table></div>").toString();
+        }
+
+        private static int requiredColumn(List<String> header, String name) throws IOException {
+            int index = header.indexOf(name);
+            if (index < 0) {
+                throw new IOException("scores.csv is missing the '" + name + "' column.");
+            }
+            return index;
+        }
+
+        private static List<List<String>> parse(String csv) throws IOException {
+            List<List<String>> rows = new ArrayList<>();
+            List<String> row = new ArrayList<>();
+            StringBuilder field = new StringBuilder();
+            boolean quoted = false;
+
+            for (int i = 0; i < csv.length(); i++) {
+                char current = csv.charAt(i);
+                if (current == '"' && quoted && i + 1 < csv.length() && csv.charAt(i + 1) == '"') {
+                    field.append('"');
                     i++;
+                } else if (current == '"') {
+                    quoted = !quoted;
+                } else if (current == ',' && !quoted) {
+                    row.add(field.toString());
+                    field.setLength(0);
+                } else if ((current == '\n' || current == '\r') && !quoted) {
+                    if (current == '\r' && i + 1 < csv.length() && csv.charAt(i + 1) == '\n') {
+                        i++;
+                    }
+                    row.add(field.toString());
+                    field.setLength(0);
+                    if (!(row.size() == 1 && row.get(0).isEmpty())) {
+                        rows.add(row);
+                    }
+                    row = new ArrayList<>();
+                } else {
+                    field.append(current);
                 }
-                row.add(field.toString());
-                field.setLength(0);
-                if (!(row.size() == 1 && row.get(0).isEmpty())) {
-                    rows.add(row);
-                }
-                row = new ArrayList<>();
-            } else {
-                field.append(c);
             }
+            if (quoted) {
+                throw new IOException("Invalid scores.csv: unterminated quoted field.");
+            }
+            if (!row.isEmpty() || field.length() > 0) {
+                row.add(field.toString());
+                rows.add(row);
+            }
+            return rows;
         }
-        if (quoted) {
-            throw new IOException("Grading results CSV has an unterminated quoted field.");
-        }
-        if (!row.isEmpty() || field.length() > 0) {
-            row.add(field.toString());
-            rows.add(row);
-        }
-        return rows;
-    }
 
-    private static void saveSubmission(JtUploadedFile upload, Path targetDir) throws IOException {
-        Path uploadedPath = safePath(upload.filename());
-        // Main scans ZIP files directly inside submissions.dir. Keep ZIPs at that level
-        // even when the directory uploader includes the selected folder as a prefix.
-        Path relative = upload.filename().toLowerCase().endsWith(".zip")
-                ? uploadedPath.getFileName()
-                : uploadedPath;
-        Path output = targetDir.resolve(relative).normalize();
-        if (!output.startsWith(targetDir))
-            throw new IOException("Invalid uploaded path: " + upload.filename());
-        if (Files.exists(output))
-            throw new IOException("Duplicate uploaded submission path: " + relative);
-        Files.createDirectories(output.getParent());
-        Files.write(output, upload.content());
-    }
-
-    private static void saveTester(JtUploadedFile upload, Path targetDir) throws IOException {
-        String fileName = safePath(upload.filename()).getFileName().toString();
-        Path output = targetDir.resolve(fileName).normalize();
-        if (!output.startsWith(targetDir))
-            throw new IOException("Invalid tester filename.");
-        if (Files.exists(output))
-            throw new IOException("Duplicate tester filename: " + fileName);
-        Files.write(output, upload.content());
-    }
-
-    private static Path safePath(String fileName) throws IOException {
-        Path path = Path.of(fileName.replace('\\', '/')).normalize();
-        if (path.isAbsolute() || path.toString().isBlank() || path.startsWith("..")) {
-            throw new IOException("Invalid uploaded path: " + fileName);
+        private static String valueAt(List<String> row, int index) {
+            return index >= 0 && index < row.size() ? row.get(index) : "";
         }
-        return path;
+
+        private static String escapeHtml(String value) {
+            return value.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&#39;");
+        }
     }
 }

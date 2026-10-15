@@ -16,7 +16,6 @@ import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import model.ExecutionResult;
@@ -107,14 +106,14 @@ public class ProcessTestExecutor implements TestExecutor {
 
     private static void prepareSandbox(Path questionDir, Path testerFile, Path sandbox) throws IOException {
         try (Stream<Path> files = Files.list(questionDir)) {
-            for (Path file : files.filter(Files::isRegularFile).collect(Collectors.toList())) {
+            for (Path file : files.filter(Files::isRegularFile).toList()) {
                 checkCancellation();
                 Files.copy(file, sandbox.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
             }
         }
         // Stale .class files the student compiled themselves must not shadow their source.
         try (Stream<Path> files = Files.list(sandbox)) {
-            for (Path classFile : files.filter(f -> f.toString().endsWith(".class")).collect(Collectors.toList())) {
+            for (Path classFile : files.filter(f -> f.toString().endsWith(".class")).toList()) {
                 String base = classFile.getFileName().toString().replaceFirst("(\\$.*)?\\.class$", "");
                 if (Files.exists(sandbox.resolve(base + ".java"))) {
                     Files.delete(classFile);
@@ -193,7 +192,7 @@ public class ProcessTestExecutor implements TestExecutor {
         try {
             for (int attempt = 0; attempt < 3 && Files.exists(dir); attempt++) {
                 try (Stream<Path> paths = Files.walk(dir)) {
-                    for (Path path : paths.sorted(Comparator.reverseOrder()).collect(Collectors.toList())) {
+                    for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
                         Files.deleteIfExists(path);
                     }
                 } catch (IOException e) {
