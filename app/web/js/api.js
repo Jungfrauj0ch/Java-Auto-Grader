@@ -127,10 +127,11 @@ export const api = {
 
     /**
      * Downloads a file the server streams as an attachment. Fetching (rather than following a
-     * link) lets a 403 or 404 show as a message instead of a saved error page.
+     * link) lets a 403 or 404 show as a message instead of a saved error page. A POST sends an
+     * empty JSON body with the CSRF token, like any other change.
      */
-    async download(url, fallbackName) {
-        const response = await send('GET', url, undefined, { accept: 'text/csv, */*' });
+    async download(url, fallbackName, { method = 'GET' } = {}) {
+        const response = await send(method, url, undefined, { accept: 'text/csv, */*' });
         const blob = await response.blob();
         const name = fileNameFrom(response.headers.get('Content-Disposition')) || fallbackName;
         const href = URL.createObjectURL(blob);

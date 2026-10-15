@@ -88,6 +88,7 @@ public final class WebServerTest {
             staffWithEverySection(base);
             studentScope(base);
             pathsMethodsAndBodies(base);
+            courseScoresheet(base, config, root);
             userAdministration(base, root);
 
             jobServer = WebServer.start(AppConfig.load(config), "127.0.0.1", 0, fakeRunner(root.resolve("results")),
@@ -178,7 +179,7 @@ public final class WebServerTest {
         check(body.get("appName").equals(WebContext.APP_NAME) && body.get("course").equals("TEST101"), "app and course");
         check(Boolean.TRUE.equals(body.get("demoLogins")) && body.get("demoPassword").equals(PASSWORD),
                 "demo sign-ins are listed on loopback when enabled");
-        check(list(body.get("demoAccounts")).size() == 7, "every active account with a password is listed");
+        check(list(body.get("demoAccounts")).size() == 8, "every active account with a password is listed");
         check(!info.body().contains("pbkdf2"), "no password hashes are published");
 
         Resp index = anon.get("");
@@ -505,10 +506,92 @@ public final class WebServerTest {
                 "bad job queries are refused");
     }
 
+    private static void courseScoresheet(URI base, Path config, Path root) throws Exception {
+        String sheet = "api/runs/" + RUN + "/export/scoresheet";
+        Client prof = signedIn(base, "prof.all", PASSWORD);
+        Map<String, Object> none = prof.get(sheet).json();
+        check(Boolean.FALSE.equals(none.get("canExport")) && none.get("template") == null
+                && String.valueOf(none.get("problem")).contains("scoresheet.template"),
+                "without a template the preview explains how to configure one");
+        check(signedIn(base, "ta.one", PASSWORD).get(sheet).status() == 403, "a TA cannot preview the course sheet");
+        Client partial = signedIn(base, "prof.two", PASSWORD);
+        check(partial.get(sheet).status() == 403 && partial.post(sheet, "{}").status() == 403,
+                "a professor of some sections can neither preview nor export the whole-course sheet");
+        check(signedIn(base, "stu.alpha", PASSWORD).get(sheet).status() == 403, "a student cannot preview the course sheet");
+        check(prof.get("api/runs/19990101-000000/export/scoresheet").status() == 404, "an unknown run is a 404");
+
+        // A second server whose config names a template; the template is re-read for every request.
+        Path template = root.resolve("course-template.csv");
+        Path withTemplate = root.resolve("config/app-scoresheet.properties");
+        Files.writeString(withTemplate, Files.readString(config) + "scoresheet.template=" + slashes(template) + "\n");
+        GradingJobs.Runner never = (listener, control) -> {
+            throw new IOException("not used");
+        };
+        WebServer server = WebServer.start(AppConfig.load(withTemplate), "127.0.0.1", 0, never,
+                new PrintStream(OutputStream.nullOutputStream()));
+        try {
+            Client coordinator = signedIn(server.address(), "prof.all", PASSWORD);
+            Map<String, Object> missing = coordinator.get(sheet).json();
+            check(String.valueOf(missing.get("problem")).contains("course-template.csv was not found")
+                    && Boolean.FALSE.equals(missing.get("canExport")), "a missing template file is reported by name");
+
+            Files.writeString(template, "OrgDefinedId,Username\n#1,#stu.alpha\n");
+            Map<String, Object> malformed = coordinator.get(sheet).json();
+            check(String.valueOf(malformed.get("problem")).contains("header must match")
+                    && "course-template.csv".equals(malformed.get("template")), "a malformed template is explained");
+            check(coordinator.post(sheet, "{}").code().equals("conflict"), "a malformed template cannot be exported");
+
+            String header = "OrgDefinedId,Username,Last Name,First Name,Email,Calculated Final Grade Numerator,"
+                    + "Calculated Final Grade Denominator,End-of-Line Indicator\n";
+            Files.writeString(template, header
+                    + "#1001,#stu.alpha,Alpha,Stu,alpha@example.test,,10,#\n"
+                    + "#1002,#stu.gamma,Gamma,Stu,gamma@example.test,7,10,#\n"
+                    + "#1003,#stu.beta,Beta,Stu,beta@example.test,,10,#\n"
+                    + "#1004,#stu.delta,Delta,Stu,delta@example.test,,10,#\n"
+                    + "#1005,#stu.extra,Extra,Stu,extra@example.test,,10,#\n");
+            Map<String, Object> ready = coordinator.get(sheet).json();
+            check(Boolean.TRUE.equals(ready.get("canExport")) && ready.get("problem") == null
+                    && ready.get("rows").equals(5L) && ready.get("matched").equals(4L), "every graded student matches, Unassigned included");
+            check(ready.get("changeCount").equals(3L) && ready.get("conflictCount").equals(0L),
+                    "blank marks are filled; a mark that already agrees is left alone");
+            Map<String, Object> first = obj(list(ready.get("changes")).get(0));
+            check(first.get("row").equals(2L) && first.get("username").equals("#stu.alpha")
+                    && first.get("before").equals("") && first.get("after").equals("8"), "a change names its row, student and new mark");
+            check(list(ready.get("warnings")).stream().anyMatch(w -> String.valueOf(w).contains("#stu.extra")
+                    && String.valueOf(w).contains("no grading result")), "a template student without a result is a warning");
+
+            Resp download = coordinator.post(sheet, "{}");
+            check(download.status() == 200 && download.header("Content-Type").startsWith("text/csv")
+                    && download.header("Content-Disposition").contains("course-scoresheet-" + RUN + ".csv"),
+                    "the filled template downloads as CSV");
+            check(download.body().contains("#stu.alpha,Alpha,Stu,alpha@example.test,8,10,#")
+                    && download.body().contains("#stu.delta,Delta,Stu,delta@example.test,2,10,#")
+                    && download.body().contains("#stu.extra,Extra,Stu,extra@example.test,,10,#"),
+                    "computed marks fill the blanks and unmatched rows stay blank");
+            check(Files.readString(template).contains("#stu.alpha,Alpha,Stu,alpha@example.test,,10,#"), "the template itself is not changed");
+
+            Files.writeString(template, Files.readString(template).replace("alpha@example.test,,10", "alpha@example.test,5,10"));
+            Map<String, Object> conflicting = coordinator.get(sheet).json();
+            check(Boolean.FALSE.equals(conflicting.get("canExport")) && conflicting.get("conflictCount").equals(1L)
+                    && String.valueOf(list(conflicting.get("conflicts")).get(0)).contains("existing mark 5 conflicts with computed mark 8"),
+                    "a mark that disagrees with the run is a conflict in the preview");
+            Resp blocked = coordinator.post(sheet, "{}");
+            check(blocked.status() == 409 && blocked.body().contains("existing mark 5"), "and blocks the download");
+
+            List<Object> events = list(signedIn(server.address(), "root.admin", PASSWORD).get("api/admin/audit?limit=200").json().get("events"));
+            check(events.stream().map(WebServerTest::obj).anyMatch(e -> e.get("action").equals("export.scoresheet")
+                    && e.get("outcome").equals("4 matched")) && events.stream().map(WebServerTest::obj)
+                    .anyMatch(e -> e.get("action").equals("export.scoresheet") && e.get("outcome").equals("blocked")),
+                    "course exports and blocked attempts are audited");
+        } finally {
+            server.stop();
+        }
+    }
+
     private static void userAdministration(URI base, Path root) throws Exception {
         Client admin = signedIn(base, "root.admin", PASSWORD);
         Resp users = admin.get("api/admin/users");
-        check(users.status() == 200 && list(users.json().get("users")).size() == 9, "admins list users");
+        check(users.status() == 200 && list(users.json().get("users")).size() == 10, "admins list users");
         check(!users.body().contains("pbkdf2") && !users.body().contains("password_hash"), "no password hashes are sent");
         check(list(users.json().get("roles")).size() == 4 && list(users.json().get("sections")).size() == 3, "roles and sections");
 
@@ -706,6 +789,7 @@ public final class WebServerTest {
         StringBuilder users = new StringBuilder("# synthetic accounts for tests\nusername,name,role,sections,active,password_hash\n");
         users.append("root.admin,Test Admin,admin,*,yes,").append(hash).append('\n');
         users.append("prof.all,Prof All,professor,*,yes,").append(hash).append('\n');
+        users.append("prof.two,Prof Two,professor,G2,yes,").append(hash).append('\n');
         users.append("ta.one,TA One,ta,G1,yes,").append(hash).append('\n');
         users.append("ta.three,TA Three,ta,G3,yes,").append(hash).append('\n');
         users.append("stu.alpha,Student Alpha,student,,yes,").append(hash).append('\n');

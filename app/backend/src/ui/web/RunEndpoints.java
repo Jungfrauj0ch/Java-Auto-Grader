@@ -2,6 +2,8 @@ package ui.web;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -42,6 +44,8 @@ import report.scoresheet.ScoresheetTemplate;
 final class RunEndpoints {
 
     private static final int HARDEST_TESTS = 5;
+    /** Most changes, warnings or conflicts listed in a scoresheet preview; the counts are always complete. */
+    private static final int PREVIEW_LIMIT = 200;
 
     private final WebContext ctx;
     private final AccessPolicy policy;
@@ -61,6 +65,7 @@ final class RunEndpoints {
         router.route("GET", "runs/{runId}/diagnostics", this::diagnostics);
         router.route("GET", "runs/{runId}/diagnostics/{index}", this::diagnosticDetails);
         router.route("GET", "runs/{runId}/export/marks.csv", this::exportMarks);
+        router.route("GET", "runs/{runId}/export/scoresheet", this::scoresheetPreview);
         router.route("POST", "runs/{runId}/export/scoresheet", this::exportScoresheet);
         router.route("GET", "me/results", this::ownResults);
     }
@@ -305,34 +310,59 @@ final class RunEndpoints {
     }
 
     /**
-     * Not in API.md (brief 2b): fills the configured course scoresheet template from a run.
-     * Needs EXPORT_COURSE_SCORESHEET and every section, because the sheet covers the whole course.
+     * What a course scoresheet export of this run would do: the template rows it matches, the
+     * blank marks it would fill in, and its warnings and conflicts (the same reconciliation as
+     * the download, the CLI's --check and the GUI's Preview). A missing or unreadable template is
+     * described in {@code problem} rather than refused, so the dashboard can explain how to fix it.
+     */
+    private Reply scoresheetPreview(ApiRequest request) throws IOException {
+        User user = request.user();
+        requireCourseExport(user);
+        GradingRun run = loadRun(request);
+        CourseTemplate course = courseTemplate();
+        Json.Obj body = Json.obj().put("runId", run.runId()).put("template", course.fileName());
+        if (course.template() == null) {
+            return Reply.json(body.put("problem", course.problem()).put("canExport", false));
+        }
+        ExportPreview preview = new ScoresheetExporter().preview(policy.scope(user, run), course.template());
+        List<Json.Obj> changes = new ArrayList<>();
+        for (ExportPreview.Change change : preview.changes().subList(0, Math.min(PREVIEW_LIMIT, preview.changes().size()))) {
+            changes.add(Json.obj()
+                    .put("row", change.rowNumber())
+                    .put("username", HttpIO.printable(change.username(), 200))
+                    .put("before", HttpIO.printable(change.before(), 200))
+                    .put("after", change.after()));
+        }
+        return Reply.json(body
+                .put("problem", null)
+                .put("rows", preview.rowCount())
+                .put("matched", preview.matchedCount())
+                .put("changeCount", preview.changes().size())
+                .put("changes", changes)
+                .put("warningCount", preview.warnings().size())
+                .put("warnings", previewLines(preview.warnings()))
+                .put("conflictCount", preview.conflicts().size())
+                .put("conflicts", previewLines(preview.conflicts()))
+                .put("canExport", preview.canExport()));
+    }
+
+    /**
+     * Fills the configured course scoresheet template from a run and returns it as a download.
      * 409 when no template is configured or the template does not reconcile with the run.
      */
     private Reply exportScoresheet(ApiRequest request) throws IOException {
         User user = request.user();
-        policy.require(user, Permission.EXPORT_COURSE_SCORESHEET);
-        if (!policy.scopeOf(user).allSections()) {
-            throw new AccessDeniedException(Permission.EXPORT_COURSE_SCORESHEET,
-                    "The course scoresheet covers every section, so only users with access to all sections can export it.");
-        }
+        requireCourseExport(user);
         request.allowOnly(Set.of());
         GradingRun run = loadRun(request);
         Path folder = ctx.catalog.folder(run.runId())
                 .orElseThrow(() -> ApiException.notFound("No saved run with that id."));
-        String configured = ctx.config.optional("scoresheet.template", "");
-        if (configured.isBlank()) {
-            throw ApiException.conflict("No course scoresheet template is configured (scoresheet.template).");
-        }
-        ScoresheetTemplate template;
-        try {
-            template = ScoresheetTemplate.load(Path.of(configured));
-        } catch (IOException e) {
-            throw ApiException.conflict("The course scoresheet template could not be read: "
-                    + HttpIO.printable(e.getMessage(), 300));
+        CourseTemplate course = courseTemplate();
+        if (course.template() == null) {
+            throw ApiException.conflict(course.problem());
         }
         ScoresheetExporter exporter = new ScoresheetExporter();
-        ExportPreview preview = exporter.preview(policy.scope(user, run), template);
+        ExportPreview preview = exporter.preview(policy.scope(user, run), course.template());
         if (!preview.canExport()) {
             String reason = preview.conflicts().isEmpty() ? "no student in the template matched this run"
                     : preview.conflicts().get(0) + (preview.conflicts().size() > 1
@@ -351,6 +381,48 @@ final class RunEndpoints {
         }
         ctx.audit.record(user.username(), "export.scoresheet", run.runId(), preview.matchedCount() + " matched");
         return Reply.file("text/csv; charset=utf-8", "course-scoresheet-" + run.runId() + ".csv", csv);
+    }
+
+    /** The course export needs EXPORT_COURSE_SCORESHEET and every section, because the sheet covers the whole course. */
+    private void requireCourseExport(User user) {
+        policy.require(user, Permission.EXPORT_COURSE_SCORESHEET);
+        if (!policy.scopeOf(user).allSections()) {
+            throw new AccessDeniedException(Permission.EXPORT_COURSE_SCORESHEET,
+                    "The course scoresheet covers every section, so only users with access to all sections can export it.");
+        }
+    }
+
+    /** The configured template, or why there is none: exactly one of {@code template} and {@code problem} is set. */
+    private record CourseTemplate(ScoresheetTemplate template, String fileName, String problem) {
+    }
+
+    /** Reads {@code scoresheet.template} afresh, so edits to the template apply to the next preview. */
+    private CourseTemplate courseTemplate() {
+        String configured = ctx.config.optional("scoresheet.template", "").trim();
+        if (configured.isEmpty()) {
+            return new CourseTemplate(null, null, "No course scoresheet template is configured. Set scoresheet.template "
+                    + "in the config file to the course's eight-column CSV, then restart the dashboard.");
+        }
+        Path path;
+        try {
+            path = Path.of(configured);
+        } catch (InvalidPathException e) {
+            return new CourseTemplate(null, null, "The configured scoresheet.template is not a valid file path.");
+        }
+        String fileName = path.getFileName() == null ? configured : path.getFileName().toString();
+        try {
+            return new CourseTemplate(ScoresheetTemplate.load(path), fileName, null);
+        } catch (NoSuchFileException e) {
+            return new CourseTemplate(null, fileName, "The course scoresheet template " + fileName + " was not found.");
+        } catch (IOException e) {
+            return new CourseTemplate(null, fileName, "The course scoresheet template could not be read: "
+                    + HttpIO.printable(e.getMessage(), 300));
+        }
+    }
+
+    /** The first {@value #PREVIEW_LIMIT} messages, one printable line each; the full count is sent alongside. */
+    private static List<String> previewLines(List<String> lines) {
+        return lines.stream().limit(PREVIEW_LIMIT).map(line -> HttpIO.printable(line, 300)).toList();
     }
 
     // ---------------------------------------------------------------- helpers

@@ -1,6 +1,7 @@
 /**
  * #/students: the class table for the selected run and section. Sortable and searchable; a
- * marks export is offered to users with EXPORT_MARKS (the server scopes the file too).
+ * marks export is offered to users with EXPORT_MARKS (the server scopes the file too), and the
+ * course scoresheet export to all-sections users with EXPORT_COURSE_SCORESHEET.
  */
 import { api, path, withQuery } from '../api.js';
 import { h, replace, fmtNum, fmtPct, isNum, sameId, debounce } from '../dom.js';
@@ -10,6 +11,7 @@ import { pageHeader, skeleton, button, pill, segmented, toast, toastError, icon,
 import { sortableTable } from '../table.js';
 import { meter } from '../charts.js';
 import { getRun, getAnalytics, requireRun, runSubtitle, scopeLabel, countText } from './common.js';
+import { canExportScoresheet, openScoresheetExport } from './scoresheet.js';
 
 const TITLE = 'Students';
 const DEFAULT_PASS = 50;
@@ -33,7 +35,11 @@ export async function render(ctx) {
     const exportButton = can('EXPORT_MARKS')
         ? button('Export CSV', { kind: 'secondary', iconName: 'download', onClick: () => exportMarks(runId, exportButton) })
         : null;
-    const header = pageHeader(TITLE, runSubtitle(), exportButton);
+    const scoresheetButton = canExportScoresheet()
+        ? button('Course scoresheet', { kind: 'secondary', iconName: 'file', onClick: () => openScoresheetExport(runId, scoresheetButton) })
+        : null;
+    const actions = [scoresheetButton, exportButton].filter(Boolean);
+    const header = pageHeader(TITLE, runSubtitle(), actions.length ? actions : null);
     replace(ctx.main, header, skeleton('table'));
 
     const [run, analytics] = await Promise.all([

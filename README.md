@@ -118,7 +118,9 @@ terminal to stop it. `--port <n>` picks another port (`--port 0` takes any free 
 `--config <file>` another config. Each person sees only what their role and sections allow:
 
 - **Overview, Students, Questions**: the same analytics as the GUI, plus a student page with
-  every test case; a section filter in the top ribbon applies to all of them.
+  every test case; a section filter in the top ribbon applies to all of them. Students has
+  **Export CSV** (the marks sheet for the sections shown) and, for staff covering every
+  section, **Course scoresheet** (see [Course scoresheet export](#course-scoresheet-export)).
 - **Runs**: choose which saved run the other pages show; professors and admins can start a
   grading job (the configured submissions and testers) and follow or cancel it.
 - **Diagnostics**: the saved run's records, with captured evidence for professors and admins.
@@ -367,7 +369,8 @@ the saved report. None of these commands reruns student code or edits stored fil
 
 `export` remains the detailed marks report. `export-scoresheet` fills the supplied course
 template from an existing run without executing student code again. The same exporter is
-available through the GUI's **Export course scoresheet...** action and menu option 10.
+available through the GUI's **Export course scoresheet...** action, menu option 10 and the web
+dashboard's **Course scoresheet** button.
 
 ```powershell
 # Select a saved run from the IDs printed here.
@@ -421,6 +424,14 @@ In the GUI, select the template and click **Preview**, review the changes and wa
 the preview. A preview captures the loaded run and template values; click Preview again after
 editing the template file externally if you want those changes included.
 
+In the web dashboard, open **Students** for the run and click **Course scoresheet**. It uses the
+template named by `scoresheet.template` on the server (there is no upload) and is offered only
+to administrators and professors covering every section, since the sheet spans the whole course.
+The preview lists the marks to fill, warnings and conflicts; **Download CSV** appears only when
+there are no conflicts and saves the filled copy through the browser. The server keeps no copy
+and never changes the template, and downloads and blocked attempts are recorded in the audit log. The template is
+read again for each preview and download, so edits to it apply when the preview is reopened.
+
 Saved numerical inputs now retain full precision. If an older run's stored totals disagree
 with totals reconstructed from rounded/edited inputs, loading reports the discrepancy instead
 of exporting changed marks. Regrade from the original inputs; the lost precision cannot be
@@ -455,13 +466,17 @@ Access-control and dashboard suites cover password hashing, lockout and session 
 users/sections files (validation, edits and round trips), the role and section policy for
 every permission, JSON encoding, and the web server over real HTTP: sign-in, cookies and CSRF,
 Host/Origin checks, scoped responses for each role, answer-key hiding for students, grading
-jobs, admin endpoints with last-admin protection, path traversal and the audit log. Further
-suites cover the `serve` command and the GUI's role rules headlessly.
+jobs, the course scoresheet preview and download (missing, malformed, clean and conflicting
+templates), admin endpoints with last-admin protection, path traversal and the audit log.
+Further suites cover the `serve` command and the GUI's role rules headlessly.
 
-Verification on Windows (2026-10-15): **2,695 checks across 36 suites passed** (Java 27 JDK,
+Verification on Windows (2026-10-15): **2,719 checks across 36 suites passed** (Java 27 JDK,
 `--release 17`). The dashboard was also checked in a browser against the sample data: admin,
 `ta.g1` and `chee.teo.2022` each saw only their scope, a grading job started from the dashboard
-saved a run with 184 diagnostic records, and students received no expected/actual values.
+saved a run with 184 diagnostic records, and students received no expected/actual values. A
+course scoresheet for that run was previewed and downloaded through the dashboard with an
+eight-row sample template; a conflicting mark removed the download, and a professor or TA
+limited to some sections got neither the button nor the endpoint.
 The GUI sign-in dialog remains a manual desktop check.
 
 Earlier verification on Windows (2026-10-14): **1,238 checks across 28 suites passed** with Java 17
