@@ -2,11 +2,16 @@ package ui.cli;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.net.SocketException;
+import java.net.URI;
+import java.nio.channels.UnresolvedAddressException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Scanner;
 import java.util.concurrent.CancellationException;
@@ -30,13 +35,15 @@ import report.diagnostics.DiagnosticsFormatter;
 import report.diagnostics.DiagnosticsIO;
 import report.diagnostics.RunDiagnostics;
 import ui.gui.GraderGui;
+import ui.web.WebServer;
 import ui.LaunchOptions;
 
 /**
  * Command-line front end for the grading engine.
  *
  * <p>With no arguments it opens an interactive menu; with a command it runs once
- * and exits, which suits scripts. Run {@code grade help} for usage.
+ * and exits, which suits scripts ({@code gui} and {@code serve} keep running until closed).
+ * Run {@code grade help} for usage.
  */
 public final class GraderCli {
 
@@ -57,6 +64,7 @@ public final class GraderCli {
             "  export <file.csv>    Write a run's marks sheet to a CSV file",
             "  export-scoresheet <file.csv>  Fill a course scoresheet template from a saved run",
             "  gui                  Open the graphical interface",
+            "  serve                Start the local web dashboard (sign in from a browser)",
             "  help                 Show this message",
             "",
             "Options:",
@@ -74,6 +82,9 @@ public final class GraderCli {
             "      --check               Preview course export without writing a file",
             "      --overwrite           Allow course export to replace an existing destination",
             "                           --template, --check and --overwrite require export-scoresheet",
+            "      --host <address>      Web dashboard address (default web.host, normally 127.0.0.1)",
+            "      --port <n>            Web dashboard port, 0 to 65535 (default web.port; 0 picks a free port)",
+            "                           --host and --port require serve",
             "  -v, --verbose             Show every sub-question while grading",
             "",
             "Examples:",
@@ -85,6 +96,7 @@ public final class GraderCli {
             "  grade diagnostics --attempt output/results/.attempts/<attempt-id>",
             "  grade export-scoresheet output/course.csv --template course-template.csv --check",
             "  grade export-scoresheet output/course.csv --template course-template.csv",
+            "  grade serve --port 8091",
             "",
             "Course export uses the entire selected run; --section only affects analytics.");
 
@@ -92,6 +104,7 @@ public final class GraderCli {
     private final PrintStream err;
     private final ConsoleReport report;
     private final Consumer<LaunchOptions> guiLauncher;
+    private final ServerStarter serverStarter;
 
     private Path configPath = Path.of(DEFAULT_CONFIG);
     private String submissions;
@@ -107,6 +120,18 @@ public final class GraderCli {
     private String diagnosticsStudent;
     private String diagnosticsAttempt;
     private boolean diagnosticsDetails;
+    private String serverHost;
+    private Integer serverPort;
+    private boolean serverStarted;
+
+    /**
+     * Starts the local web dashboard. Injectable so the serve command can be tested without
+     * binding a port. A null host or port means "use web.host / web.port from the config".
+     */
+    @FunctionalInterface
+    interface ServerStarter {
+        void start(LaunchOptions options, String host, Integer port) throws IOException;
+    }
 
     GraderCli(PrintStream out, PrintStream err) {
         this(out, err, GraderGui::launch);
@@ -114,19 +139,29 @@ public final class GraderCli {
 
     // AI-assisted with Codex: the GUI boundary is injectable so option forwarding can be tested headlessly.
     GraderCli(PrintStream out, PrintStream err, Consumer<LaunchOptions> guiLauncher) {
+        this(out, err, guiLauncher, webServerStarter(out, err));
+    }
+
+    GraderCli(PrintStream out, PrintStream err, Consumer<LaunchOptions> guiLauncher, ServerStarter serverStarter) {
         this.out = out;
         this.err = err;
         this.report = new ConsoleReport(out);
         this.guiLauncher = guiLauncher;
+        this.serverStarter = Objects.requireNonNull(serverStarter, "serverStarter");
     }
 
     public static void main(String[] args) {
         GraderCli cli = new GraderCli(System.out, System.err);
         int code = cli.execute(args);
-        if (code != 0 || !cli.guiOpened) {
+        if (code != 0 || !cli.keepsJvmAlive()) {
             System.exit(code);
         }
-        // otherwise the Swing window keeps the JVM alive until it is closed
+        // otherwise the Swing window or the web server's dispatcher thread keeps the JVM alive
+    }
+
+    /** True once a GUI window or the web dashboard was started, so main must not call System.exit. */
+    boolean keepsJvmAlive() {
+        return guiOpened || serverStarted;
     }
 
     /** Runs one invocation and returns the process exit code: 0 ok, 1 failure, 2 bad usage. */
@@ -148,6 +183,8 @@ public final class GraderCli {
                     case "--student" -> diagnosticsStudent = value(args, ++i, arg);
                     case "--attempt" -> diagnosticsAttempt = value(args, ++i, arg);
                     case "--details" -> diagnosticsDetails = true;
+                    case "--host" -> serverHost = value(args, ++i, arg);
+                    case "--port" -> serverPort = port(value(args, ++i, arg));
                     case "-v", "--verbose" -> verbose = true;
                     case "-h", "--help" -> positional.add(0, "help");
                     default -> {
@@ -170,6 +207,12 @@ public final class GraderCli {
             }
             if (diagnosticsAttempt != null && runId != null) {
                 throw new UsageException("--attempt and --run cannot be used together");
+            }
+            if (!command.equals("serve") && (serverHost != null || serverPort != null)) {
+                throw new UsageException("--host and --port are only valid with serve");
+            }
+            if (serverHost != null && serverHost.isBlank()) {
+                throw new UsageException("--host needs a host name or address, e.g. 127.0.0.1");
             }
             return dispatch(command, rest);
 
@@ -233,6 +276,12 @@ public final class GraderCli {
             case "gui":
                 if (!rest.isEmpty()) { throw new UsageException("gui accepts named options; use --config <file>"); }
                 openGui();
+                return 0;
+            case "serve":
+                if (!rest.isEmpty()) {
+                    throw new UsageException("serve accepts named options; use --port <n>");
+                }
+                startServer();
                 return 0;
             case "menu":
                 return new Menu().loop();
@@ -328,6 +377,74 @@ public final class GraderCli {
     private void openGui() {
         guiLauncher.accept(launchOptions());
         guiOpened = true;
+    }
+
+    /** Starts the web dashboard once; the server (not this class) reads the config and binds the port. */
+    private void startServer() throws IOException {
+        if (serverStarted) {
+            out.println("The web dashboard is already running; its address is shown above.");
+            return;
+        }
+        try {
+            serverStarter.start(launchOptions(), serverHost, serverPort);
+        } catch (IOException e) {
+            throw startFailure(e);
+        } catch (UncheckedIOException e) {
+            throw startFailure(e.getCause());
+        } catch (UnresolvedAddressException e) { // an IllegalArgumentException with no message
+            throw new IOException("Could not start the web dashboard: cannot resolve the host "
+                    + (serverHost == null ? "set in web.host" : "'" + serverHost + "'")
+                    + ". Use an address such as 127.0.0.1 with --host or web.host.", e);
+        }
+        serverStarted = true;
+    }
+
+    /** Adds a --port hint to network failures such as a port already in use; other failures pass through. */
+    private static IOException startFailure(IOException e) {
+        if (!causedBy(e, SocketException.class)) {
+            return e;
+        }
+        return new IOException("Could not start the web dashboard: "
+                + Objects.toString(e.getMessage(), e.getClass().getSimpleName())
+                + ". If the port is in use (perhaps by a dashboard that is already running), "
+                + "choose another with --port <n>, or --port 0 for any free port; also check --host.", e);
+    }
+
+    private static boolean causedBy(Throwable error, Class<? extends Throwable> type) {
+        Throwable t = error;
+        for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) { // bounded: chains can loop
+            if (type.isInstance(t)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The real starter: binds the server, then tells the operator where it is and how to stop it. */
+    private static ServerStarter webServerStarter(PrintStream out, PrintStream err) {
+        return (options, host, port) -> {
+            WebServer server = WebServer.start(options, host, port);
+            URI address = server.address();
+            out.println("Web dashboard running at " + address);
+            if (!isLoopbackHost(address.getHost())) {
+                err.println("Warning: the dashboard is reachable from other computers over plain HTTP. "
+                        + "Use --host 127.0.0.1 to keep it on this machine.");
+            }
+            out.println("Open that address in a browser and sign in. Press Ctrl+C to stop the server.");
+        };
+    }
+
+    /** True for addresses that only this machine can reach (127.x.x.x, ::1 and localhost). */
+    static boolean isLoopbackHost(String host) {
+        if (host == null) {
+            return false;
+        }
+        String name = host.trim().toLowerCase(Locale.ROOT);
+        if (name.startsWith("[") && name.endsWith("]")) {
+            name = name.substring(1, name.length() - 1);
+        }
+        return name.equals("localhost") || name.matches("127(\\.[0-9]{1,3}){3}") || name.equals("::1")
+                || name.equals("0:0:0:0:0:0:0:1");
     }
 
     private LaunchOptions launchOptions() {
@@ -448,6 +565,14 @@ public final class GraderCli {
         return args[index];
     }
 
+    /** Parses a TCP port; 0 asks the operating system for any free port. */
+    private static Integer port(String text) {
+        if (!text.matches("[0-9]{1,5}") || Integer.parseInt(text) > 65535) {
+            throw new UsageException("--port needs a whole number from 0 to 65535");
+        }
+        return Integer.valueOf(text);
+    }
+
     private static final class UsageException extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
 
@@ -511,9 +636,13 @@ public final class GraderCli {
                 out.println("  9) Open the GUI");
                 out.println(" 10) Export course scoresheet (CSV)");
                 out.println(" 11) View saved diagnostics");
+                out.println(" 12) Start the web dashboard" + (serverStarted ? " (running)" : ""));
                 out.println("  0) Exit");
                 String choice = ask("Choose", "1");
                 if (choice == null || choice.equals("0") || choice.equalsIgnoreCase("q")) {
+                    if (serverStarted) {
+                        out.println("The web dashboard is still running. Press Ctrl+C to stop it.");
+                    }
                     return 0;
                 }
                 try {
@@ -542,7 +671,14 @@ public final class GraderCli {
                         }
                         case "10" -> exportCourseScoresheet();
                         case "11" -> showDiagnostics();
-                        default -> err.println("Please enter a number from 0 to 11.");
+                        case "12" -> {
+                            boolean wasRunning = serverStarted;
+                            startServer();
+                            if (!wasRunning) {
+                                out.println("It keeps running after you exit the menu.");
+                            }
+                        }
+                        default -> err.println("Please enter a number from 0 to 12.");
                     }
                 } catch (IOException | IllegalStateException | IllegalArgumentException e) {
                     err.println("Error: " + e.getMessage());
