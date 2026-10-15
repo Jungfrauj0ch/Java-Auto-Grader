@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.zip.ZipException;
 
 public class ArrangementPipeline {
 
@@ -80,6 +81,9 @@ public class ArrangementPipeline {
 
             submission.setArrangedDir(arranged);
 
+        } catch (ZipException e) {
+            submission.addAnomaly(
+                    AnomalyType.INVALID_ZIP, e.getMessage(), false);
         } catch (IOException e) {
             submission.addAnomaly(
                     AnomalyType.PROCESSING_ERROR, e.toString(), false);
