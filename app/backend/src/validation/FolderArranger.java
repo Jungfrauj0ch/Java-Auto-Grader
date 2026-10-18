@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +51,7 @@ public class FolderArranger {
     private Optional<Path> findQuestionRoot(
             Path extractedDir, String username) throws IOException {
 
-        List<Path> directories = new ArrayList<>();
+        List<Path> directories;
 
         try (Stream<Path> paths = Files.walk(extractedDir)) {
             directories = paths

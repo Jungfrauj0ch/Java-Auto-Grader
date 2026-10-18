@@ -1,14 +1,13 @@
 package validation;
 
 import config.AppConfig;
+import filesystem.FileTree;
 import model.AnomalyType;
 import model.Submission;
 import loader.ZipExtractor;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -71,8 +70,8 @@ public class ArrangementPipeline {
         Path arranged = arrangedDir.resolve(username);
 
         try {
-            deleteRecursively(extracted);
-            deleteRecursively(arranged);
+            FileTree.deleteRecursively(extracted);
+            FileTree.deleteRecursively(arranged);
 
             extractor.extract(archive, extracted);
             arranger.arrange(extracted, arranged, submission);
@@ -90,22 +89,5 @@ public class ArrangementPipeline {
         }
 
         return submission;
-    }
-
-    private static void deleteRecursively(Path directory)
-            throws IOException {
-
-        if (!Files.exists(directory)) {
-            return;
-        }
-
-        try (Stream<Path> paths = Files.walk(directory)) {
-            for (Path path : paths
-                    .sorted(Comparator.reverseOrder())
-                    .collect(Collectors.toList())) {
-
-                Files.delete(path);
-            }
-        }
     }
 }

@@ -1,6 +1,5 @@
 package pipeline;
 
-import config.AppConfig;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -9,6 +8,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import config.AppConfig;
+import filesystem.FileTree;
 
 /** AI-assisted with Codex: each batch owns fresh directories; cleanup never targets a shared root. */
 final class RunWorkspace implements AutoCloseable {
@@ -64,9 +66,9 @@ final class RunWorkspace implements AutoCloseable {
                     .with("report.file", work.resolve("arrangement-report.csv").toString());
             return new RunWorkspace(config, copies, work, arranged);
         } catch (IOException | RuntimeException | Error failure) {
-            try { PreparedInputs.deleteOwnedTree(work); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+            try { FileTree.deleteRecursively(work); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             if (arrangedCreated) {
-                try { PreparedInputs.deleteOwnedTree(arranged); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+                try { FileTree.deleteRecursively(arranged); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             }
             throw failure;
         }
@@ -78,8 +80,8 @@ final class RunWorkspace implements AutoCloseable {
     @Override public void close() throws IOException {
         if (retained) { return; }
         IOException failure = null;
-        try { PreparedInputs.deleteOwnedTree(work); } catch (IOException e) { failure = e; }
-        try { PreparedInputs.deleteOwnedTree(arranged); } catch (IOException e) {
+        try { FileTree.deleteRecursively(work); } catch (IOException e) { failure = e; }
+        try { FileTree.deleteRecursively(arranged); } catch (IOException e) {
             if (failure == null) { failure = e; } else { failure.addSuppressed(e); }
         }
         if (failure != null) { throw failure; }

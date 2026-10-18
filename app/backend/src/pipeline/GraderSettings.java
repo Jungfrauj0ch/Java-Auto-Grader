@@ -46,25 +46,12 @@ public record GraderSettings(
                 roster.isEmpty() ? null : Path.of(roster),
                 Duration.ofSeconds(config.testerTimeoutSeconds()),
                 Duration.ofSeconds(config.compileTimeoutSeconds()),
-                positiveInt(config, "execution.threads", Math.min(4, Runtime.getRuntime().availableProcessors())),
+                config.positiveInt("execution.threads", Math.min(4, Runtime.getRuntime().availableProcessors())),
                 config.maxOutputBytes(),
                 config.testerMaxHeap(),
                 new ClassAnalytics.Settings(
-                        positiveInt(config, "analytics.histogram.bins", 10),
+                        config.positiveInt("analytics.histogram.bins", 10),
                         percent(config, "analytics.pass.percent", 50)));
-    }
-
-    private static int positiveInt(AppConfig config, String key, int fallback) {
-        String value = config.optional(key, String.valueOf(fallback));
-        try {
-            int parsed = Integer.parseInt(value);
-            if (parsed > 0) {
-                return parsed;
-            }
-        } catch (NumberFormatException ignored) {
-            // reported below
-        }
-        throw new IllegalStateException("Config value " + key + "=" + value + " must be a whole number above 0");
     }
 
     private static double percent(AppConfig config, String key, double fallback) {

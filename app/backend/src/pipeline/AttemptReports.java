@@ -7,6 +7,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.UUID;
+
+import filesystem.FileTree;
 import report.diagnostics.DiagnosticEntry;
 import report.diagnostics.DiagnosticsIO;
 import report.diagnostics.RunDiagnostics;
@@ -47,7 +49,7 @@ final class AttemptReports {
             } catch (IOException failure) {
                 preferredFailure = failure;
                 if (stage != null) {
-                    try { PreparedInputs.deleteOwnedTree(stage); }
+                    try { FileTree.deleteRecursively(stage); }
                     catch (IOException cleanup) { failure.addSuppressed(cleanup); }
                 }
             }
@@ -67,7 +69,7 @@ final class AttemptReports {
         } catch (IOException failure) {
             if (preferredFailure != null) { failure.addSuppressed(preferredFailure); }
             if (fallback != null) {
-                try { PreparedInputs.deleteOwnedTree(fallback); }
+                try { FileTree.deleteRecursively(fallback); }
                 catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             }
             throw failure;
