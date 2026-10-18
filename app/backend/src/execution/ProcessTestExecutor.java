@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -18,6 +17,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import filesystem.FileTree;
 import model.ExecutionResult;
 import model.ExecutionStatus;
 import model.ProcessEvidence;
@@ -191,10 +191,8 @@ public class ProcessTestExecutor implements TestExecutor {
         boolean interrupted = Thread.interrupted();
         try {
             for (int attempt = 0; attempt < 3 && Files.exists(dir); attempt++) {
-                try (Stream<Path> paths = Files.walk(dir)) {
-                    for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                        Files.deleteIfExists(path);
-                    }
+                try {
+                    FileTree.deleteRecursively(dir);
                 } catch (IOException e) {
                     try {
                         Thread.sleep(200);
