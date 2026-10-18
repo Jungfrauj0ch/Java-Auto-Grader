@@ -50,21 +50,23 @@ public class ArrangementPipeline {
         Submission submission = new Submission(username, archive);
 
         if (!fileName.toLowerCase(Locale.ROOT).endsWith(".zip")) {
-            submission.addAnomaly(
-                    AnomalyType.UNSUPPORTED_ARCHIVE, fileName, false);
+            submission.addAnomaly(AnomalyType.UNSUPPORTED_ARCHIVE, fileName, false);
             return submission;
         }
 
         if (!SAFE_FOLDER_NAME.matcher(username).matches()) {
-            submission.addAnomaly(
-                    AnomalyType.INVALID_USERNAME, username, false);
+            submission.addAnomaly(AnomalyType.INVALID_USERNAME, username, false);
             return submission;
         }
 
         if (!usernamePattern.matcher(username).matches()) {
-            submission.addAnomaly(
-                    AnomalyType.INVALID_USERNAME, username, false);
+            submission.addAnomaly(AnomalyType.INVALID_USERNAME, username, false);
         }
+        arrangeSubmission(archive, username, submission);
+        return submission;
+    }
+
+    private void arrangeSubmission(Path archive, String username, Submission submission) {
 
         Path extracted = workDir.resolve(username);
         Path arranged = arrangedDir.resolve(username);
@@ -87,7 +89,5 @@ public class ArrangementPipeline {
             submission.addAnomaly(
                     AnomalyType.PROCESSING_ERROR, e.toString(), false);
         }
-
-        return submission;
     }
 }

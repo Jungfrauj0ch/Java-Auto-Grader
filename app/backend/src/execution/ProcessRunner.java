@@ -159,15 +159,22 @@ public class ProcessRunner {
 
     private static String outcomeOf(Throwable failure, boolean started, boolean timedOut, int exitCode) {
         if (failure != null) {
-            if (!started) return ProcessEvidence.NOT_STARTED;
-            return failure instanceof CancellationException
-                    ? ProcessEvidence.CANCELLED
-                    : ProcessEvidence.FAILED;
+            return failureOutcome(failure, started);
         }
         if (timedOut) {
             return ProcessEvidence.TIMEOUT;
         }
         return exitCode == 0 ? ProcessEvidence.COMPLETED : ProcessEvidence.FAILED;
+    }
+
+    private static String failureOutcome(Throwable failure, boolean started) {
+        if (!started) {
+            return ProcessEvidence.NOT_STARTED;
+        }
+        if (failure instanceof CancellationException) {
+            return ProcessEvidence.CANCELLED;
+        }
+        return ProcessEvidence.FAILED;
     }
 
     private static Throwable retainFailure(Throwable original, Throwable additional) {
