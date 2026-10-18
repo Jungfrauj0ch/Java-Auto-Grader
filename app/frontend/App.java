@@ -24,6 +24,7 @@ public final class App {
     private static final Path ROOT = Path.of("").toAbsolutePath();
     private static final Path CLASSES = ROOT.resolve("app/backend/classes");
     private static final Path CONFIG = ROOT.resolve("app/backend/config/app.properties");
+    private static final Path OUTPUT = ROOT.resolve("output/ui-runs");
 
     private static final String TESTER_FOLDER = "Tester-Files";
     private static final AtomicReference<byte[]> LATEST_CSV = new AtomicReference<>(new byte[0]);
@@ -42,17 +43,18 @@ public final class App {
         Jt.header("Student Submissions").use(columns.col(0));
         List<JtUploadedFile> submissions = remember(
                 "submissions",
-                Jt.fileUploader("Student Submissions")
+                Jt.fileUploader("Upload student submissions")
                         .acceptMultipleFiles(MultipleFiles.DIRECTORY)
                         .use(columns.col(0)));
 
         Jt.header("Tester Files").use(columns.col(1));
         List<JtUploadedFile> testers = remember(
                 "testers",
-                Jt.fileUploader("Tester Files")
+                Jt.fileUploader("Upload tester files")
                         .acceptMultipleFiles(MultipleFiles.DIRECTORY)
                         .use(columns.col(1)));
 
+        Jt.divider("grading-divider").use();
         Jt.header("Grading Results").use();
 
         if (Jt.button("Run Batch Grading").use()) {
@@ -90,9 +92,18 @@ public final class App {
             List<JtUploadedFile> submissions,
             List<JtUploadedFile> testers) {
 
+        if (submissions.isEmpty()) {
+            Jt.warning("Upload student submissions first.").use();
+            return;
+        }
+        if (testers.isEmpty()) {
+            Jt.warning("Upload tester files first.").use();
+            return;
+        }
+
         try {
             Path run = Files.createTempDirectory(
-                    Files.createDirectories(ROOT.resolve("output/ui-runs")),
+                    Files.createDirectories(OUTPUT),
                     "run-");
 
             Path submissionDir = Files.createDirectories(run.resolve("submissions"));
@@ -200,9 +211,9 @@ public final class App {
     }
 
     private static Path findScores(Path results) throws IOException {
-        // if (!Files.isDirectory(results)) {
-        // throw new IOException("Results directory was not created.");
-        // }
+        if (!Files.isDirectory(results)) {
+            throw new IOException("Results directory was not created.");
+        }
 
         try (var paths = Files.walk(results)) {
             List<Path> files = paths
@@ -210,9 +221,11 @@ public final class App {
                     .filter(path -> path.getFileName().toString().equals("scores.csv"))
                     .toList();
 
-            // if (files.size() != 1) {
-            // throw new IOException("Expected exactly one scores.csv file.");
-            // }
+            if (files.size() != 1) {
+                throw new IOException(
+                        "Expected exactly one scores.csv file, but found "
+                                + files.size() + ".");
+            }
 
             return files.get(0);
         }

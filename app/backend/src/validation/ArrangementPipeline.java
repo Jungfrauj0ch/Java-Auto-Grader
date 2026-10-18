@@ -16,7 +16,7 @@ import java.util.zip.ZipException;
 
 public class ArrangementPipeline {
 
-    private static final Pattern SAFE_FOLDER_NAME = Pattern.compile("[\\w-][\\w.-]*");
+    private static final Pattern SAFE_FOLDER_NAME = Pattern.compile("[^<>:\"/\\\\|?*\\p{Cntrl}]+");
 
     private final Path workDir;
     private final Path arrangedDir;
@@ -31,7 +31,6 @@ public class ArrangementPipeline {
         workDir = config.workDir();
         arrangedDir = config.arrangedDir();
         usernamePattern = config.usernamePattern();
-
         arranger = new FolderArranger(
                 config.expectedFiles(), config.placeholderFolder());
 
@@ -54,11 +53,11 @@ public class ArrangementPipeline {
             return submission;
         }
 
-        if (!SAFE_FOLDER_NAME.matcher(username).matches()) {
+        if (username.isBlank() || username.equals(".") || username.equals("..")
+                || !SAFE_FOLDER_NAME.matcher(username).matches()) {
             submission.addAnomaly(AnomalyType.INVALID_USERNAME, username, false);
             return submission;
         }
-
         if (!usernamePattern.matcher(username).matches()) {
             submission.addAnomaly(AnomalyType.INVALID_USERNAME, username, false);
         }

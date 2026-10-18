@@ -129,9 +129,10 @@ public final class GradingEngine {
 
     private PartResult gradeRun(TesterSpec spec, double max, ExecutionResult execution, List<String> remarks) {
         TesterOutput output = parser.parse(execution.stdout());
-        List<TestCaseResult> cases = withUnreachedTests(output.testCases(), spec.testCount());
+        int expectedTestCount = spec.testCount() > 0 ? spec.testCount() : output.testCases().size();
+        List<TestCaseResult> cases = withUnreachedTests(output.testCases(), expectedTestCount);
         long passed = output.passedCount();
-        double perTest = spec.testCount() > 0 && max > 0 ? max / spec.testCount() : 1.0;
+        double perTest = expectedTestCount > 0 && max > 0 ? max / expectedTestCount : 1.0;
         String raw = rawOutput(execution);
 
         if (execution.outputTruncated()) {

@@ -113,16 +113,11 @@ public final class ProcessExecutionTest {
         Path tester = root.resolve("ProbeTester.java");
         Files.writeString(question.resolve("payload.txt"), "fixture-data", StandardCharsets.UTF_8);
         Files.writeString(question.resolve("Unrelated.java"), "this is deliberately invalid java");
-        writeTester(tester, "System.out.println(java.nio.file.Files.readString(java.nio.file.Path.of(\"payload.txt\")));"
-                + "System.out.println(Runtime.getRuntime().maxMemory());");
-        ProcessTestExecutor executor = new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofSeconds(30), 4096, "64m");
+        writeTester(tester, "System.out.println(java.nio.file.Files.readString(java.nio.file.Path.of(\"payload.txt\")));");
+        ProcessTestExecutor executor = new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofSeconds(30), 4096);
         var normal = executor.execute("student", question, tester);
         check(normal.status() == ExecutionStatus.COMPLETED, "tester compiles independently of unrelated sources");
-        String[] lines = normal.stdout().strip().split("\\R");
-        check(lines[0].equals("fixture-data"), "tester resolves data files inside its sandbox");
-        long heap = Long.parseLong(lines[1]);
-        check(heap >= 32L * 1024 * 1024 && heap <= 64L * 1024 * 1024,
-                "configured tester maximum heap reaches the child JVM");
+        check(normal.stdout().strip().equals("fixture-data"), "tester resolves data files inside its sandbox");
         check(!Files.exists(question.resolve("ProbeTester.java")) && !Files.exists(question.resolve("ProbeTester.class")),
                 "executor leaves source question folder unchanged");
 

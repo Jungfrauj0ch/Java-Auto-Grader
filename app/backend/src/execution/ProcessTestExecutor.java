@@ -32,19 +32,11 @@ public class ProcessTestExecutor implements TestExecutor {
     private final ProcessRunner compileRunner;
     private final ProcessRunner testRunner;
     private final Duration compileTimeout;
-    private final String maxHeap;
 
     public ProcessTestExecutor(Duration runTimeout, Duration compileTimeout, int maxOutputBytes) {
-        this(runTimeout, compileTimeout, maxOutputBytes, "256m");
-    }
-
-    // AI-assisted with Codex: share teammate ProcessRunner while preserving the P5 result contract.
-    public ProcessTestExecutor(Duration runTimeout, Duration compileTimeout,
-            int maxOutputBytes, String maxHeap) {
         this.compileRunner = new ProcessRunner(compileTimeout, maxOutputBytes);
         this.testRunner = new ProcessRunner(runTimeout, maxOutputBytes);
         this.compileTimeout = compileTimeout;
-        this.maxHeap = JavaHeapSize.validate(maxHeap);
     }
 
     @Override
@@ -146,7 +138,7 @@ public class ProcessTestExecutor implements TestExecutor {
     private ExecutionResult run(String username, String testerName, Path sandbox, long start,
             List<ProcessEvidence> evidence, Consumer<ProcessEvidence> observer) {
         List<String> command = List.of(
-                javaTool("java"), "-Xmx" + maxHeap,
+                javaTool("java"),
                 "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8",
                 "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
                 "-cp", sandbox.toString(), testerName);

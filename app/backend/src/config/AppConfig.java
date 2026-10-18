@@ -11,8 +11,6 @@ import java.util.Properties;
 import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
-import execution.JavaHeapSize;
-
 public final class AppConfig {
 
     private final Properties props;
@@ -78,14 +76,6 @@ public final class AppConfig {
         }
     }
 
-    public String testerMaxHeap() {
-        try {
-            return JavaHeapSize.validate(optional("tester.max.heap", "256m"));
-        } catch (IllegalArgumentException e) {
-            throw new IllegalStateException(e.getMessage(), e);
-        }
-    }
-
     public String placeholderFolder() {
         return required("placeholder.folder");
     }
@@ -129,6 +119,15 @@ public final class AppConfig {
         copy.putAll(props);
         copy.setProperty(key, value);
         return new AppConfig(copy);
+    }
+
+    /** Uses the uploaded tester suite as the source of required question files for this run. */
+    public AppConfig withExpectedFiles(Map<String, List<String>> expectedFiles) {
+        AppConfig copy = with("questions", String.join(",", expectedFiles.keySet()));
+        for (Map.Entry<String, List<String>> question : expectedFiles.entrySet()) {
+            copy = copy.with("question." + question.getKey(), String.join(",", question.getValue()));
+        }
+        return copy;
     }
 
     private String required(String key) {

@@ -26,6 +26,7 @@ public final class TesterInspector {
     private static final Pattern LINE_COMMENT = Pattern.compile("//[^\\n]*");
     private static final Pattern SCORE_INCREMENT = Pattern.compile("\\bscore\\s*\\+=\\s*([^;]+);");
     private static final Pattern TEST_PRINT = Pattern.compile("\"Test\\s+%d");
+    private static final Pattern TOTAL_PRINT = Pattern.compile("\\\"Total:%d\\s*/\\s*(\\d+(?:\\.\\d+)?)");
     private static final Pattern NUMBER = Pattern.compile("\\d+(\\.\\d+)?");
     private static final Pattern QUESTION_PREFIX = Pattern.compile("^([A-Za-z]+\\d+)");
 
@@ -49,6 +50,12 @@ public final class TesterInspector {
         String source = stripComments(Files.readString(testerFile, StandardCharsets.UTF_8));
 
         ScoreSummary score = summarizeScoreIncrements(source);
+        if (Double.isNaN(score.maximumMarks())) {
+            Matcher total = TOTAL_PRINT.matcher(source);
+            if (total.find()) {
+                score = new ScoreSummary(score.incrementCount(), Double.parseDouble(total.group(1)));
+            }
+        }
 
         int testCount = count(TEST_PRINT, source);
         if (testCount == 0) {

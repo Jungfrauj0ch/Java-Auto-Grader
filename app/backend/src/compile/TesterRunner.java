@@ -17,12 +17,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Copies each tester into a student's question folder, compiles it, and runs it. */
+/**
+ * Copies each tester into a student's question folder, compiles it, and runs
+ * it.
+ */
 public class TesterRunner {
     private final ProcessRunner compileRunner;
     private final ProcessRunner testRunner;
     private final ScoreParser scoreParser = new ScoreParser();
-    private final String maxHeap;
     private final String testerSuffix;
 
     public TesterRunner(AppConfig config) {
@@ -31,7 +33,6 @@ public class TesterRunner {
                 Duration.ofSeconds(config.compileTimeoutSeconds()), maxOutputBytes);
         testRunner = new ProcessRunner(
                 Duration.ofSeconds(config.testerTimeoutSeconds()), maxOutputBytes);
-        maxHeap = config.testerMaxHeap();
         testerSuffix = config.testerSuffix();
     }
 
@@ -103,7 +104,7 @@ public class TesterRunner {
     private void runCompiledTester(Path questionFolder, Path tester, Path classes) {
         String testerClass = tester.getFileName().toString().replace(".java", "");
         ExecutionResult result = testRunner.run(
-                List.of("java", "-Xmx" + maxHeap, "-cp", classes.toString(), testerClass),
+                List.of("java", "-cp", classes.toString(), testerClass),
                 questionFolder);
 
         if (result.timedOut()) {

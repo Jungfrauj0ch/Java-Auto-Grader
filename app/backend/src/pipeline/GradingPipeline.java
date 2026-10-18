@@ -90,7 +90,7 @@ public final class GradingPipeline {
     private synchronized TestExecutor executor() {
         if (executor == null) {
             GraderSettings value = settings();
-            executor = new ProcessTestExecutor(value.runTimeout(), value.compileTimeout(), value.maxOutputBytes(), value.maxHeap());
+            executor = new ProcessTestExecutor(value.runTimeout(), value.compileTimeout(), value.maxOutputBytes());
         }
         return executor;
     }
@@ -127,7 +127,7 @@ public final class GradingPipeline {
             GraderSettings runSettings = settings();
             prepared = PreparedInputs.prepare(config, runSettings, testersOverride, events);
             validatedResults = PreparedInputs.canonical(runSettings.resultsDir());
-            workspace = RunWorkspace.create(config, prepared.archives, events);
+            workspace = RunWorkspace.create(prepared.config, prepared.archives, events);
             events.log("Found " + prepared.archives.size() + " submission(s) in " + config.submissionsDir());
             MarkingScheme scheme = prepared.scheme;
             for (TesterSpec spec : scheme.allParts()) {
