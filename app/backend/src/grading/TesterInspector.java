@@ -15,7 +15,8 @@ import java.util.regex.Pattern;
  * marks it can award, so the maximum is known even for students whose code
  * never compiles.
  *
- * <p>Marks are the sum of every {@code score += <number>} in the tester. If any
+ * <p>
+ * Marks are the sum of every {@code score += <number>} in the tester. If any
  * increment is not a plain number the maximum is reported as unknown (NaN) and
  * must be set with {@code grading.max.<part>} in the config.
  */
@@ -30,7 +31,10 @@ public final class TesterInspector {
 
     private final String testerSuffix;
 
-    /** @param testerSuffix file-name suffix that marks a tester, e.g. {@code Tester.java} */
+    /**
+     * @param testerSuffix file-name suffix that marks a tester, e.g.
+     *                     {@code Tester.java}
+     */
     public TesterInspector(String testerSuffix) {
         this.testerSuffix = testerSuffix;
     }
@@ -66,7 +70,10 @@ public final class TesterInspector {
         return new TesterSpec(testerName, part, questionFor(part, knownQuestions), testerFile, testCount, marks);
     }
 
-    /** Longest configured question that prefixes the part (Q10a -> Q10, not Q1), else Q&lt;n&gt;. */
+    /**
+     * Longest configured question that prefixes the part (Q10a -> Q10, not Q1),
+     * else Q&lt;n&gt;.
+     */
     static String questionFor(String part, Collection<String> knownQuestions) {
         String lower = part.toLowerCase(Locale.ROOT);
         return knownQuestions.stream()

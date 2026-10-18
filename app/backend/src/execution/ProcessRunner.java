@@ -159,10 +159,10 @@ public class ProcessRunner {
 
     private static String outcomeOf(Throwable failure, boolean started, boolean timedOut, int exitCode) {
         if (failure != null) {
-            if (!started) {
-                return ProcessEvidence.NOT_STARTED;
-            }
-            return failure instanceof CancellationException ? ProcessEvidence.CANCELLED : ProcessEvidence.FAILED;
+            if (!started) return ProcessEvidence.NOT_STARTED;
+            return failure instanceof CancellationException
+                    ? ProcessEvidence.CANCELLED
+                    : ProcessEvidence.FAILED;
         }
         if (timedOut) {
             return ProcessEvidence.TIMEOUT;
@@ -228,17 +228,22 @@ public class ProcessRunner {
                 if (remaining <= 0) {
                     return false;
                 }
-                try {
-                    TimeUnit.NANOSECONDS.timedJoin(thread, remaining);
-                } catch (InterruptedException e) {
-                    interrupted = true;
-                }
+                interrupted |= joinThread(thread, remaining);
             }
             return true;
         } finally {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
+        }
+    }
+
+    private static boolean joinThread(Thread thread, long timeoutNanos) {
+        try {
+            TimeUnit.NANOSECONDS.timedJoin(thread, timeoutNanos);
+            return false;
+        } catch (InterruptedException e) {
+            return true;
         }
     }
 
@@ -284,6 +289,12 @@ public class ProcessRunner {
 
         /** Waits for the process, then each descendant, until the deadline; returns whether it was interrupted. */
         private boolean awaitExit(long start) {
+            boolean interrupted = waitForProcessExit(start);
+            boolean descendantsInterrupted = waitForDescendantsExit(start);
+            return interrupted || descendantsInterrupted;
+        }
+
+        private boolean waitForProcessExit(long start) {
             boolean interrupted = false;
             while (process.isAlive()) {
                 long remaining = remainingNanos(start, CLEANUP_NANOS);
@@ -296,20 +307,31 @@ public class ProcessRunner {
                     interrupted = true;
                 }
             }
+            return interrupted;
+        }
+
+        private boolean waitForDescendantsExit(long start) {
+            boolean interrupted = false;
             for (ProcessHandle child : descendants) {
-                while (child.isAlive()) {
-                    child.destroyForcibly();
-                    long remaining = remainingNanos(start, CLEANUP_NANOS);
-                    if (remaining <= 0) {
-                        break;
-                    }
-                    try {
-                        child.onExit().get(remaining, TimeUnit.NANOSECONDS);
-                    } catch (InterruptedException e) {
-                        interrupted = true;
-                    } catch (ExecutionException | TimeoutException e) {
-                        break;
-                    }
+                interrupted |= waitForDescendantExit(child, start);
+            }
+            return interrupted;
+        }
+
+        private boolean waitForDescendantExit(ProcessHandle child, long start) {
+            boolean interrupted = false;
+            while (child.isAlive()) {
+                child.destroyForcibly();
+                long remaining = remainingNanos(start, CLEANUP_NANOS);
+                if (remaining <= 0) {
+                    return interrupted;
+                }
+                try {
+                    child.onExit().get(remaining, TimeUnit.NANOSECONDS);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (ExecutionException | TimeoutException e) {
+                    break;
                 }
             }
             return interrupted;

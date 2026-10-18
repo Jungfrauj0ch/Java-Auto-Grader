@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.function.Consumer;
 
+import filesystem.FileTree;
 import report.diagnostics.DiagnosticsIO;
 import report.diagnostics.RunDiagnostics;
 
@@ -145,7 +146,7 @@ public final class ResultStore {
             return publish(run, stage, arrangementReport != null, diagnostics, postCommitWarning);
         } catch (IOException | RuntimeException | Error failure) {
             try {
-                deleteStage(stage);
+                FileTree.deleteRecursively(stage);
             } catch (IOException | RuntimeException cleanup) {
                 failure.addSuppressed(cleanup);
             }
@@ -589,13 +590,6 @@ public final class ResultStore {
             throw new IOException("Invalid raw-output name: " + name);
         }
         return converted.toLowerCase(Locale.ROOT);
-    }
-
-    private static void deleteStage(Path stage) throws IOException {
-        if (!Files.exists(stage, LinkOption.NOFOLLOW_LINKS)) { return; }
-        try (Stream<Path> paths = Files.walk(stage)) {
-            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) { Files.delete(path); }
-        }
     }
 
     private static List<Map<String, String>> records(Path file) throws IOException {

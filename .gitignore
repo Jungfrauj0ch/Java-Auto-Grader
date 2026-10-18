@@ -5,6 +5,7 @@ test-sources.txt
 
 # Everything the grader writes while running (arranged submissions, reports, saved runs)
 output/
+*.class
 
 # OS / editor clutter
 .DS_Store

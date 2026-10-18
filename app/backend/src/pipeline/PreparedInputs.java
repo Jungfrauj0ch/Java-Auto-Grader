@@ -2,6 +2,7 @@ package pipeline;
 
 import compile.FileChecker;
 import config.AppConfig;
+import filesystem.FileTree;
 import grading.MarkingScheme;
 import grading.Roster;
 import java.io.IOException;
@@ -61,12 +62,8 @@ final class PreparedInputs implements AutoCloseable {
                 sourceFolder = scratch.resolve("upload");
                 new ZipExtractor().extract(source, sourceFolder);
             }
-            List<Path> archives;
-            try (var files = outerZip ? Files.walk(sourceFolder) : Files.list(sourceFolder)) {
-                archives = files.filter(Files::isRegularFile)
-                        .filter(p -> !p.getFileName().toString().startsWith("."))
-                        .filter(p -> !outerZip || isZip(p)).sorted().toList();
-            }
+            List<Path> archives = SubmissionInputNormalizer.findSubmissions(
+                    sourceFolder, scratch, config.expectedFiles().keySet());
             if (archives.isEmpty()) {
                 throw new IOException(outerZip
                         ? "No student ZIPs inside " + source + ". For one student ZIP, place it in a submissions folder."
@@ -88,7 +85,7 @@ final class PreparedInputs implements AutoCloseable {
             }
             return new PreparedInputs(archives, scheme, roster, scratch);
         } catch (IOException | RuntimeException | Error failure) {
-            try { deleteOwnedTree(scratch); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+            try { FileTree.deleteRecursively(scratch); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             throw failure;
         }
     }
@@ -198,13 +195,6 @@ final class PreparedInputs implements AutoCloseable {
 
     static boolean isZip(Path file) { return file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip"); }
 
-    static void deleteOwnedTree(Path root) throws IOException {
-        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) { return; }
-        try (var paths = Files.walk(root)) {
-            for (Path file : paths.sorted(Comparator.reverseOrder()).toList()) { Files.deleteIfExists(file); }
-        }
-    }
-
     void retain() { retained = true; }
-    @Override public void close() throws IOException { if (!retained) { deleteOwnedTree(scratch); } }
+    @Override public void close() throws IOException { if (!retained) { FileTree.deleteRecursively(scratch); } }
 }

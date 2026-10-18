@@ -139,7 +139,8 @@ public final class AppConfig {
         return value.trim();
     }
     
-    private int positiveInt(String key, int fallback) {
+    /** Reads a positive whole-number setting or returns the supplied default. */
+    public int positiveInt(String key, int fallback) {
         String value = optional(key, Integer.toString(fallback));
         try {
             int number = Integer.parseInt(value);
