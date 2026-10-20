@@ -2,6 +2,7 @@ package ui.cli;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -15,6 +16,10 @@ import java.util.stream.Stream;
 
 import analytics.ClassAnalytics;
 import analytics.StudentStanding;
+import ai.AiReport;
+import ai.AiRequest;
+import ai.AiReviewService;
+import ai.AiTask;
 import config.AppConfig;
 import grading.GradingRun;
 import grading.ResultStore;
@@ -54,6 +59,8 @@ public final class GraderCli {
             "  student <username>   One student's marks, test by test",
             "  runs                 List saved runs",
             "  diagnostics          View saved diagnostics without grading again",
+            "  ai-review            Preview optional AI feedback, class review or test ideas for a saved run",
+            "  ai-report <file.txt> Reopen a saved AI report after verifying its stored integrity",
             "  export <file.csv>    Write a run's marks sheet to a CSV file",
             "  export-scoresheet <file.csv>  Fill a course scoresheet template from a saved run",
             "  gui                  Open the graphical interface",
@@ -66,10 +73,16 @@ public final class GraderCli {
             "  -r, --results <dir>       Where runs are saved (default results.dir in the config)",
             "      --run <id>            Saved run to read (default: the latest)",
             "      --section <name>      Only include this section in analytics",
-            "      --student <username>  Diagnostics for this exact username (case insensitive)",
+            "      --student <username>  Exact username for diagnostics or AI student feedback",
+            "                           Use --student=<username> when the username begins with '-'",
             "      --details             Include captured evidence text in diagnostics",
             "      --attempt <dir>       Read an attempt's diagnostics directly, without loading config",
-            "                           These three flags require diagnostics; --attempt excludes --run",
+            "                           --details and --attempt require diagnostics; --attempt excludes --run",
+            "      --mode <mode>         AI task: class (default), student, or tests",
+            "      --context-file <file> Optional assessment instructions (UTF-8, at most 32 KiB)",
+            "      --generate            Send the AI preview to the configured provider and save its report",
+            "      --preview-hash <hash> Refuse generation if the reviewed AI input has changed",
+            "                           AI flags require ai-review; default is local preview only",
             "      --template <file.csv> Course export template (fallback: scoresheet.template)",
             "      --check               Preview course export without writing a file",
             "      --overwrite           Allow course export to replace an existing destination",
@@ -83,6 +96,9 @@ public final class GraderCli {
             "  grade report --section G1",
             "  grade diagnostics --run 20261014-120000 --student ping.lee.2023 --details",
             "  grade diagnostics --attempt output/results/.attempts/<attempt-id>",
+            "  grade ai-review --mode class",
+            "  grade ai-review --mode student --student ping.lee.2023 --generate",
+            "  grade ai-review --mode tests --context-file assessment.txt",
             "  grade export-scoresheet output/course.csv --template course-template.csv --check",
             "  grade export-scoresheet output/course.csv --template course-template.csv",
             "",
@@ -107,6 +123,10 @@ public final class GraderCli {
     private String diagnosticsStudent;
     private String diagnosticsAttempt;
     private boolean diagnosticsDetails;
+    private String aiMode;
+    private String aiContextFile;
+    private boolean aiGenerate;
+    private String aiPreviewHash;
 
     GraderCli(PrintStream out, PrintStream err) {
         this(out, err, GraderGui::launch);
@@ -148,9 +168,20 @@ public final class GraderCli {
                     case "--student" -> diagnosticsStudent = value(args, ++i, arg);
                     case "--attempt" -> diagnosticsAttempt = value(args, ++i, arg);
                     case "--details" -> diagnosticsDetails = true;
+                    case "--mode" -> aiMode = value(args, ++i, arg);
+                    case "--context-file" -> aiContextFile = value(args, ++i, arg);
+                    case "--generate" -> aiGenerate = true;
+                    case "--preview-hash" -> aiPreviewHash = value(args, ++i, arg);
                     case "-v", "--verbose" -> verbose = true;
                     case "-h", "--help" -> positional.add(0, "help");
                     default -> {
+                        if (arg.startsWith("--student=")) {
+                            diagnosticsStudent = arg.substring("--student=".length());
+                            if (diagnosticsStudent.isBlank()) {
+                                throw new UsageException("--student needs a nonblank exact username");
+                            }
+                            break;
+                        }
                         if (arg.startsWith("-")) {
                             throw new UsageException("Unknown option " + arg);
                         }
@@ -165,8 +196,15 @@ public final class GraderCli {
                 throw new UsageException("--template, --check and --overwrite are only valid with export-scoresheet");
             }
             if (!command.equals("diagnostics")
-                    && (diagnosticsStudent != null || diagnosticsAttempt != null || diagnosticsDetails)) {
-                throw new UsageException("--student, --attempt and --details are only valid with diagnostics");
+                    && (diagnosticsAttempt != null || diagnosticsDetails)) {
+                throw new UsageException("--attempt and --details are only valid with diagnostics");
+            }
+            if (!command.equals("diagnostics") && !command.equals("ai-review") && diagnosticsStudent != null) {
+                throw new UsageException("--student is only valid with diagnostics or ai-review");
+            }
+            if (!command.equals("ai-review")
+                    && (aiMode != null || aiContextFile != null || aiGenerate || aiPreviewHash != null)) {
+                throw new UsageException("--mode, --context-file, --generate and --preview-hash require ai-review");
             }
             if (diagnosticsAttempt != null && runId != null) {
                 throw new UsageException("--attempt and --run cannot be used together");
@@ -217,6 +255,17 @@ public final class GraderCli {
                 }
                 showDiagnostics();
                 return 0;
+            case "ai-review":
+                if (!rest.isEmpty()) {
+                    throw new UsageException("ai-review accepts named options, not positional arguments");
+                }
+                return reviewWithAi();
+            case "ai-report":
+                if (rest.size() != 1) {
+                    throw new UsageException("ai-report needs one saved report.txt path");
+                }
+                out.println(AiReviewService.loadReport(Path.of(rest.get(0))));
+                return 0;
             case "export":
                 if (rest.isEmpty()) {
                     throw new UsageException("export needs a file name, e.g. grade export marks.csv");
@@ -257,6 +306,58 @@ public final class GraderCli {
 
     private void showReport(GradingRun run) throws IOException {
         report.overview(analytics(run), run);
+    }
+
+    // AI-assisted with Codex: previews are local; only an explicit generate flag invokes the provider.
+    private int reviewWithAi() throws IOException {
+        if (section != null) {
+            throw new UsageException("ai-review does not accept --section; class and test reviews use the entire run");
+        }
+        AiTask task;
+        try {
+            task = AiTask.parse(aiMode == null ? "class" : aiMode);
+        } catch (IllegalArgumentException e) {
+            throw new UsageException("AI mode must be class, student or tests");
+        }
+        if (task == AiTask.STUDENT_FEEDBACK && (diagnosticsStudent == null || diagnosticsStudent.isBlank())) {
+            throw new UsageException("--mode student needs --student <exact username>");
+        }
+        if (task != AiTask.STUDENT_FEEDBACK && diagnosticsStudent != null) {
+            throw new UsageException("--student requires --mode student for AI feedback");
+        }
+        if (aiPreviewHash != null && (!aiGenerate || !aiPreviewHash.matches("[0-9a-fA-F]{64}"))) {
+            throw new UsageException("--preview-hash requires --generate and a SHA-256 hash from a preview");
+        }
+        String context = "";
+        if (aiContextFile != null) {
+            try (var input = Files.newInputStream(Path.of(aiContextFile))) {
+                byte[] bytes = input.readNBytes(32 * 1024 + 1);
+                if (bytes.length > 32 * 1024) {
+                    throw new UsageException("Assessment context file exceeds 32 KiB");
+                }
+                context = new String(bytes, StandardCharsets.UTF_8);
+            }
+        }
+        AppConfig configuration = config();
+        ResultStore resultStore = new ResultStore(GraderSettings.from(configuration).resultsDir());
+        Path selectedRun = runDirectory(resultStore);
+        AiReviewService service = new AiReviewService(configuration);
+        AiRequest request = service.preview(selectedRun, task, diagnosticsStudent, context);
+        if (aiPreviewHash != null && !aiPreviewHash.equalsIgnoreCase(request.inputHash())) {
+            throw new IOException("AI evidence changed after the preview. Preview again before generating.");
+        }
+        out.println(service.status());
+        if (!aiGenerate) {
+            out.println(request.previewText());
+            out.println("Input hash: " + request.inputHash());
+            out.println("Local preview only. Use --generate to send this input to the configured AI provider.");
+            return 0;
+        }
+        AiReport generated = service.generate(request);
+        Path saved = service.save(selectedRun, request, generated);
+        out.println(generated.text());
+        out.println("Saved AI report: " + saved.toAbsolutePath().normalize());
+        return 0;
     }
 
     // AI-assisted with Codex: inspect immutable saved evidence independently of grading and current inputs.
