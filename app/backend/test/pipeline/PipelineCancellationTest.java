@@ -1,5 +1,6 @@
 package pipeline;
 
+import filesystem.FileTree;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -140,7 +141,7 @@ public final class PipelineCancellationTest {
                 owner.shutdownNow(); owner.awaitTermination(5, TimeUnit.SECONDS);
             }
         } finally {
-            if (testerScratch != null) { PreparedInputs.deleteOwnedTree(testerScratch); }
+            if (testerScratch != null) { FileTree.deleteRecursively(testerScratch); }
         }
     }
 

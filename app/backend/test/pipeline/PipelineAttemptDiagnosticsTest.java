@@ -1,6 +1,7 @@
 package pipeline;
 
 import execution.TestExecutor;
+import filesystem.FileTree;
 import grading.ResultStore;
 import grading.GradingRun;
 import java.io.IOException;
@@ -66,7 +67,7 @@ public final class PipelineAttemptDiagnosticsTest {
                                 && e.tester().equals("Q1aTester") && e.detail().contains("fixture infrastructure failure")),
                                 "failed worker context retained");
                     }
-                } finally { if (!reportFolder.startsWith(f.root)) { PreparedInputs.deleteOwnedTree(reportFolder); } }
+                } finally { if (!reportFolder.startsWith(f.root)) { FileTree.deleteRecursively(reportFolder); } }
             }
         }
         cancelledProcessEvidence();

@@ -63,7 +63,7 @@ final class PreparedInputs implements AutoCloseable {
                 new ZipExtractor().extract(source, sourceFolder);
             }
             List<Path> archives = SubmissionInputNormalizer.findSubmissions(
-                    sourceFolder, scratch, config.expectedFiles().keySet());
+                    sourceFolder, scratch, config.expectedFiles().keySet(), !outerZip);
             if (archives.isEmpty()) {
                 throw new IOException(outerZip
                         ? "No student ZIPs inside " + source + ". For one student ZIP, place it in a submissions folder."

@@ -1,6 +1,7 @@
 package pipeline;
 
 import csv.CsvCodec;
+import filesystem.FileTree;
 import grading.GradeStatus;
 import grading.ResultStore;
 import grading.StudentResult;
@@ -64,8 +65,8 @@ public final class PipelineWorkflowTest {
             require(reopened.equals(result.run()), "persisted identity and marks equal the returned run");
             require(store.listRuns().size() == 1, "one complete run is visible");
             // Reports must remain useful after the disposable arrangement and execution inputs are gone.
-            PreparedInputs.deleteOwnedTree(fixture.root.resolve("work"));
-            PreparedInputs.deleteOwnedTree(fixture.root.resolve("arranged"));
+            FileTree.deleteRecursively(fixture.root.resolve("work"));
+            FileTree.deleteRecursively(fixture.root.resolve("arranged"));
             RunDiagnostics diagnostics = store.loadDiagnostics(result.savedTo());
             require(diagnostics.equals(result.diagnostics()), "saved diagnostics equal the published snapshot");
             require(diagnostics.outcome() == RunDiagnostics.Outcome.COMPLETED

@@ -17,7 +17,8 @@ import java.util.zip.ZipOutputStream;
 final class SubmissionInputNormalizer {
     private SubmissionInputNormalizer() { }
 
-    static List<Path> findSubmissions(Path source, Path scratch, Collection<String> questions)
+    static List<Path> findSubmissions(Path source, Path scratch, Collection<String> questions,
+            boolean includeUnsupportedFiles)
             throws IOException {
         List<Path> extractedRoots = findExtractedRoots(source, questions);
         Path normalized = Files.createDirectories(scratch.resolve("normalized-submissions"));
@@ -34,7 +35,11 @@ final class SubmissionInputNormalizer {
 
         try (var paths = Files.walk(source)) {
             List<Path> uploadedArchives = paths.filter(Files::isRegularFile)
-                    .filter(PreparedInputs::isZip)
+                    .filter(path -> !path.getFileName().toString().startsWith("."))
+                    // AI-assisted with Codex: preserve direct unsupported inputs for anomaly reporting;
+                    // nested resources and outer-ZIP metadata are not separate submissions.
+                    .filter(path -> PreparedInputs.isZip(path)
+                            || (includeUnsupportedFiles && source.equals(path.getParent())))
                     .filter(path -> extractedRoots.stream().noneMatch(path::startsWith))
                     .sorted().toList();
             archives.addAll(uploadedArchives);
