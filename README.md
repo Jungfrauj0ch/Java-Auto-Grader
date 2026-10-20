@@ -3,7 +3,12 @@
 Grades a batch of student Java submissions against the course tester files. It
 unzips and tidies each submission, compiles and runs every tester with a time
 limit, turns the results into marks, and reports class analytics. It runs from
-the command line or a desktop GUI.
+the command line, a desktop GUI, or the Javelit web frontend.
+
+The web frontend also includes an optional **AI Review Assistant** for student feedback,
+class review and additional test ideas. It works from saved results, previews the evidence
+before sending, and keeps AI reports separate from authoritative marks.
+See [AI setup, usage and verification](docs/AI_ASSISTANCE.md).
 
 ## Modules
 
@@ -445,6 +450,7 @@ app/backend/src/
   execution/    TestExecutor + ProcessTestExecutor
   grading/      grading engine and result storage
   analytics/    class analytics
+  ai/           optional evidence-based assistance, provider boundary and separate report storage
   pipeline/     GradingPipeline controller
   csv/          raw CSV syntax (grading adds its own spreadsheet guards)
   report/       arrangement report, run diagnostics and course scoresheet export
