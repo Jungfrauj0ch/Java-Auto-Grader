@@ -1,5 +1,5 @@
 
-//DEPS io.javelit:javelit:0.89.0
+//DEPS io.javelit:javelit:0.86.0
 
 import com.sun.net.httpserver.HttpServer;
 import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
@@ -8,16 +8,21 @@ import io.javelit.core.JtUploadedFile;
 import io.javelit.datastructure.TypedMap;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Properties;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
 public final class App {
 
@@ -26,9 +31,11 @@ public final class App {
     private static final Path CONFIG = ROOT.resolve("app/backend/config/app.properties");
 
     private static final String TESTER_FOLDER = "Tester-Files";
-    private static final AtomicReference<byte[]> LATEST_CSV = new AtomicReference<>(new byte[0]);
-
+    private static final int MAX_TEXT_BYTES = 2 * 1024 * 1024;
+    private static final Map<String, Download> DOWNLOADS = new LinkedHashMap<>();
     private static HttpServer downloadServer;
+    private static final long DOWNLOAD_LIFETIME_MILLIS = TimeUnit.MINUTES.toMillis(30);
+    private static final int MAX_DOWNLOADS = 64;
 
     private App() {
     }
@@ -58,12 +65,18 @@ public final class App {
         if (Jt.button("Run Batch Grading").use()) {
             grade(submissions, testers);
         }
+        String gradingError = Jt.sessionState().getString("grading-error", "");
+        if (!gradingError.isEmpty()) {
+            Jt.error(gradingError).use();
+        }
+        showSavedRuns();
     }
 
     private static List<JtUploadedFile> remember(
             String key, List<JtUploadedFile> uploaded) {
 
-        TypedMap cache = Jt.cache();
+        // AI-assisted with Codex: uploads and review state belong to this browser session.
+        TypedMap cache = Jt.sessionState();
 
         if (uploaded != null && !uploaded.isEmpty()) {
             cache.put(key, List.copyOf(uploaded));
@@ -91,6 +104,9 @@ public final class App {
             List<JtUploadedFile> testers) {
 
         try {
+            if (submissions.isEmpty() || testers.isEmpty()) {
+                throw new IOException("Choose both submission files and tester files before grading.");
+            }
             Path run = Files.createTempDirectory(
                     Files.createDirectories(ROOT.resolve("output/ui-runs")),
                     "run-");
@@ -108,23 +124,290 @@ public final class App {
             String log = runBackend(submissionDir, testerDir, resultsDir, run);
 
             Path scores = findScores(resultsDir);
-            String csv = Files.readString(scores, StandardCharsets.UTF_8);
-
-            Jt.success("Grading completed.").use();
-            Jt.html(scoresTable(csv))
-                    .width("stretch")
-                    .use();
-            Jt.html(downloadLink(csv)).use();
-
-            Jt.subheader("Backend Output").use();
-            Jt.code(log).use();
+            TypedMap state = Jt.sessionState();
+            state.put("latest-run", scores.getParent().toAbsolutePath().normalize().toString());
+            state.put("backend-log", log);
+            state.remove("grading-error");
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            Jt.error("Grading interrupted.").use();
+            Jt.sessionState().put("grading-error", "Grading interrupted. Previously saved results remain available.");
 
         } catch (IOException e) {
-            Jt.error("Grading failed: " + e.getMessage()).use();
+            Jt.sessionState().put("grading-error", "Grading failed: " + e.getMessage());
+        }
+    }
+
+    // AI-assisted with Codex: completed results survive every Javelit widget rerun.
+    private static void showSavedRuns() {
+        try {
+            TypedMap state = Jt.sessionState();
+            String latest = state.getString("latest-run", "");
+            List<String> runs = savedRuns(ROOT, CONFIG, latest);
+            if (runs.isEmpty()) {
+                Jt.info("Run batch grading to view results and use the AI review tools. Existing completed runs also appear here.")
+                        .use();
+                return;
+            }
+            String selected = Jt.selectbox("Saved grading run", runs)
+                    .formatFunction(value -> Path.of(value).startsWith(ROOT)
+                            ? ROOT.relativize(Path.of(value)).toString() : value)
+                    .key("saved-run-" + latest).use();
+            if (selected == null) {
+                return;
+            }
+            Path folder = Path.of(selected);
+            String csv = readBounded(folder.resolve("scores.csv"));
+            Jt.html(scoresTable(csv)).width("stretch").use();
+            Jt.html(sessionDownloadLink(csv, "scores.csv", "text/csv")).use();
+            if (selected.equals(latest) && !state.getString("backend-log", "").isEmpty()) {
+                var details = Jt.expander("Backend output").use();
+                Jt.code(state.getString("backend-log")).language("text").wrapLines(true).use(details);
+            }
+            showAiReview(folder, csv);
+        } catch (IOException | IllegalArgumentException e) {
+            Jt.error("Could not open saved results: " + e.getMessage()).use();
+        }
+    }
+
+    private static void showAiReview(Path folder, String csv) {
+        Jt.header("AI Review Assistant").use();
+        Jt.text("Draft student feedback, review class patterns, or suggest additional tests. "
+                + "AI reports are advisory and do not change marks. Review every suggestion before sharing or using it.").use();
+        String taskLabel = Jt.selectbox("Review type",
+                List.of("Class review", "Student feedback", "Test ideas")).key("ai-task").use();
+        String mode = switch (taskLabel == null ? "Class review" : taskLabel) {
+            case "Student feedback" -> "student";
+            case "Test ideas" -> "tests";
+            default -> "class";
+        };
+        String student = "";
+        if (mode.equals("student")) {
+            List<String> students = studentNames(csv);
+            if (students.isEmpty()) {
+                Jt.info("This run has no student records to review.").use();
+                return;
+            }
+            student = Jt.selectbox("Student", students).key("ai-student-" + folder).use();
+            if (student == null) {
+                return;
+            }
+        }
+        String context = Jt.textArea("Assessment context (optional)")
+                .help("Describe expected behaviour, learning goals, and edge cases. Do not paste credentials or personal data.")
+                .maxChars(6000).key("ai-context").use();
+        if (context == null) {
+            context = "";
+        }
+        TypedMap state = Jt.sessionState();
+        String selection = selectionKey(folder, mode, student, context);
+        if (!selection.equals(state.getString("ai-selection", ""))) {
+            state.put("ai-selection", selection);
+            state.remove("ai-preview");
+            state.remove("ai-hash");
+            state.remove("ai-error");
+            state.remove("ai-report");
+        }
+        Jt.text("Preview is local and needs no API key. Generate sends the displayed input to the configured AI provider; "
+                + "API usage may incur charges. Credentials are read only from the server environment.").use();
+        if (Jt.button("Preview AI input").key("ai-preview-button").use()) {
+            state.remove("ai-error");
+            state.remove("ai-preview");
+            state.remove("ai-hash");
+            try {
+                String preview = runAi(folder, mode, student, context, null);
+                String hash = lineValue(preview, "Input hash: ");
+                if (!hash.matches("[0-9a-f]{64}")) {
+                    throw new IOException("The backend did not return a valid preview. Compile the latest backend and retry.");
+                }
+                state.put("ai-preview", preview);
+                state.put("ai-hash", hash);
+            } catch (IOException e) {
+                state.put("ai-error", e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                state.put("ai-error", "AI preview interrupted.");
+            }
+        }
+        String preview = state.getString("ai-preview", "");
+        if (!preview.isEmpty()) {
+            Jt.subheader("Input to review before sending").use();
+            Jt.code(preview).language("text").wrapLines(true).height(360).use();
+        }
+        if (Jt.button("Generate AI report").disabled(preview.isEmpty()).key("ai-generate-button").use()) {
+            state.remove("ai-error");
+            try {
+                state.put("ai-report", runAi(folder, mode, student, context, state.getString("ai-hash")));
+            } catch (IOException e) {
+                state.put("ai-error", e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                state.put("ai-error", "AI generation interrupted. Saved grades remain available.");
+            }
+        }
+        String error = state.getString("ai-error", "");
+        if (!error.isEmpty()) {
+            Jt.error(error).use();
+        }
+        String report = state.getString("ai-report", "");
+        if (!report.isEmpty()) {
+            Jt.subheader("Generated report — instructor review required").use();
+            Jt.code(report).language("text").wrapLines(true).use();
+            try {
+                Jt.html(sessionDownloadLink(report, "ai-review.txt", "text/plain")).use();
+            } catch (IOException e) {
+                Jt.error("Could not prepare report download: " + e.getMessage()).use();
+            }
+        }
+        showAiHistory(folder);
+    }
+
+    private static void showAiHistory(Path run) {
+        try {
+            List<String> reports = savedAiReports(run);
+            if (reports.isEmpty()) {
+                return;
+            }
+            Jt.subheader("Saved AI reports").use();
+            String selected = Jt.selectbox("Previously saved report", reports)
+                    .formatFunction(value -> Path.of(value).getParent().getFileName().toString())
+                    .key("ai-history-" + run).use();
+            if (selected != null) {
+                String text = readAiReport(Path.of(selected));
+                var details = Jt.expander("Open saved report").use();
+                Jt.code(text).language("text").wrapLines(true).use(details);
+                Jt.html(sessionDownloadLink(text, "ai-review.txt", "text/plain")).use();
+            }
+        } catch (IOException e) {
+            Jt.error("Could not read AI report history: " + e.getMessage()).use();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            Jt.error("Reading AI report history was interrupted.").use();
+        }
+    }
+
+    static String selectionKey(Path run, String mode, String student, String context) {
+        return run.toAbsolutePath().normalize() + "\u0000" + mode + "\u0000" + student + "\u0000" + context;
+    }
+
+    static List<String> savedRuns(Path root, Path configuration, String latest) throws IOException {
+        Properties settings = new Properties();
+        try (var reader = Files.newBufferedReader(configuration, StandardCharsets.UTF_8)) {
+            settings.load(reader);
+        }
+        Path configured = root.resolve(settings.getProperty("results.dir", "output/results")).normalize();
+        LinkedHashSet<String> runs = new LinkedHashSet<>();
+        if (!latest.isBlank() && isRun(Path.of(latest))) {
+            runs.add(Path.of(latest).toAbsolutePath().normalize().toString());
+        }
+        addRuns(configured, runs);
+        Path uiRuns = root.resolve("output/ui-runs");
+        if (Files.isDirectory(uiRuns)) {
+            try (var paths = Files.list(uiRuns)) {
+                for (Path uiRun : paths.filter(Files::isDirectory).sorted(Comparator.reverseOrder()).toList()) {
+                    addRuns(uiRun.resolve("results"), runs);
+                }
+            }
+        }
+        return List.copyOf(runs);
+    }
+
+    private static void addRuns(Path results, LinkedHashSet<String> runs) throws IOException {
+        if (Files.isDirectory(results)) {
+            try (var paths = Files.list(results)) {
+                paths.filter(App::isRun).sorted(Comparator.reverseOrder())
+                        .forEach(path -> runs.add(path.toAbsolutePath().normalize().toString()));
+            }
+        }
+    }
+
+    private static boolean isRun(Path path) {
+        return !path.getFileName().toString().startsWith(".")
+                && Files.isRegularFile(path.resolve("run.properties"))
+                && Files.isRegularFile(path.resolve("scores.csv"))
+                && Files.isRegularFile(path.resolve("parts.csv"));
+    }
+
+    static List<String> savedAiReports(Path run) throws IOException {
+        Path base = run.toAbsolutePath().normalize().getParent()
+                .resolve(".ai-reviews").resolve(run.getFileName());
+        if (!Files.isDirectory(base) || Files.isSymbolicLink(base) || Files.isSymbolicLink(base.getParent())) {
+            return List.of();
+        }
+        try (var paths = Files.list(base)) {
+            return paths.filter(path -> Files.isDirectory(path) && !Files.isSymbolicLink(path))
+                    .filter(path -> !path.getFileName().toString().startsWith("."))
+                    .map(path -> path.resolve("report.txt"))
+                    .filter(path -> Files.isRegularFile(path) && !Files.isSymbolicLink(path))
+                    .sorted(Comparator.reverseOrder()).map(Path::toString).toList();
+        }
+    }
+
+    static List<String> studentNames(String csv) {
+        List<List<String>> rows = parseCsv(csv);
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        int column = rows.get(0).indexOf("username");
+        if (column < 0) {
+            return List.of();
+        }
+        return rows.stream().skip(1).filter(row -> row.size() > column)
+                .map(row -> row.get(column)).filter(value -> !value.isBlank()).distinct().sorted().toList();
+    }
+
+    private static String runAi(Path savedRun, String mode, String student, String context, String hash)
+            throws IOException, InterruptedException {
+        if (!Files.isRegularFile(CLASSES.resolve("ai/AiReviewService.class"))) {
+            compileBackend();
+        }
+        Path scratch = Files.createDirectories(ROOT.resolve("output/ui-ai"));
+        Path contextFile = Files.createTempFile(scratch, "context-", ".txt");
+        Path logFile = Files.createTempFile(scratch, "response-", ".txt");
+        try {
+            Files.writeString(contextFile, context, StandardCharsets.UTF_8);
+            List<String> arguments = aiArguments(savedRun, mode, student, contextFile, hash);
+            return runBackendCommand(arguments, logFile, 200);
+        } finally {
+            Files.deleteIfExists(contextFile);
+            Files.deleteIfExists(logFile);
+        }
+    }
+
+    private static String readAiReport(Path report) throws IOException, InterruptedException {
+        Path scratch = Files.createDirectories(ROOT.resolve("output/ui-ai"));
+        Path logFile = Files.createTempFile(scratch, "history-", ".txt");
+        try {
+            return runBackendCommand(List.of("ai-report", report.toString()), logFile, 30);
+        } finally {
+            Files.deleteIfExists(logFile);
+        }
+    }
+
+    static List<String> aiArguments(Path run, String mode, String student, Path contextFile, String previewHash) {
+        List<String> arguments = new ArrayList<>(List.of("ai-review", "--run", run.toString(),
+                "--mode", mode, "--context-file", contextFile.toString()));
+        if (mode.equals("student")) {
+            arguments.add("--student=" + student);
+        }
+        if (previewHash != null) {
+            arguments.addAll(List.of("--generate", "--preview-hash", previewHash));
+        }
+        return List.copyOf(arguments);
+    }
+
+    static String lineValue(String text, String prefix) {
+        return text.lines().filter(line -> line.startsWith(prefix)).reduce((first, last) -> last)
+                .map(line -> line.substring(prefix.length()).trim()).orElse("");
+    }
+
+    static String readBounded(Path file) throws IOException {
+        try (var input = Files.newInputStream(file)) {
+            byte[] content = input.readNBytes(MAX_TEXT_BYTES + 1);
+            if (content.length > MAX_TEXT_BYTES) {
+                throw new IOException("File exceeds the 2 MiB display limit: " + file.getFileName());
+            }
+            return new String(content, StandardCharsets.UTF_8);
         }
     }
 
@@ -170,27 +453,41 @@ public final class App {
 
         Path logFile = run.resolve("backend.log");
 
-        String java = ProcessHandle.current()
-                .info().command().orElse("java");
-
-        Process process = new ProcessBuilder(
-                java, "-cp", CLASSES.toString(), "Main", "run",
-                "--config", CONFIG.toString(),
+        return runBackendCommand(List.of("run",
                 "--submissions", submissions.toString(),
                 "--testers", testers.toString(),
-                "--results", results.toString())
+                "--results", results.toString()), logFile, 120);
+    }
+
+    private static String runBackendCommand(List<String> arguments, Path logFile, long timeoutSeconds)
+            throws IOException, InterruptedException {
+        String java = Path.of(System.getProperty("java.home"), "bin",
+                System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows")
+                        ? "java.exe" : "java").toString();
+        List<String> command = new ArrayList<>(List.of(java, "-Dfile.encoding=UTF-8",
+                "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-cp", CLASSES.toString(),
+                "Main", "--config", CONFIG.toString()));
+        command.addAll(arguments);
+        Process process = new ProcessBuilder(command)
                 .directory(ROOT.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(logFile.toFile())
                 .start();
 
-        if (!process.waitFor(2, TimeUnit.MINUTES)) {
+        try {
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly();
+                process.waitFor();
+                throw new IOException("Backend operation timed out. Saved grades remain available.");
+            }
+        } catch (InterruptedException e) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
             process.destroyForcibly();
-            process.waitFor();
-            throw new IOException("Backend timed out. See " + logFile);
+            throw e;
         }
 
-        String log = Files.readString(logFile, StandardCharsets.UTF_8);
+        String log = readBounded(logFile);
 
         if (process.exitValue() != 0) {
             throw new IOException("Backend failed:\n" + log);
@@ -200,19 +497,15 @@ public final class App {
     }
 
     private static Path findScores(Path results) throws IOException {
-        // if (!Files.isDirectory(results)) {
-        // throw new IOException("Results directory was not created.");
-        // }
-
         try (var paths = Files.walk(results)) {
             List<Path> files = paths
                     .filter(Files::isRegularFile)
                     .filter(path -> path.getFileName().toString().equals("scores.csv"))
                     .toList();
 
-            // if (files.size() != 1) {
-            // throw new IOException("Expected exactly one scores.csv file.");
-            // }
+            if (files.size() != 1) {
+                throw new IOException("Expected exactly one completed scores.csv file; found " + files.size() + ".");
+            }
 
             return files.get(0);
         }
@@ -319,7 +612,14 @@ public final class App {
             row.add(cell.toString());
             rows.add(List.copyOf(row));
         }
-        return rows;
+        // Match grading.Csv's reversible spreadsheet guard before using usernames as identifiers.
+        return rows.stream().map(values -> values.stream().map(App::unescapeFormula).toList()).toList();
+    }
+
+    private static String unescapeFormula(String value) {
+        return value.length() > 1 && value.charAt(0) == '\''
+                && ("=+-@".indexOf(value.charAt(1)) >= 0 || value.charAt(1) == '\'')
+                ? value.substring(1) : value;
     }
 
     private static String escapeHtml(String value) {
@@ -330,38 +630,94 @@ public final class App {
                 .replace("'", "&#39;");
     }
 
-    private static synchronized String downloadLink(String csv)
-            throws IOException {
+    private static String sessionDownloadLink(String content, String filename, String contentType) throws IOException {
+        String digest;
+        try {
+            digest = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    java.security.MessageDigest.getInstance("SHA-256")
+                            .digest(content.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        String key = "download-" + filename;
+        String previous = Jt.sessionState().getString(key, "");
+        String expectedPrefix = digest + "|";
+        synchronized (App.class) {
+            if (previous.startsWith(expectedPrefix)) {
+                String token = previous.substring(expectedPrefix.length());
+                Download download = DOWNLOADS.get(token);
+                if (download != null && download.expiresAt() > System.currentTimeMillis()) {
+                    return downloadAnchor(token, filename);
+                }
+            }
+            String token = registerDownload(content, filename, contentType);
+            Jt.sessionState().put(key, expectedPrefix + token);
+            return downloadAnchor(token, filename);
+        }
+    }
 
-        LATEST_CSV.set(csv.getBytes(StandardCharsets.UTF_8));
+    // AI-assisted with Codex: unguessable immutable downloads prevent one session replacing another's CSV.
+    static synchronized String downloadLink(String content, String filename, String contentType) throws IOException {
+        return downloadAnchor(registerDownload(content, filename, contentType), filename);
+    }
 
+    private static String registerDownload(String content, String filename, String contentType) throws IOException {
+        if (!filename.matches("[A-Za-z0-9._-]+") || !List.of("text/plain", "text/csv").contains(contentType)) {
+            throw new IOException("Unsupported download format.");
+        }
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_TEXT_BYTES) {
+            throw new IOException("Download exceeds the 2 MiB limit.");
+        }
+        long now = System.currentTimeMillis();
+        DOWNLOADS.values().removeIf(value -> value.expiresAt() <= now);
+        while (DOWNLOADS.size() >= MAX_DOWNLOADS) {
+            DOWNLOADS.remove(DOWNLOADS.keySet().iterator().next());
+        }
         if (downloadServer == null) {
-            downloadServer = HttpServer.create(
-                    new InetSocketAddress("127.0.0.1", 0), 0);
-
-            downloadServer.createContext("/scores.csv", exchange -> {
-                byte[] content = LATEST_CSV.get();
-
-                exchange.getResponseHeaders().set(
-                        "Content-Type", "text/csv; charset=UTF-8");
-                exchange.getResponseHeaders().set(
-                        "Content-Disposition",
-                        "attachment; filename=\"scores.csv\"");
-
-                exchange.sendResponseHeaders(200, content.length);
-
-                try (OutputStream output = exchange.getResponseBody()) {
-                    output.write(content);
+            downloadServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            downloadServer.createContext("/download/", exchange -> {
+                Download value;
+                String token = exchange.getRequestURI().getPath().substring("/download/".length());
+                synchronized (App.class) {
+                    value = DOWNLOADS.get(token);
+                }
+                if (!exchange.getRequestMethod().equals("GET") || value == null
+                        || value.expiresAt() <= System.currentTimeMillis()) {
+                    exchange.sendResponseHeaders(404, -1);
+                    exchange.close();
+                    return;
+                }
+                exchange.getResponseHeaders().set("Content-Type", value.contentType() + "; charset=UTF-8");
+                exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + value.filename() + "\"");
+                exchange.getResponseHeaders().set("Cache-Control", "no-store");
+                exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+                exchange.sendResponseHeaders(200, value.content().length);
+                try (var output = exchange.getResponseBody()) {
+                    output.write(value.content());
                 } finally {
                     exchange.close();
                 }
             });
-
             downloadServer.start();
         }
-
-        return "<a href='http://127.0.0.1:"
-                + downloadServer.getAddress().getPort()
-                + "/scores.csv'>Download scores.csv</a>";
+        String token = UUID.randomUUID().toString();
+        DOWNLOADS.put(token, new Download(bytes, filename, contentType, now + DOWNLOAD_LIFETIME_MILLIS));
+        return token;
     }
+
+    private static String downloadAnchor(String token, String filename) {
+        return "<a href='http://127.0.0.1:" + downloadServer.getAddress().getPort()
+                + "/download/" + token + "'>Download " + escapeHtml(filename) + "</a>";
+    }
+
+    static synchronized void stopDownloads() {
+        if (downloadServer != null) {
+            downloadServer.stop(0);
+            downloadServer = null;
+        }
+        DOWNLOADS.clear();
+    }
+
+    private record Download(byte[] content, String filename, String contentType, long expiresAt) { }
 }
