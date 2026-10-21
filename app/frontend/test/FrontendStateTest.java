@@ -7,7 +7,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Comparator;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** AI-assisted with Codex: verifies the frontend's saved-run and explicit AI-request boundaries. */
 public final class FrontendStateTest {
@@ -55,6 +58,8 @@ public final class FrontendStateTest {
             URI absent = uri.resolve("/download/00000000-0000-0000-0000-000000000000");
             check(client.send(HttpRequest.newBuilder(absent).GET().build(), HttpResponse.BodyHandlers.ofString())
                     .statusCode() == 404, "unknown download tokens expose no content");
+            checkGeneratedCsvReports(root, client);
+            checkMissingReportMetadata(root);
 
             String scope = App.selectionKey(saved, "student", "amy", "context");
             check(!scope.equals(App.selectionKey(upload, "student", "amy", "context"))
@@ -103,6 +108,108 @@ public final class FrontendStateTest {
                 }
             }
         }
+    }
+
+    // AI-assisted with Codex: saved reports must download unchanged, including CSV formatting and partial-run gaps.
+    private static void checkGeneratedCsvReports(Path root, HttpClient client) throws Exception {
+        Path run = fixtureRun(root.resolve("generated-reports-one"));
+        Map<String, String> originals = new LinkedHashMap<>();
+        originals.put("scores.csv", "\uFEFFusername,total\r\namy,18.5\r\n");
+        originals.put("diagnostics.csv", "username,message\r\namy,\"Missing file, checked twice\"\r\n");
+        originals.put("parts.csv", "username,part,notes\namy,Q1a,\"café 测试\"\n");
+        originals.put("tests.csv", "username,test,output\r\namy,example,\"first line\r\nsecond \"\"quoted\"\" line\"\r\n");
+        originals.put("arrangement-report.csv", "username,source,status\namy,\"folder, with comma/Main.java\",COPIED\n");
+        for (Map.Entry<String, String> original : originals.entrySet()) {
+            Files.writeString(run.resolve(original.getKey()), original.getValue(), StandardCharsets.UTF_8);
+        }
+
+        List<App.GeneratedCsvReport> reports = App.generatedCsvReports(run);
+        check(reports.stream().map(App.GeneratedCsvReport::filename).toList().equals(List.copyOf(originals.keySet())),
+                "generated report downloads include all five files with scores first");
+        for (App.GeneratedCsvReport report : reports) {
+            byte[] expected = Files.readAllBytes(run.resolve(report.filename()));
+            check(report.available() && report.error().isEmpty()
+                            && Arrays.equals(report.content().getBytes(StandardCharsets.UTF_8), expected),
+                    report.filename() + " preserves the saved UTF-8 CSV without rewriting formatting");
+            String link = App.downloadLink(report.content(), report.filename(), "text/csv");
+            URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("'>Download")));
+            var response = client.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+            check(response.statusCode() == 200 && Arrays.equals(response.body(), expected)
+                            && response.headers().firstValue("Content-Disposition").orElse("")
+                                    .contains(report.filename()),
+                    report.filename() + " downloads its exact saved bytes with the correct filename");
+        }
+
+        Path otherRun = fixtureRun(root.resolve("generated-reports-two"));
+        String otherScores = "username,total\r\nbob,7\r\n";
+        Files.writeString(otherRun.resolve("scores.csv"), otherScores, StandardCharsets.UTF_8);
+        App.GeneratedCsvReport other = reportNamed(App.generatedCsvReports(otherRun), "scores.csv");
+        check(other.available() && other.content().equals(otherScores)
+                        && reportNamed(reports, "scores.csv").content().equals(originals.get("scores.csv")),
+                "changing the selected run reads that run's scores without replacing previous report content");
+
+        Files.delete(run.resolve("diagnostics.csv"));
+        Files.write(run.resolve("tests.csv"), new byte[2 * 1024 * 1024 + 1]);
+        Files.delete(run.resolve("parts.csv"));
+        Files.createDirectory(run.resolve("parts.csv"));
+        List<App.GeneratedCsvReport> partial = App.generatedCsvReports(run);
+        for (String filename : List.of("diagnostics.csv", "tests.csv", "parts.csv")) {
+            App.GeneratedCsvReport unavailable = reportNamed(partial, filename);
+            check(!unavailable.available() && !unavailable.error().isBlank()
+                            && (unavailable.content() == null || unavailable.content().isEmpty()),
+                    filename + " is reported unavailable rather than offered as a fabricated empty CSV");
+        }
+        check(reportNamed(partial, "tests.csv").error().contains("2 MiB"),
+                "an oversized CSV explains the display/download size limit");
+        check(List.of("scores.csv", "arrangement-report.csv").stream().allMatch(filename -> {
+            App.GeneratedCsvReport available = reportNamed(partial, filename);
+            return available.available() && available.content().equals(originals.get(filename));
+        }), "missing, unreadable and oversized reports do not hide the other saved CSV downloads");
+    }
+
+    private static App.GeneratedCsvReport reportNamed(List<App.GeneratedCsvReport> reports, String filename) {
+        return reports.stream().filter(report -> report.filename().equals(filename)).findFirst().orElseThrow();
+    }
+
+    private static void checkMissingReportMetadata(Path root) throws Exception {
+        Path versionTwo = fixtureRun(root.resolve("reports-version-two"));
+        Path versionThree = fixtureRun(root.resolve("reports-version-three"));
+        Files.writeString(versionTwo.resolve("run.properties"), "storage.version=2\n");
+        Files.writeString(versionThree.resolve("run.properties"), "storage.version=3\n");
+        List<App.GeneratedCsvReport> older = App.generatedCsvReports(versionTwo);
+        List<App.GeneratedCsvReport> current = App.generatedCsvReports(versionThree);
+        check(reportNamed(older, "diagnostics.csv").error().contains("not recorded")
+                        && reportNamed(current, "diagnostics.csv").error().contains("Expected report is missing"),
+                "missing diagnostics distinguishes older runs from an incomplete current run");
+        check(List.of(older, current).stream().allMatch(reports ->
+                        reportNamed(reports, "tests.csv").error().contains("Expected report is missing")),
+                "both version two and version three require their individual test report");
+
+        Files.writeString(versionThree.resolve("run.properties"),
+                "storage.version=3\narrangement.report=arrangement-report.csv\n");
+        check(reportNamed(current, "arrangement-report.csv").error().contains("not recorded")
+                        && reportNamed(App.generatedCsvReports(versionThree), "arrangement-report.csv")
+                                .error().contains("Expected report is missing"),
+                "an optional arrangement report becomes required when the run declares it");
+
+        Files.writeString(versionThree.resolve("run.properties"), "storage.version=99\n");
+        Files.delete(versionTwo.resolve("run.properties"));
+        check(reportNamed(App.generatedCsvReports(versionThree), "diagnostics.csv").error().contains("not recognised")
+                        && reportNamed(App.generatedCsvReports(versionTwo), "diagnostics.csv").error()
+                                .contains("metadata could not be read"),
+                "unknown or unreadable metadata does not claim that a missing report was intentionally omitted");
+
+        Path oversizedScores = fixtureRun(root.resolve("reports-oversized-scores"));
+        for (String filename : List.of("diagnostics.csv", "parts.csv", "tests.csv", "arrangement-report.csv")) {
+            Files.writeString(oversizedScores.resolve(filename), "username,value\namy,example\n");
+        }
+        Files.write(oversizedScores.resolve("scores.csv"), new byte[2 * 1024 * 1024 + 1]);
+        List<App.GeneratedCsvReport> reports = App.generatedCsvReports(oversizedScores);
+        check(!reportNamed(reports, "scores.csv").available()
+                        && reportNamed(reports, "scores.csv").error().contains("2 MiB")
+                        && reports.stream().filter(report -> !report.filename().equals("scores.csv"))
+                                .allMatch(App.GeneratedCsvReport::available),
+                "an oversized primary scores file leaves all four supporting reports available");
     }
 
     private static Path fixtureRun(Path path) throws IOException {

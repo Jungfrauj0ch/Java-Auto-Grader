@@ -114,16 +114,32 @@ java -jar javelit.jar run app/frontend/App.java
 ```
 
 1. Upload the **Student Submissions** and **Tester Files** folders.
-2. Optionally upload the supplied `IS442-ScoreSheet.csv` under **Course scoresheet template**
-   (one CSV, up to 2 MiB).
-3. Click **Run Batch Grading**. Once grading succeeds, the course template is filled
-   automatically from that completed run's final marks, including any configured penalties.
-4. Review the export details and warnings, then click **Download course-scoresheet.csv**.
-   **Download scores.csv** remains the separate detailed grading report.
+2. Click **Run Batch Grading**. The completed run automatically saves its CSV reports.
+3. Under **CSV reports**, download the reports you need. No scoresheet upload is required.
 
-To export an existing run or retry with a corrected template, select **Saved grading run**,
-upload the template, and click **Fill course scoresheet for selected run**. This does not
-execute student code again. Changing the run, replacing/removing the upload, clicking
+| Download | Contents |
+| --- | --- |
+| `scores.csv` | Per-part and per-question marks, penalties, final totals, maximum marks and review flags |
+| `diagnostics.csv` | Anomalies and errors across the grading run |
+| `parts.csv` | Marks, status and remarks for each question part |
+| `tests.csv` | Individual test outcomes with expected and actual output |
+| `arrangement-report.csv` | Submission structure checks and automatic corrections |
+
+The same downloads are available when selecting an existing **Saved grading run**. Files
+are served as saved, with their original CSV formatting and formula guards. An unavailable
+report is explained separately and does not hide other downloads. Older runs may not have
+all supporting reports; missing files expected by a newer run are identified as missing.
+The local frontend limits each report download to 2 MiB; a larger report remains available
+in the saved run folder and is never silently truncated.
+
+**Optional roster export:** open the collapsed **Optional: export using an existing course
+scoresheet** section below the marks overview. Upload `IS442-ScoreSheet.csv` (one CSV, up
+to 2 MiB), then click **Fill course scoresheet for selected run**. The template, validation
+messages and **Download course-scoresheet.csv** link all stay inside this section. This
+section starts collapsed and stays open through actions while a template is uploaded.
+Filling a template does not execute student code again. If a template is uploaded before starting a new batch,
+its completed copy is prepared automatically afterward in the same optional section.
+Changing the run, replacing/removing the upload, clicking
 **Clear scoresheet template**, or starting a new attempt clears the previous course download.
 
 The original template and saved grading results remain unchanged. Identity cells, row order,
@@ -135,7 +151,8 @@ results available. After a browser session ends, upload the template again to ex
 saved run. See [course export rules](#course-scoresheet-export) for the full validation policy.
 
 Run `.\test-frontend.bat` (or `./test-frontend.sh`) to compile the backend and check the
-frontend state helpers, real saved-run course exports and CSV download responses.
+frontend state helpers, generated report downloads, real saved-run course exports and
+CSV download responses.
 
 ## Grading rules
 

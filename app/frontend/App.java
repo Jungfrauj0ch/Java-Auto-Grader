@@ -4,6 +4,7 @@
 import com.sun.net.httpserver.HttpServer;
 import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
 import io.javelit.core.Jt;
+import io.javelit.core.JtContainer;
 import io.javelit.core.JtUploadedFile;
 import io.javelit.datastructure.TypedMap;
 
@@ -43,6 +44,8 @@ public final class App {
     public static void main(String[] args) {
 
         Jt.title("Java Auto-Grader").use();
+        Jt.text("Upload submissions and tester files, then run batch grading to generate CSV reports "
+                + "with marks, test results, and anomalies.").use();
 
         var columns = Jt.columns(2).use();
 
@@ -60,37 +63,41 @@ public final class App {
                         .acceptMultipleFiles(MultipleFiles.DIRECTORY)
                         .use(columns.col(1)));
 
-        JtUploadedFile scoresheetTemplate = scoresheetTemplateUpload();
-
         Jt.header("Grading Results").use();
 
         if (Jt.button("Run Batch Grading").use()) {
-            grade(submissions, testers, scoresheetTemplate);
+            grade(submissions, testers);
         }
         String gradingError = Jt.sessionState().getString("grading-error", "");
         if (!gradingError.isEmpty()) {
             Jt.error(gradingError).use();
         }
-        showSavedRuns(scoresheetTemplate);
+        showSavedRuns();
     }
 
     // AI-assisted with Codex: use the widget's current value so removing a template removes its export.
-    private static JtUploadedFile scoresheetTemplateUpload() {
+    private static JtUploadedFile scoresheetTemplateUpload(JtContainer container) {
         TypedMap state = Jt.sessionState();
-        Jt.header("Course Scoresheet Template (optional)").use();
         Jt.text("Upload the course CSV, such as IS442-ScoreSheet.csv. After grading, its student rows are "
                 + "filled automatically from the saved marks and a completed copy is available to download. "
-                + "You can also fill a template from a previously saved run below. The original is preserved. "
-                + "Course templates must be no larger than 2 MiB.").use();
+                + "For an existing run, use the fill button below. The original is preserved. "
+                + "Course templates must be no larger than 2 MiB.").use(container);
         List<JtUploadedFile> uploads = Jt.fileUploader("Course scoresheet template")
                 .type(List.of(".csv")).acceptMultipleFiles(MultipleFiles.FALSE)
                 .help("One CSV file, up to 2 MiB. Use the supplied course format and matching student identifiers.")
-                .key("course-template-" + state.getString("course-template-version", "initial")).use();
+                .key("course-template-" + state.getString("course-template-version", "initial")).use(container);
         boolean hasUpload = uploads != null && !uploads.isEmpty();
-        if (Jt.button("Clear scoresheet template").disabled(!hasUpload).use()) {
+        if (Jt.button("Clear scoresheet template").disabled(!hasUpload).use(container)) {
             state.put("course-template-version", UUID.randomUUID().toString());
+            state.remove("scoresheet-export-active");
             clearScoresheetState(state);
             state.remove("scoresheet-selection");
+            Jt.rerun();
+            return null;
+        }
+        // Javelit rebuilds expanders on each rerun. Keep this optional section open while it has an upload.
+        if (state.getBoolean("scoresheet-export-active", false) != hasUpload) {
+            state.put("scoresheet-export-active", hasUpload);
             Jt.rerun();
             return null;
         }
@@ -110,7 +117,7 @@ public final class App {
             clearScoresheetState(state);
             state.remove("scoresheet-selection");
             Jt.error("Course scoresheet template cannot be used: " + e.getMessage()
-                    + " Grading remains available.").use();
+                    + " Grading remains available.").use(container);
             return null;
         }
     }
@@ -144,10 +151,10 @@ public final class App {
 
     private static void grade(
             List<JtUploadedFile> submissions,
-            List<JtUploadedFile> testers,
-            JtUploadedFile scoresheetTemplate) {
+            List<JtUploadedFile> testers) {
 
         clearScoresheetState(Jt.sessionState());
+        Jt.sessionState().remove("scoresheet-auto-run");
         try {
             if (submissions.isEmpty() || testers.isEmpty()) {
                 throw new IOException("Choose both submission files and tester files before grading.");
@@ -173,9 +180,8 @@ public final class App {
             state.put("latest-run", scores.getParent().toAbsolutePath().normalize().toString());
             state.put("backend-log", log);
             state.remove("grading-error");
-            if (scoresheetTemplate != null) {
-                fillCourseScoresheet(scores.getParent(), scoresheetTemplate);
-            }
+            // The optional uploader is rendered below the generated reports, so resolve it afterward.
+            state.put("scoresheet-auto-run", scores.getParent().toAbsolutePath().normalize().toString());
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -187,14 +193,15 @@ public final class App {
     }
 
     // AI-assisted with Codex: completed results survive every Javelit widget rerun.
-    private static void showSavedRuns(JtUploadedFile scoresheetTemplate) {
+    private static void showSavedRuns() {
         try {
             TypedMap state = Jt.sessionState();
             String latest = state.getString("latest-run", "");
             List<String> runs = savedRuns(ROOT, CONFIG, latest);
             if (runs.isEmpty()) {
-                Jt.info("Run batch grading to view results and use the AI review tools. Existing completed runs also appear here.")
+                Jt.info("Run batch grading to generate your CSV reports. Existing completed runs also appear here.")
                         .use();
+                showOptionalScoresheet(null);
                 return;
             }
             String selected = Jt.selectbox("Saved grading run", runs)
@@ -205,25 +212,115 @@ public final class App {
                 return;
             }
             Path folder = Path.of(selected);
-            String csv = readBounded(folder.resolve("scores.csv"));
-            Jt.html(scoresTable(csv)).width("stretch").use();
-            Jt.html(sessionDownloadLink(csv, "scores.csv", "text/csv")).use();
+            List<GeneratedCsvReport> reports = generatedCsvReports(folder);
+            showGeneratedCsvReports(reports);
+            GeneratedCsvReport scores = reports.get(0);
+            if (scores.available()) {
+                Jt.subheader("Marks overview").use();
+                Jt.html(scoresTable(scores.content())).width("stretch").use();
+            }
             if (selected.equals(latest) && !state.getString("backend-log", "").isEmpty()) {
                 var details = Jt.expander("Backend output").use();
                 Jt.code(state.getString("backend-log")).language("text").wrapLines(true).use(details);
             }
-            showCourseScoresheet(folder, scoresheetTemplate);
-            showAiReview(folder, csv);
+            showOptionalScoresheet(folder);
+            if (scores.available()) {
+                showAiReview(folder, scores.content());
+            }
         } catch (IOException | IllegalArgumentException e) {
             Jt.error("Could not open saved results: " + e.getMessage()).use();
         }
     }
 
-    private static void showCourseScoresheet(Path run, JtUploadedFile template) {
-        Jt.subheader("Course scoresheet export").use();
+    private static void showGeneratedCsvReports(List<GeneratedCsvReport> reports) {
+        Jt.subheader("CSV reports").use();
+        Jt.text("Download the reports saved automatically for the selected grading run.")
+                .use();
+        var columns = Jt.columns(2).key("csv-report-columns").use();
+        for (int i = 0; i < reports.size(); i++) {
+            GeneratedCsvReport report = reports.get(i);
+            JtContainer column = columns.col(i % 2);
+            Jt.text(report.description()).use(column);
+            if (!report.available()) {
+                Jt.warning(report.filename() + ": " + report.error()).use(column);
+                continue;
+            }
+            try {
+                Jt.html(sessionDownloadLink(report.content(), report.filename(), "text/csv")).use(column);
+            } catch (IOException e) {
+                Jt.warning("Could not prepare " + report.filename() + ": " + e.getMessage()).use(column);
+            }
+        }
+    }
+
+    // AI-assisted with Codex: download saved reports unchanged; isolate missing or oversized files.
+    static List<GeneratedCsvReport> generatedCsvReports(Path run) {
+        List<String> filenames = List.of("scores.csv", "diagnostics.csv", "parts.csv", "tests.csv", "arrangement-report.csv");
+        List<String> descriptions = List.of("Marks and totals, including penalties",
+                "Anomalies and errors across the grading run", "Marks and status for each question part",
+                "Individual test outcomes, expected and actual output", "Submission structure and automatic corrections");
+        List<GeneratedCsvReport> reports = new ArrayList<>();
+        for (int i = 0; i < filenames.size(); i++) {
+            String filename = filenames.get(i);
+            try {
+                String content = readBounded(run.resolve(filename));
+                reports.add(new GeneratedCsvReport(filename, descriptions.get(i), content, ""));
+            } catch (IOException e) {
+                String message = Files.notExists(run.resolve(filename))
+                        ? missingCsvReportMessage(run, filename) : "Could not read this report: " + e.getMessage();
+                reports.add(new GeneratedCsvReport(filename, descriptions.get(i), "", message));
+            }
+        }
+        return List.copyOf(reports);
+    }
+
+    private static String missingCsvReportMessage(Path run, String filename) {
+        Properties metadata = new Properties();
+        try (var reader = Files.newBufferedReader(run.resolve("run.properties"), StandardCharsets.UTF_8)) {
+            metadata.load(reader);
+        } catch (IOException | IllegalArgumentException e) {
+            return "File is missing. The saved run's metadata could not be read.";
+        }
+        String version = metadata.getProperty("storage.version", "");
+        if (!version.isEmpty() && !version.equals("2") && !version.equals("3")) {
+            return "File is missing and the saved-run format is not recognised. Check the run or grade again.";
+        }
+        boolean expected = switch (filename) {
+            case "scores.csv", "parts.csv" -> true;
+            case "tests.csv" -> version.equals("2") || version.equals("3");
+            case "diagnostics.csv" -> version.equals("3") || metadata.containsKey("diagnostics.csv");
+            case "arrangement-report.csv" -> metadata.containsKey("arrangement.report");
+            default -> false;
+        };
+        return expected ? "Expected report is missing from this saved run. Restore the report or grade again."
+                : "This report was not recorded for this run. Grade again to generate it.";
+    }
+
+    record GeneratedCsvReport(String filename, String description, String content, String error) {
+        boolean available() { return error.isEmpty(); }
+    }
+
+    private static void showOptionalScoresheet(Path run) {
+        TypedMap state = Jt.sessionState();
+        JtContainer container = Jt.expander("Optional: export using an existing course scoresheet")
+                .expanded(state.getBoolean("scoresheet-export-active", false)).key("optional-course-export").use();
+        JtUploadedFile template = scoresheetTemplateUpload(container);
+        String automaticRun = state.getString("scoresheet-auto-run", "");
+        state.remove("scoresheet-auto-run");
+        if (run == null) {
+            Jt.info("You can upload a template now. Its completed copy becomes available after batch grading.")
+                    .use(container);
+            return;
+        }
+        if (template != null && run.toAbsolutePath().normalize().toString().equals(automaticRun)) {
+            fillCourseScoresheet(run, template);
+        }
+        showCourseScoresheet(run, template, container);
+    }
+
+    private static void showCourseScoresheet(Path run, JtUploadedFile template, JtContainer container) {
         if (template == null) {
-            Jt.info("Upload a course scoresheet template above to download completed final marks for this run. "
-                    + "The scores.csv download contains the separate detailed grading results.").use();
+            Jt.info("Upload a template here to place final marks into its existing student rows.").use(container);
             return;
         }
         TypedMap state = Jt.sessionState();
@@ -233,25 +330,25 @@ public final class App {
             state.put("scoresheet-selection", selection);
         }
         Jt.text("Uses the entire selected run. Unmatched roster rows retain their existing marks; review any "
-                + "warnings before importing the completed CSV.").use();
-        if (Jt.button("Fill course scoresheet for selected run").key("fill-course-scoresheet").use()) {
+                + "warnings before importing the completed CSV.").use(container);
+        if (Jt.button("Fill course scoresheet for selected run").key("fill-course-scoresheet").use(container)) {
             fillCourseScoresheet(run, template);
         }
         String error = state.getString("scoresheet-error", "");
         if (!error.isEmpty()) {
             Jt.error("Course scoresheet export failed. Saved grading results remain available. "
-                    + "Correct the template or choose another run, then retry.").use();
-            Jt.code(error).language("text").wrapLines(true).height(320).use();
+                    + "Correct the template or choose another run, then retry.").use(container);
+            Jt.code(error).language("text").wrapLines(true).height(320).use(container);
         }
         String csv = state.getString("scoresheet-csv", "");
         if (!csv.isEmpty()) {
             Jt.success("Course scoresheet prepared for the selected run. Review the export details before importing it.")
-                    .use();
-            Jt.code(state.getString("scoresheet-log", "")).language("text").wrapLines(true).height(320).use();
+                    .use(container);
+            Jt.code(state.getString("scoresheet-log", "")).language("text").wrapLines(true).height(320).use(container);
             try {
-                Jt.html(sessionDownloadLink(csv, "course-scoresheet.csv", "text/csv")).use();
+                Jt.html(sessionDownloadLink(csv, "course-scoresheet.csv", "text/csv")).use(container);
             } catch (IOException e) {
-                Jt.error("Could not prepare course scoresheet download: " + e.getMessage()).use();
+                Jt.error("Could not prepare course scoresheet download: " + e.getMessage()).use(container);
             }
         }
     }
