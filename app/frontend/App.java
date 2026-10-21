@@ -60,16 +60,59 @@ public final class App {
                         .acceptMultipleFiles(MultipleFiles.DIRECTORY)
                         .use(columns.col(1)));
 
+        JtUploadedFile scoresheetTemplate = scoresheetTemplateUpload();
+
         Jt.header("Grading Results").use();
 
         if (Jt.button("Run Batch Grading").use()) {
-            grade(submissions, testers);
+            grade(submissions, testers, scoresheetTemplate);
         }
         String gradingError = Jt.sessionState().getString("grading-error", "");
         if (!gradingError.isEmpty()) {
             Jt.error(gradingError).use();
         }
-        showSavedRuns();
+        showSavedRuns(scoresheetTemplate);
+    }
+
+    // AI-assisted with Codex: use the widget's current value so removing a template removes its export.
+    private static JtUploadedFile scoresheetTemplateUpload() {
+        TypedMap state = Jt.sessionState();
+        Jt.header("Course Scoresheet Template (optional)").use();
+        Jt.text("Upload the course CSV, such as IS442-ScoreSheet.csv. After grading, its student rows are "
+                + "filled automatically from the saved marks and a completed copy is available to download. "
+                + "You can also fill a template from a previously saved run below. The original is preserved. "
+                + "Course templates must be no larger than 2 MiB.").use();
+        List<JtUploadedFile> uploads = Jt.fileUploader("Course scoresheet template")
+                .type(List.of(".csv")).acceptMultipleFiles(MultipleFiles.FALSE)
+                .help("One CSV file, up to 2 MiB. Use the supplied course format and matching student identifiers.")
+                .key("course-template-" + state.getString("course-template-version", "initial")).use();
+        boolean hasUpload = uploads != null && !uploads.isEmpty();
+        if (Jt.button("Clear scoresheet template").disabled(!hasUpload).use()) {
+            state.put("course-template-version", UUID.randomUUID().toString());
+            clearScoresheetState(state);
+            state.remove("scoresheet-selection");
+            Jt.rerun();
+            return null;
+        }
+        if (!hasUpload) {
+            clearScoresheetState(state);
+            state.remove("scoresheet-selection");
+            return null;
+        }
+        try {
+            if (uploads.size() != 1) {
+                throw new IOException("Choose exactly one course scoresheet CSV.");
+            }
+            JtUploadedFile template = uploads.get(0);
+            validateScoresheetTemplate(template.filename(), template.content());
+            return template;
+        } catch (IOException e) {
+            clearScoresheetState(state);
+            state.remove("scoresheet-selection");
+            Jt.error("Course scoresheet template cannot be used: " + e.getMessage()
+                    + " Grading remains available.").use();
+            return null;
+        }
     }
 
     private static List<JtUploadedFile> remember(
@@ -101,8 +144,10 @@ public final class App {
 
     private static void grade(
             List<JtUploadedFile> submissions,
-            List<JtUploadedFile> testers) {
+            List<JtUploadedFile> testers,
+            JtUploadedFile scoresheetTemplate) {
 
+        clearScoresheetState(Jt.sessionState());
         try {
             if (submissions.isEmpty() || testers.isEmpty()) {
                 throw new IOException("Choose both submission files and tester files before grading.");
@@ -128,6 +173,9 @@ public final class App {
             state.put("latest-run", scores.getParent().toAbsolutePath().normalize().toString());
             state.put("backend-log", log);
             state.remove("grading-error");
+            if (scoresheetTemplate != null) {
+                fillCourseScoresheet(scores.getParent(), scoresheetTemplate);
+            }
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -139,7 +187,7 @@ public final class App {
     }
 
     // AI-assisted with Codex: completed results survive every Javelit widget rerun.
-    private static void showSavedRuns() {
+    private static void showSavedRuns(JtUploadedFile scoresheetTemplate) {
         try {
             TypedMap state = Jt.sessionState();
             String latest = state.getString("latest-run", "");
@@ -164,10 +212,79 @@ public final class App {
                 var details = Jt.expander("Backend output").use();
                 Jt.code(state.getString("backend-log")).language("text").wrapLines(true).use(details);
             }
+            showCourseScoresheet(folder, scoresheetTemplate);
             showAiReview(folder, csv);
         } catch (IOException | IllegalArgumentException e) {
             Jt.error("Could not open saved results: " + e.getMessage()).use();
         }
+    }
+
+    private static void showCourseScoresheet(Path run, JtUploadedFile template) {
+        Jt.subheader("Course scoresheet export").use();
+        if (template == null) {
+            Jt.info("Upload a course scoresheet template above to download completed final marks for this run. "
+                    + "The scores.csv download contains the separate detailed grading results.").use();
+            return;
+        }
+        TypedMap state = Jt.sessionState();
+        String selection = scoresheetSelectionKey(run, template.filename(), template.content());
+        if (!selection.equals(state.getString("scoresheet-selection", ""))) {
+            clearScoresheetState(state);
+            state.put("scoresheet-selection", selection);
+        }
+        Jt.text("Uses the entire selected run. Unmatched roster rows retain their existing marks; review any "
+                + "warnings before importing the completed CSV.").use();
+        if (Jt.button("Fill course scoresheet for selected run").key("fill-course-scoresheet").use()) {
+            fillCourseScoresheet(run, template);
+        }
+        String error = state.getString("scoresheet-error", "");
+        if (!error.isEmpty()) {
+            Jt.error("Course scoresheet export failed. Saved grading results remain available. "
+                    + "Correct the template or choose another run, then retry.").use();
+            Jt.code(error).language("text").wrapLines(true).height(320).use();
+        }
+        String csv = state.getString("scoresheet-csv", "");
+        if (!csv.isEmpty()) {
+            Jt.success("Course scoresheet prepared for the selected run. Review the export details before importing it.")
+                    .use();
+            Jt.code(state.getString("scoresheet-log", "")).language("text").wrapLines(true).height(320).use();
+            try {
+                Jt.html(sessionDownloadLink(csv, "course-scoresheet.csv", "text/csv")).use();
+            } catch (IOException e) {
+                Jt.error("Could not prepare course scoresheet download: " + e.getMessage()).use();
+            }
+        }
+    }
+
+    // AI-assisted with Codex: export failure is independent of grading and must never leave an old download visible.
+    private static void fillCourseScoresheet(Path run, JtUploadedFile template) {
+        TypedMap state = Jt.sessionState();
+        clearScoresheetState(state);
+        state.put("scoresheet-selection", scoresheetSelectionKey(run, template.filename(), template.content()));
+        try {
+            CourseScoresheet exported = exportCourseScoresheet(run, template.filename(), template.content());
+            state.put("scoresheet-csv", exported.csv());
+            state.put("scoresheet-log", exported.log());
+        } catch (IOException e) {
+            state.put("scoresheet-error", e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            state.put("scoresheet-error", "Course scoresheet export interrupted. Retry from this saved run.");
+        }
+    }
+
+    private static void clearScoresheetState(TypedMap state) {
+        state.remove("scoresheet-csv");
+        state.remove("scoresheet-log");
+        state.remove("scoresheet-error");
+        String previous = state.getString("download-course-scoresheet.csv", "");
+        int delimiter = previous.indexOf('|');
+        if (delimiter >= 0) {
+            synchronized (App.class) {
+                DOWNLOADS.remove(previous.substring(delimiter + 1));
+            }
+        }
+        state.remove("download-course-scoresheet.csv");
     }
 
     private static void showAiReview(Path folder, String csv) {
@@ -356,6 +473,86 @@ public final class App {
                 .map(row -> row.get(column)).filter(value -> !value.isBlank()).distinct().sorted().toList();
     }
 
+    static void validateScoresheetTemplate(String filename, byte[] templateBytes) throws IOException {
+        if (filename == null || !filename.toLowerCase(Locale.ROOT).endsWith(".csv")) {
+            throw new IOException("The template must be a .csv file.");
+        }
+        if (templateBytes == null || templateBytes.length == 0) {
+            throw new IOException("The template is empty.");
+        }
+        if (templateBytes.length > MAX_TEXT_BYTES) {
+            throw new IOException("The template exceeds the 2 MiB upload limit.");
+        }
+    }
+
+    static String scoresheetSelectionKey(Path run, String filename, byte[] templateBytes) {
+        try {
+            String digest = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(templateBytes));
+            return run.toAbsolutePath().normalize() + "\u0000" + filename + "\u0000" + digest;
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static List<String> scoresheetArguments(Path run, Path template, Path destination) {
+        return List.of("export-scoresheet", destination.toAbsolutePath().normalize().toString(),
+                "--run", run.toAbsolutePath().normalize().toString(),
+                "--template", template.toAbsolutePath().normalize().toString());
+    }
+
+    // AI-assisted with Codex: the existing exporter owns matching, totals, validation and protected-path checks.
+    static CourseScoresheet exportCourseScoresheet(Path savedRun, String filename, byte[] templateBytes)
+            throws IOException, InterruptedException {
+        validateScoresheetTemplate(filename, templateBytes);
+        byte[] snapshot = templateBytes.clone();
+        if (!Files.isRegularFile(CLASSES.resolve("report/scoresheet/ScoresheetExporter.class"))) {
+            compileBackend();
+        }
+        Path scratch = Files.createTempDirectory(
+                Files.createDirectories(ROOT.resolve("output/ui-scoresheets")), "export-");
+        Path template = scratch.resolve("template.csv");
+        Path destination = scratch.resolve("course-scoresheet.csv");
+        Path logFile = scratch.resolve("export.log");
+        Throwable failure = null;
+        try {
+            Files.write(template, snapshot);
+            String log = runBackendCommand(scoresheetArguments(savedRun, template, destination), logFile, 30);
+            return new CourseScoresheet(readBounded(destination), log);
+        } catch (IOException | InterruptedException | RuntimeException | Error e) {
+            failure = e;
+            throw e;
+        } finally {
+            cleanupScoresheetFiles(failure, template, destination, logFile, scratch);
+        }
+    }
+
+    // AI-assisted with Codex: one locked file must not skip other cleanup or hide the original interruption.
+    static void cleanupScoresheetFiles(Throwable primaryFailure, Path... paths) throws IOException {
+        IOException cleanupFailure = null;
+        for (Path path : paths) {
+            try {
+                Files.deleteIfExists(path);
+            } catch (IOException | RuntimeException e) {
+                IOException failure = e instanceof IOException io ? io : new IOException("Could not remove " + path, e);
+                if (cleanupFailure == null) {
+                    cleanupFailure = failure;
+                } else {
+                    cleanupFailure.addSuppressed(failure);
+                }
+            }
+        }
+        if (cleanupFailure != null) {
+            if (primaryFailure != null) {
+                primaryFailure.addSuppressed(cleanupFailure);
+            } else {
+                throw cleanupFailure;
+            }
+        }
+    }
+
+    record CourseScoresheet(String csv, String log) { }
+
     private static String runAi(Path savedRun, String mode, String student, String context, String hash)
             throws IOException, InterruptedException {
         if (!Files.isRegularFile(CLASSES.resolve("ai/AiReviewService.class"))) {
@@ -482,8 +679,7 @@ public final class App {
                 throw new IOException("Backend operation timed out. Saved grades remain available.");
             }
         } catch (InterruptedException e) {
-            process.descendants().forEach(ProcessHandle::destroyForcibly);
-            process.destroyForcibly();
+            stopBackendAfterInterruption(process, e);
             throw e;
         }
 
@@ -494,6 +690,43 @@ public final class App {
         }
 
         return log;
+    }
+
+    // AI-assisted with Codex: Windows releases redirected log handles only after the killed process exits.
+    static void stopBackendAfterInterruption(Process process, InterruptedException interruption) {
+        try {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+        } catch (RuntimeException e) {
+            interruption.addSuppressed(e);
+        }
+        try {
+            process.destroyForcibly();
+        } catch (RuntimeException e) {
+            interruption.addSuppressed(e);
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        boolean interruptedAgain = false;
+        try {
+            while (process.isAlive()) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) {
+                    interruption.addSuppressed(new IOException("Backend did not terminate within 5 seconds after interruption."));
+                    break;
+                }
+                try {
+                    if (process.waitFor(remaining, TimeUnit.NANOSECONDS)) {
+                        break;
+                    }
+                } catch (InterruptedException e) {
+                    interruption.addSuppressed(e);
+                    interruptedAgain = true;
+                }
+            }
+        } finally {
+            if (interruptedAgain) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     private static Path findScores(Path results) throws IOException {

@@ -105,6 +105,38 @@ Exit codes: 0 success, 1 failure, 2 bad usage.
   recent exceptional attempt in this session. Filter by student, stage or automatic-fix
   status, then select a record to inspect its metadata and captured evidence.
 
+### Web frontend
+
+Use JDK 21 or newer for Javelit 0.86.0, and run from the repository root:
+
+```powershell
+java -jar javelit.jar run app/frontend/App.java
+```
+
+1. Upload the **Student Submissions** and **Tester Files** folders.
+2. Optionally upload the supplied `IS442-ScoreSheet.csv` under **Course scoresheet template**
+   (one CSV, up to 2 MiB).
+3. Click **Run Batch Grading**. Once grading succeeds, the course template is filled
+   automatically from that completed run's final marks, including any configured penalties.
+4. Review the export details and warnings, then click **Download course-scoresheet.csv**.
+   **Download scores.csv** remains the separate detailed grading report.
+
+To export an existing run or retry with a corrected template, select **Saved grading run**,
+upload the template, and click **Fill course scoresheet for selected run**. This does not
+execute student code again. Changing the run, replacing/removing the upload, clicking
+**Clear scoresheet template**, or starting a new attempt clears the previous course download.
+
+The original template and saved grading results remain unchanged. Identity cells, row order,
+denominators and the final `#` are preserved; only matched blank final marks are filled.
+Conflicting marks, duplicate identities, incompatible maxima or graded students missing
+from the template block the export and show an explanation. Unmatched roster students
+retain their existing mark or blank and produce a warning. An export error leaves grading
+results available. After a browser session ends, upload the template again to export a
+saved run. See [course export rules](#course-scoresheet-export) for the full validation policy.
+
+Run `.\test-frontend.bat` (or `./test-frontend.sh`) to compile the backend and check the
+frontend state helpers, real saved-run course exports and CSV download responses.
+
 ## Grading rules
 
 Each tester (`Q1aTester.java`) grades one sub-question (`Q1a`), and sub-questions add up to
@@ -291,7 +323,9 @@ the saved report. None of these commands reruns student code or edits stored fil
 
 `export` remains the detailed marks report. `export-scoresheet` fills the supplied course
 template from an existing run without executing student code again. The same exporter is
-available through the GUI's **Export course scoresheet...** action and menu option 10.
+available through the GUI's **Export course scoresheet...** action, menu option 10, and the
+[web frontend](#web-frontend). The web frontend automatically exports when a template is
+uploaded before grading, and also supports exporting a selected saved run afterward.
 
 ```powershell
 # Select a saved run from the IDs printed here.
@@ -331,7 +365,7 @@ this template export does not add spreadsheet formula guards to those existing c
 | Compile error, missing source, timeout or other review flag   | Preserve the engine's computed marks and display warnings.                                                                                                 |
 | Incomplete grading, unknown maximum or invalid numerical data | Block; resolve configuration/grading and produce a complete result first.                                                                                  |
 
-Both interfaces export the **entire selected run**, regardless of the analytics section filter.
+All interfaces export the **entire selected run**, regardless of the analytics section filter.
 CLI output identifies the run, template, matches, changes and warnings/conflicts. `--check`
 checks content only: it does not test destination permissions or create output. Usage errors
 exit 2; conflicts/file failures exit 1; a successful content check or write exits 0.
