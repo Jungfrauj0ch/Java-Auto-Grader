@@ -6,7 +6,7 @@ import java.util.Set;
 /** Normalizes legacy launcher arguments without reading config or starting a grading run. */
 public final class LaunchArguments {
     private static final Set<String> COMMANDS = Set.of("menu", "run", "report", "questions", "ranking",
-            "student", "runs", "diagnostics", "export", "export-scoresheet", "gui", "help");
+            "student", "runs", "diagnostics", "export", "export-scoresheet", "help");
     private static final Set<String> VALUE_OPTIONS = Set.of("-c", "--config", "-s", "--submissions",
             "-t", "--testers", "-r", "--results", "--run", "--section", "--template", "--student", "--attempt");
 
@@ -26,14 +26,6 @@ public final class LaunchArguments {
             }
         }
         return prepend("run", args);
-    }
-
-    /** GUI launchers accept either one legacy config path or normal named CLI options. */
-    public static String[] forGui(String[] args) {
-        if (args.length == 1 && !args[0].startsWith("-")) {
-            return new String[] {"gui", "--config", args[0]};
-        }
-        return prepend("gui", args);
     }
 
     private static String[] prepend(String command, String[] args) {

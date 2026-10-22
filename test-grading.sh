@@ -17,7 +17,7 @@ for test in grading.GradingSelfTest validation.ArrangementSelfTest grading.Resul
     report.diagnostics.DiagnosticsModelTest report.diagnostics.DiagnosticsIOTest \
     report.scoresheet.ScoresheetTemplateTest report.scoresheet.ScoresheetReconciliationTest \
     report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest ui.cli.ScoresheetCliTest \
-    ui.cli.LaunchArgumentsTest ui.cli.LaunchOptionsTest ui.cli.DiagnosticsCliTest ui.gui.DiagnosticsViewModelTest
+    ui.cli.LaunchArgumentsTest ui.cli.DiagnosticsCliTest
 do
     java -cp "$OUT" "$test" || exit "$?"
 done

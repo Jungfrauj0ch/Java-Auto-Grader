@@ -25,7 +25,7 @@ public final class ScoresheetExporter {
     private static final String UNKNOWN_MAX = "Review: maximum marks unknown;";
 
     /** Writes exactly the validated preview; protected directories contain saved grading runs. */
-    // AI-assisted with Codex: expose one shared write operation to CLI and GUI callers.
+    // AI-assisted with Codex: expose one shared write operation to CLI callers.
     public void write(ExportPreview preview, Path destination, List<Path> protectedDirectories,
             boolean replaceExisting) throws IOException {
         ScoresheetWriter.write(preview, destination, List.copyOf(protectedDirectories), replaceExisting);

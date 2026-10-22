@@ -10,7 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-/** AI-assisted with Codex: launcher compatibility without launching a GUI or grading user files. */
+/** AI-assisted with Codex: launcher compatibility without grading user files. */
 public final class LaunchArgumentsTest {
     private static int checks;
 
@@ -25,17 +25,11 @@ public final class LaunchArgumentsTest {
         same(LaunchArguments.forBatch(new String[] {"help"}), "help");
         same(LaunchArguments.forBatch(new String[] {"RUN"}), "RUN");
         same(LaunchArguments.forBatch(new String[] {"--run", "saved id"}), "run", "--run", "saved id");
-        same(LaunchArguments.forGui(new String[0]), "gui");
-        same(LaunchArguments.forGui(new String[] {"custom folder/config.properties"}),
-                "gui", "--config", "custom folder/config.properties");
-        same(LaunchArguments.forGui(new String[] {"--config", "custom file", "--results", "my results"}),
-                "gui", "--config", "custom file", "--results", "my results");
         String[] original = {"report", "--run", "saved"};
         String[] normalized = LaunchArguments.forBatch(original);
         normalized[0] = "run";
         check(original[0].equals("report"), "normalization does not expose the caller's mutable array");
         check(invoke(LaunchArguments.forBatch(new String[] {"--help"})) == 0, "batch help succeeds without config");
-        check(invoke(LaunchArguments.forGui(new String[] {"--help"})) == 0, "GUI help does not launch a window");
         check(invoke(LaunchArguments.forBatch(new String[] {"--config"})) == 2, "missing option value remains usage error");
         check(invoke(LaunchArguments.forBatch(new String[] {"--unknown"})) == 2, "unknown flag remains usage error");
         check(process("Main", "help").code() == 0, "real Main delegates help without grading");
@@ -47,11 +41,6 @@ public final class LaunchArgumentsTest {
         } finally {
             Files.deleteIfExists(missing);
         }
-        check(process("ui.cli.GuiLauncher", "--help").code() == 0,
-                "real GUI launcher help exits without constructing a window");
-        ProcessResult headless = process("ui.cli.GuiLauncher");
-        check(headless.code() == 1 && headless.output().contains("needs a desktop"),
-                "headless GUI launch has a clear failure and process status");
         System.out.println("LaunchArgumentsTest: " + checks + " checks passed");
     }
 

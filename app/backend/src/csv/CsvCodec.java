@@ -40,7 +40,8 @@ public final class CsvCodec {
      * Empty input has no records; a blank line is one empty cell.
      *
      * @throws IllegalArgumentException if a quote occurs within an unquoted
-     *         field, text follows a closing quote, or a quoted field is unfinished
+     *                                  field, text follows a closing quote, or a
+     *                                  quoted field is unfinished
      */
     // AI-assisted with Codex: strict CSV parsing while preserving raw cell values.
     public static List<List<String>> parse(String text) {

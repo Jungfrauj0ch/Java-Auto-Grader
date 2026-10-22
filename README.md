@@ -3,7 +3,7 @@
 Grades a batch of student Java submissions against the course tester files. It
 unzips and tidies each submission, compiles and runs every tester with a time
 limit, turns the results into marks, and reports class analytics. It runs from
-the command line or a desktop GUI.
+the command line.
 
 ## Modules
 
@@ -15,7 +15,7 @@ the command line or a desktop GUI.
 | 4   | Execution + timeout manager              | Eileen       | `execution`                        | `ProcessRunner` integrated through `TestExecutor`                   |
 | 5   | **Grading engine + analytics**           | **Kellysia** | **`grading`, `analytics`**         | **complete, with self-test**                                        |
 | 6   | Report + configuration + main controller | Tristan      | `report`, `config`, `pipeline`     | shared controller, saved diagnostics, atomic runs and course export |
-| -   | User interfaces                          | -            | `ui.cli`, `ui.gui`                 | CLI + Swing GUI over the pipeline                                   |
+| -   | Command line interface                   | -            | `ui.cli`                            | Interactive menu and scriptable commands                            |
 
 Shared data types live in `model`. `ExecutionResult` / `ExecutionStatus` are the
 contract between execution (module 4) and grading (module 5).
@@ -27,7 +27,7 @@ student .zip files
   -> grading               parse tester output, apply marking rules, StudentResult per student      (5)
   -> analytics             class statistics, distribution, question difficulty                     (5)
   -> ResultStore           output/results/<run>/scores.csv, parts.csv, tests.csv, raw/              (5)
-  -> CLI / GUI / CSV
+  -> CLI / CSV
 ```
 
 ## Running it
@@ -39,14 +39,12 @@ Needs a JDK 17 or newer (`javac` on the PATH). Run everything from the project f
 | Interactive menu             | `grade.bat`        | `./grade.sh`        |
 | Grade everything             | `grade.bat run`    | `./grade.sh run`    |
 | Batch compatibility launcher | `run.bat`          | `./run.sh`          |
-| GUI                          | `grade-gui.bat`    | `./grade-gui.sh`    |
 | Self-test                    | `test-grading.bat` | `./test-grading.sh` |
 
 Each script compiles first. `run.bat` / `run.sh` and the legacy `Main` class now grade a
-complete batch through the same controller as the CLI and GUI. A single config path is
+complete batch through the same controller as the CLI. A single config path is
 still accepted, for example `.\run.bat "path with spaces/app.properties"`. Modern options
 also work: `.\run.bat --config custom.properties --submissions inputs --testers testers`.
-The GUI launchers accept a config path or named options too.
 
 ### Command line
 
@@ -63,7 +61,6 @@ grade [command] [options]
   diagnostics          inspect saved anomalies, errors and captured evidence
   export <file.csv>    write a run's marks sheet
   export-scoresheet <file.csv>  fill the course template from a saved run
-  gui                  open the GUI
 
   -c, --config <file>       config file (default app/backend/config/app.properties)
   -s, --submissions <path>  folder of student .zip files, or one .zip containing them
@@ -79,26 +76,16 @@ grade [command] [options]
 
 Exit codes: 0 success, 1 failure, 2 bad usage.
 
-### GUI
+### Javelit web frontend
 
-- **Inputs**: submissions and testers can be typed, browsed, or dragged onto the window
-  (a folder or `.zip`; anything named like "tester" goes to Testers; several student zips are gathered
-  into one folder). The latest saved run opens automatically.
-- **Grade submissions** runs in the background with a progress bar and **Cancel**.
-- Config loading, saved-run loading and file exports also run in the background. Inputs
-  are frozen during an operation. Cancel waits for active grading workers to stop; it
-  becomes unavailable during saving. A failed or cancelled run leaves the previous
-  displayed results available. Closing during work waits for cancellation or saving to finish.
-- **Overview**: headline numbers, score histogram with a fitted normal curve and mean/median
-  markers, key findings, section comparison.
-- **Students**: sortable, searchable class list; select a student to see each sub-question,
-  every test case (expected vs actual) and the raw tester output.
-- **Questions**: difficulty and discrimination for each question and sub-question, a facility
-  chart, and pass rates per test case.
-- **Section** filter applies to all three tabs. **Export marks CSV** saves the marks sheet.
-- **View diagnostics...** opens a read-only report for the selected saved run or the most
-  recent exceptional attempt in this session. Filter by student, stage or automatic-fix
-  status, then select a record to inspect its metadata and captured evidence.
+Compile the backend first, then start the Javelit app from the project folder:
+
+```powershell
+.\compile.bat
+java -jar javelit.jar run app/frontend/App.java
+```
+
+On macOS or Linux, use `./compile.sh` for the backend compilation step.
 
 ## Grading rules
 
@@ -163,16 +150,6 @@ tester execution run in child processes with timeouts and bounded output capture
 Truncation and compile/runtime failures remain review diagnostics. This is process
 isolation for grading, not an operating-system security sandbox.
 
-Option 2: Download JAR directly
-Open a terminal and download the Javelit JAR:
-
-# Download Javelit JAR
-
-curl -L -o javelit.jar https://repo1.maven.org/maven2/io/javelit/javelit/0.86.0/javelit-0.86.0-all.jar
-Verify the installation by running:
-
-java -jar javelit.jar --version
-
 ## Controller lifecycle
 
 `GradingPipeline` is the single controller. It validates the settings, tester selection,
@@ -196,8 +173,8 @@ Cancellation is accepted up to the saving boundary; saving then finishes as one 
 
 The shared `report.file` setting is retained for legacy configuration compatibility. The
 controller writes its arrangement report inside its own workspace and includes it in the
-saved run. Relative paths still resolve from the project working directory. CLI and GUI
-use the same config/override precedence, and post-run summaries use the run's settings snapshot.
+saved run. Relative paths still resolve from the project working directory. The CLI
+uses the same config/override precedence, and post-run summaries use the run's settings snapshot.
 
 ## Saved runs
 
@@ -284,7 +261,7 @@ the saved report. None of these commands reruns student code or edits stored fil
 
 `export` remains the detailed marks report. `export-scoresheet` fills the supplied course
 template from an existing run without executing student code again. The same exporter is
-available through the GUI's **Export course scoresheet...** action and menu option 10.
+available through the interactive menu's course scoresheet option (option 9).
 
 ```powershell
 # Select a saved run from the IDs printed here.
@@ -324,19 +301,17 @@ this template export does not add spreadsheet formula guards to those existing c
 | Compile error, missing source, timeout or other review flag   | Preserve the engine's computed marks and display warnings.                                                                                                 |
 | Incomplete grading, unknown maximum or invalid numerical data | Block; resolve configuration/grading and produce a complete result first.                                                                                  |
 
-Both interfaces export the **entire selected run**, regardless of the analytics section filter.
+The CLI and interactive menu export the **entire selected run**, regardless of the analytics section filter.
 CLI output identifies the run, template, matches, changes and warnings/conflicts. `--check`
 checks content only: it does not test destination permissions or create output. Usage errors
 exit 2; conflicts/file failures exit 1; a successful content check or write exits 0.
-Existing destinations require `--overwrite` in the CLI or explicit replacement in the GUI/menu.
+Existing destinations require `--overwrite` in the CLI or explicit replacement in the interactive menu.
 That option replaces the output file, not conflicting marks in the template. Export never writes
 into the configured results storage, the selected run folder, or the source template.
 Replacement requires filesystem support for atomic moves; otherwise choose a new filename.
 
-In the GUI, select the template and click **Preview**, review the changes and warnings, then
-**Save as...**. File operations run in the background. Changing the template path invalidates
-the preview. A preview captures the loaded run and template values; click Preview again after
-editing the template file externally if you want those changes included.
+In the interactive menu, select the template and review the preview before choosing the output
+path. The CLI can preview without writing by using `--check`.
 
 Saved numerical inputs now retain full precision. If an older run's stored totals disagree
 with totals reconstructed from rounded/edited inputs, loading reports the discrepancy instead
@@ -356,7 +331,7 @@ Additional suites cover saved-run precision/corruption, raw CSV syntax, template
 matching and eligibility, protected writes, six-student save/reopen/export consistency and CLI
 behaviour. Controller suites cover preflight, input collisions, private workspaces, lifecycle,
 active cancellation, real compiler/tester child processes, concurrent/failing publication,
-launcher arguments and CLI-to-GUI option forwarding. A mixed batch (success, missing source,
+launcher argument handling. A mixed batch (success, missing source,
 compile error, timeout with partial credit) runs through grading, saving, reopening and course
 export. Tests use synthetic identities and temporary files; no real roster is checked into
 the new fixtures.
@@ -364,7 +339,7 @@ the new fixtures.
 Diagnostic suites cover immutable records, compiler/tester evidence (including cancellation,
 timeouts and output limits), UTF-8/CSV round trips, large separate streams, evidence corruption,
 atomic bundle publication, failed/cancelled attempt storage and temporary fallback, listener
-failures, CLI filtering and the GUI's headless presentation model. The mixed workflow deletes
+failures and CLI filtering. The mixed workflow deletes
 scratch inputs before reopening diagnostics and verifies unchanged fresh/reopened course exports.
 Both harnesses retain the platform's standard temporary directory for test fixtures.
 
@@ -372,31 +347,8 @@ Verification on Windows (2026-10-14): **1,238 checks across 28 suites passed** w
 source compatibility. The isolated six-student course regression preserved marks of
 20, 12, 10, 10, 0 and 1 out of 20, saved 160 diagnostic records with 112 evidence files,
 and preserved 441 input SHA256 hashes. Reopened course exports were byte-identical.
-Shell script syntax was checked through WSL; interactive GUI and Linux/macOS JVM execution
-remain separate acceptance checks. The diagnostics codec's native symlink case was unavailable
+Shell script syntax was checked through WSL; Linux/macOS JVM execution remains a separate acceptance check. The diagnostics codec's native symlink case was unavailable
 on this Windows account; the attempt-directory Windows junction regression did run and pass.
-
-Manual GUI acceptance: open a saved run, export a valid template, preview a conflicting mark,
-cancel both choosers, refuse/accept file replacement, try an unwritable or protected destination,
-and confirm the UI remains responsive and usable after errors. Automated checks do not prove
-interactive chooser behaviour or acceptance by the university's LMS; test the generated file
-through the instructor's import workflow separately.
-
-Controller GUI acceptance: launch with config/submissions/testers/results overrides; verify
-they appear and the requested saved run/section loads. Start a batch and verify browse/drop
-controls are disabled while progress remains responsive. Cancel during testing, wait for
-cleanup, and start another batch. Confirm previous results survive a cancelled or failed run.
-During saving, verify Cancel is disabled. Repeat closing the window during testing and saving.
-These interactive behaviours require a desktop check; headless tests cover the shared
-controller and option contract. The shell launchers should also be run with a Linux/macOS JDK.
-
-Diagnostic GUI acceptance: open a newly saved run and inspect compiler stderr, timeout output,
-automatic fixes and the student/stage/resolution filters. Open a legacy run and confirm coverage
-is unavailable. Cancel a batch or use invalid settings, then view its partial report while the
-previous grades remain selected. Check that report loading stays responsive and corrupt evidence
-shows an error. These window interactions remain manual acceptance checks.
-Sort the record table, apply filters and confirm the selected row's details still match.
-Close during report loading and confirm the window waits for the operation to finish.
 
 ## AI use for course scoresheet export
 
@@ -425,7 +377,7 @@ and remaining manual acceptance to the presentation's AI Use appendix.
 OpenAI Codex assisted with the approved nine-commit plan, implementation, tests and documentation
 for "Save a complete anomaly/error report with every run". The design uses immutable structured
 records, bounded compiler/tester evidence, atomic publication with grades, separate failed/cancelled
-attempt reports and shared read-only CLI/GUI presentation. Existing scoring and course-template
+attempt reports and read-only CLI presentation. Existing scoring and course-template
 rules remain unchanged. Review found and corrected attempt-directory aliases, listener polling
 failures and damaged bundles being mistaken for legacy runs. Team members should review the
 commits and include the prompts, adopted design choices, test evidence and remaining manual checks
@@ -447,7 +399,6 @@ app/backend/src/
   csv/          raw CSV syntax (grading adds its own spreadsheet guards)
   report/       arrangement report, run diagnostics and course scoresheet export
   ui/cli/       command line
-  ui/gui/       Swing GUI
 app/backend/test/grading/GradingSelfTest.java
 app/backend/config/app.properties, roster.csv
 data/           sample submissions and testers

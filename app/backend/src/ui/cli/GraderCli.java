@@ -10,7 +10,6 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Scanner;
 import java.util.concurrent.CancellationException;
-import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import analytics.ClassAnalytics;
@@ -29,8 +28,6 @@ import report.diagnostics.DiagnosticEntry;
 import report.diagnostics.DiagnosticsFormatter;
 import report.diagnostics.DiagnosticsIO;
 import report.diagnostics.RunDiagnostics;
-import ui.gui.GraderGui;
-import ui.LaunchOptions;
 
 /**
  * Command-line front end for the grading engine.
@@ -40,7 +37,7 @@ import ui.LaunchOptions;
  */
 public final class GraderCli {
 
-    static final String DEFAULT_CONFIG = LaunchOptions.DEFAULT_CONFIG;
+    static final String DEFAULT_CONFIG = "app/backend/config/app.properties";
 
     private static final String USAGE = String.join("\n",
             "Usage: grade [command] [options]",
@@ -56,7 +53,6 @@ public final class GraderCli {
             "  diagnostics          View saved diagnostics without grading again",
             "  export <file.csv>    Write a run's marks sheet to a CSV file",
             "  export-scoresheet <file.csv>  Fill a course scoresheet template from a saved run",
-            "  gui                  Open the graphical interface",
             "  help                 Show this message",
             "",
             "Options:",
@@ -91,7 +87,6 @@ public final class GraderCli {
     private final PrintStream out;
     private final PrintStream err;
     private final ConsoleReport report;
-    private final Consumer<LaunchOptions> guiLauncher;
 
     private Path configPath = Path.of(DEFAULT_CONFIG);
     private String submissions;
@@ -100,7 +95,6 @@ public final class GraderCli {
     private String runId;
     private String section;
     private boolean verbose;
-    private boolean guiOpened;
     private String scoresheetTemplate;
     private boolean scoresheetCheck;
     private boolean scoresheetOverwrite;
@@ -109,24 +103,15 @@ public final class GraderCli {
     private boolean diagnosticsDetails;
 
     GraderCli(PrintStream out, PrintStream err) {
-        this(out, err, GraderGui::launch);
-    }
-
-    // AI-assisted with Codex: the GUI boundary is injectable so option forwarding can be tested headlessly.
-    GraderCli(PrintStream out, PrintStream err, Consumer<LaunchOptions> guiLauncher) {
         this.out = out;
         this.err = err;
         this.report = new ConsoleReport(out);
-        this.guiLauncher = guiLauncher;
     }
 
     public static void main(String[] args) {
         GraderCli cli = new GraderCli(System.out, System.err);
         int code = cli.execute(args);
-        if (code != 0 || !cli.guiOpened) {
-            System.exit(code);
-        }
-        // otherwise the Swing window keeps the JVM alive until it is closed
+        System.exit(code);
     }
 
     /** Runs one invocation and returns the process exit code: 0 ok, 1 failure, 2 bad usage. */
@@ -230,10 +215,6 @@ public final class GraderCli {
                 }
                 return exportScoresheet(Path.of(rest.get(0)), scoresheetTemplate,
                         scoresheetCheck, scoresheetOverwrite);
-            case "gui":
-                if (!rest.isEmpty()) { throw new UsageException("gui accepts named options; use --config <file>"); }
-                openGui();
-                return 0;
             case "menu":
                 return new Menu().loop();
             default:
@@ -252,7 +233,7 @@ public final class GraderCli {
         report.questions(completedAnalytics);
         out.println();
         out.println("Saved to " + result.savedTo().toAbsolutePath());
-        out.println("Next: 'grade student <username>' for a breakdown, 'grade ranking', or 'grade gui'.");
+        out.println("Next: 'grade student <username>' for a breakdown, or 'grade ranking'.");
     }
 
     private void showReport(GradingRun run) throws IOException {
@@ -323,17 +304,6 @@ public final class GraderCli {
                 .filter(st -> st.student().username().equals(name)).findFirst();
         report.student(student.get(), standing, all.size());
         return true;
-    }
-
-    private void openGui() {
-        guiLauncher.accept(launchOptions());
-        guiOpened = true;
-    }
-
-    private LaunchOptions launchOptions() {
-        return new LaunchOptions(configPath, submissions == null ? null : Path.of(submissions),
-                testers == null ? null : Path.of(testers), results == null ? null : Path.of(results),
-                runId, section);
     }
 
     private void export(GradingRun run, Path file) throws IOException {
@@ -407,7 +377,14 @@ public final class GraderCli {
     // ---------------------------------------------------------------- helpers
 
     private AppConfig config() throws IOException {
-        return launchOptions().loadConfig();
+        if (!Files.isRegularFile(configPath)) {
+            throw new IOException("Config file not found: " + configPath.toAbsolutePath()
+                    + " (run from the project folder, or pass --config <file>)");
+        }
+        AppConfig config = AppConfig.load(configPath);
+        if (submissions != null) { config = config.with("submissions.dir", submissions); }
+        if (results != null) { config = config.with("results.dir", results); }
+        return config;
     }
 
     private GraderSettings settings() throws IOException {
@@ -508,9 +485,8 @@ public final class GraderCli {
                 out.println("  6) Filter by section" + (section == null ? "" : " (now: " + section + ")"));
                 out.println("  7) Change submissions / testers folder");
                 out.println("  8) Export marks sheet (CSV)");
-                out.println("  9) Open the GUI");
-                out.println(" 10) Export course scoresheet (CSV)");
-                out.println(" 11) View saved diagnostics");
+                out.println("  9) Export course scoresheet (CSV)");
+                out.println(" 10) View saved diagnostics");
                 out.println("  0) Exit");
                 String choice = ask("Choose", "1");
                 if (choice == null || choice.equals("0") || choice.equalsIgnoreCase("q")) {
@@ -536,13 +512,9 @@ public final class GraderCli {
                                 export(loadRun(), Path.of(file));
                             }
                         }
-                        case "9" -> {
-                            openGui();
-                            out.println("GUI opened in a new window. It stays open after you exit the menu.");
-                        }
-                        case "10" -> exportCourseScoresheet();
-                        case "11" -> showDiagnostics();
-                        default -> err.println("Please enter a number from 0 to 11.");
+                        case "9" -> exportCourseScoresheet();
+                        case "10" -> showDiagnostics();
+                        default -> err.println("Please enter a number from 0 to 10.");
                     }
                 } catch (IOException | IllegalStateException | IllegalArgumentException e) {
                     err.println("Error: " + e.getMessage());

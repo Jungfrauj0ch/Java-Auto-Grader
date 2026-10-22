@@ -5,8 +5,7 @@ import java.nio.file.Path;
 
 /**
  * Progress callbacks from {@link GradingPipeline}. Methods may be called from
- * worker threads, so implementations must be thread-safe (the GUI hands them to
- * the Swing event thread, the CLI synchronises its printing).
+ * worker threads, so implementations must be thread-safe (the CLI synchronises its printing).
  */
 public interface PipelineListener {
 

@@ -78,7 +78,7 @@ public final class PipelineAttemptDiagnosticsTest {
 
     /** A persistence warning produces a separate successful-attempt report, never changed grades or snapshots. */
     private static void postPublicationStorageWarning() throws Exception {
-        for (boolean failingUi : new boolean[] {false, true}) {
+        for (boolean failingListener : new boolean[] {false, true}) {
             try (PipelineFixture fixture = new PipelineFixture()) {
                 fixture.student("student");
                 ResultStore store = new ResultStore(fixture.root.resolve("results"));
@@ -104,7 +104,7 @@ public final class PipelineAttemptDiagnosticsTest {
                 var result = new GradingPipeline(fixture.config, null, PipelineFixture::passed, persistence)
                         .run(new PipelineListener() {
                             @Override public void warn(String code, String message) {
-                                if (failingUi && code.equals("PUBLICATION_CLEANUP_WARNING")) {
+                                if (failingListener && code.equals("PUBLICATION_CLEANUP_WARNING")) {
                                     throw new IllegalStateException("fixture warning UI failure");
                                 }
                             }
@@ -122,7 +122,7 @@ public final class PipelineAttemptDiagnosticsTest {
                 check(linked.attemptId().equals(result.diagnostics().attemptId()), "operational report retains the same attempt identity");
                 check(linked.entries().stream().filter(e -> e.code().equals("PUBLICATION_CLEANUP_WARNING")
                         && e.detail().contains(cleanupWarning.toString())).count() == 1, "actual publication warning recorded once");
-                check(linked.entries().stream().anyMatch(e -> e.code().equals("LISTENER_FAILURE")) == failingUi,
+                check(linked.entries().stream().anyMatch(e -> e.code().equals("LISTENER_FAILURE")) == failingListener,
                         "a broken warning UI is also retained without failing grading");
                 for (var before : publishedBytes.entrySet()) {
                     check(Arrays.equals(before.getValue(), Files.readAllBytes(before.getKey())),
