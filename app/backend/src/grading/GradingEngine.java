@@ -129,9 +129,10 @@ public final class GradingEngine {
 
     private PartResult gradeRun(TesterSpec spec, double max, ExecutionResult execution, List<String> remarks) {
         TesterOutput output = parser.parse(execution.stdout());
-        List<TestCaseResult> cases = withUnreachedTests(output.testCases(), spec.testCount());
+        int expectedTestCount = spec.testCount() > 0 ? spec.testCount() : output.testCases().size();
+        List<TestCaseResult> cases = withUnreachedTests(output.testCases(), expectedTestCount);
         long passed = output.passedCount();
-        double perTest = spec.testCount() > 0 && max > 0 ? max / spec.testCount() : 1.0;
+        double perTest = expectedTestCount > 0 && max > 0 ? max / expectedTestCount : 1.0;
         String raw = rawOutput(execution);
 
         if (execution.outputTruncated()) {
@@ -153,28 +154,42 @@ public final class GradingEngine {
             return result(spec, max, awarded, GradeStatus.forScore(awarded, max), cases, remarks, raw);
         }
 
-        GradeStatus status;
-        String what;
-        if (execution.status() == ExecutionStatus.TIMEOUT) {
-            status = GradeStatus.TIMEOUT;
-            what = "Stopped at the time limit" + lastTestReached(output);
-        } else if (execution.status() == ExecutionStatus.COMPLETED) {
-            status = GradeStatus.RUNTIME_ERROR;
-            what = "Exited without printing a score" + lastTestReached(output) + " (System.exit in student code?)";
-        } else {
-            status = GradeStatus.RUNTIME_ERROR;
-            String exception = exceptionLine(execution.stderr());
-            String cause = !exception.isEmpty() ? " - " + exception
-                    : execution.exitCode() >= 0 ? " (exit code " + execution.exitCode() + ")"
-                    : " - " + firstLine(execution.stderr(), "tester process could not start");
-            what = "Crashed" + lastTestReached(output) + cause;
-        }
+        GradeStatus status = failureStatus(execution);
+        String what = failureDescription(execution, output);
 
         double awarded = scheme.partialCredit() ? MarkMath.round(MarkMath.clamp(passed * perTest, 0, max)) : 0;
         remarks.add(0, what + "; " + (scheme.partialCredit()
                 ? "credited " + passed + " passed test(s)"
                 : "no partial credit"));
         return result(spec, max, awarded, status, cases, remarks, raw);
+    }
+
+    private static GradeStatus failureStatus(ExecutionResult execution) {
+        return execution.status() == ExecutionStatus.TIMEOUT
+                ? GradeStatus.TIMEOUT
+                : GradeStatus.RUNTIME_ERROR;
+    }
+
+    private static String failureDescription(ExecutionResult execution, TesterOutput output) {
+        String lastTest = lastTestReached(output);
+        if (execution.status() == ExecutionStatus.TIMEOUT) {
+            return "Stopped at the time limit" + lastTest;
+        }
+        if (execution.status() == ExecutionStatus.COMPLETED) {
+            return "Exited without printing a score" + lastTest + " (System.exit in student code?)";
+        }
+        return "Crashed" + lastTest + failureCause(execution);
+    }
+
+    private static String failureCause(ExecutionResult execution) {
+        String exception = exceptionLine(execution.stderr());
+        if (!exception.isEmpty()) {
+            return " - " + exception;
+        }
+        if (execution.exitCode() >= 0) {
+            return " (exit code " + execution.exitCode() + ")";
+        }
+        return " - " + firstLine(execution.stderr(), "tester process could not start");
     }
 
     private static PartResult result(TesterSpec spec, double max, double awarded, GradeStatus status,

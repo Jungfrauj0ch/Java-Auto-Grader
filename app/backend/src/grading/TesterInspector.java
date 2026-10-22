@@ -26,6 +26,7 @@ public final class TesterInspector {
     private static final Pattern LINE_COMMENT = Pattern.compile("//[^\\n]*");
     private static final Pattern SCORE_INCREMENT = Pattern.compile("\\bscore\\s*\\+=\\s*([^;]+);");
     private static final Pattern TEST_PRINT = Pattern.compile("\"Test\\s+%d");
+    private static final Pattern TOTAL_PRINT = Pattern.compile("\\\"Total:%d\\s*/\\s*(\\d+(?:\\.\\d+)?)");
     private static final Pattern NUMBER = Pattern.compile("\\d+(\\.\\d+)?");
     private static final Pattern QUESTION_PREFIX = Pattern.compile("^([A-Za-z]+\\d+)");
 
@@ -48,27 +49,42 @@ public final class TesterInspector {
 
         String source = stripComments(Files.readString(testerFile, StandardCharsets.UTF_8));
 
-        int increments = 0;
-        double marks = 0;
-        Matcher m = SCORE_INCREMENT.matcher(source);
-        while (m.find()) {
-            increments++;
-            String amount = m.group(1).trim();
-            marks = NUMBER.matcher(amount).matches() && !Double.isNaN(marks)
-                    ? marks + Double.parseDouble(amount)
-                    : Double.NaN;
+        ScoreSummary score = summarizeScoreIncrements(source);
+        if (Double.isNaN(score.maximumMarks())) {
+            Matcher total = TOTAL_PRINT.matcher(source);
+            if (total.find()) {
+                score = new ScoreSummary(score.incrementCount(), Double.parseDouble(total.group(1)));
+            }
         }
 
         int testCount = count(TEST_PRINT, source);
         if (testCount == 0) {
-            testCount = increments;
-        }
-        if (increments == 0) {
-            marks = Double.NaN;
+            testCount = score.incrementCount();
         }
 
-        return new TesterSpec(testerName, part, questionFor(part, knownQuestions), testerFile, testCount, marks);
+        return new TesterSpec(testerName, part, questionFor(part, knownQuestions), testerFile, testCount,
+                score.maximumMarks());
     }
+
+    private static ScoreSummary summarizeScoreIncrements(String source) {
+        int count = 0;
+        double marks = 0;
+        Matcher increments = SCORE_INCREMENT.matcher(source);
+        while (increments.find()) {
+            count++;
+            marks = addIncrement(marks, increments.group(1).trim());
+        }
+        return new ScoreSummary(count, count == 0 ? Double.NaN : marks);
+    }
+
+    private static double addIncrement(double currentTotal, String amount) {
+        if (Double.isNaN(currentTotal) || !NUMBER.matcher(amount).matches()) {
+            return Double.NaN;
+        }
+        return currentTotal + Double.parseDouble(amount);
+    }
+
+    private record ScoreSummary(int incrementCount, double maximumMarks) { }
 
     /**
      * Longest configured question that prefixes the part (Q10a -> Q10, not Q1),

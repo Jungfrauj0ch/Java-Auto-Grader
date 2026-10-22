@@ -30,6 +30,7 @@ public final class App {
     private static final Path ROOT = Path.of("").toAbsolutePath();
     private static final Path CLASSES = ROOT.resolve("app/backend/classes");
     private static final Path CONFIG = ROOT.resolve("app/backend/config/app.properties");
+    private static final Path OUTPUT = ROOT.resolve("output/ui-runs");
 
     private static final String TESTER_FOLDER = "Tester-Files";
     private static final int MAX_TEXT_BYTES = 2 * 1024 * 1024;
@@ -160,7 +161,7 @@ public final class App {
                 throw new IOException("Choose both submission files and tester files before grading.");
             }
             Path run = Files.createTempDirectory(
-                    Files.createDirectories(ROOT.resolve("output/ui-runs")),
+                    Files.createDirectories(OUTPUT),
                     "run-");
 
             Path submissionDir = Files.createDirectories(run.resolve("submissions"));
@@ -827,6 +828,9 @@ public final class App {
     }
 
     private static Path findScores(Path results) throws IOException {
+        if (!Files.isDirectory(results)) {
+            throw new IOException("Results directory was not created.");
+        }
         try (var paths = Files.walk(results)) {
             List<Path> files = paths
                     .filter(Files::isRegularFile)

@@ -28,6 +28,8 @@ import java.util.regex.Pattern;
 public final class TesterOutputParser {
 
     private static final Pattern TEST_HEADER = Pattern.compile("^Test\\s+(\\d+)\\s*:\\s?(.*)$");
+    private static final Pattern SCORED_TEST = Pattern.compile("^TC\\s+(\\d+)\\s*:\\s*(-?\\d+(?:\\.\\d+)?)$");
+    private static final Pattern TOTAL_SCORE = Pattern.compile("^Total:\\s*(-?\\d+(?:\\.\\d+)?)\\s*/\\s*-?\\d+(?:\\.\\d+)?$");
     private static final Pattern EXPECTED = Pattern.compile("^Expected\\s*:\\|(.*)$");
     private static final Pattern ACTUAL = Pattern.compile("^Actual\\s*:\\|(.*)$");
     private static final Pattern FAILED = Pattern.compile("^Failed\\b\\s*(?:->\\s*(.*))?$");
@@ -40,7 +42,13 @@ public final class TesterOutputParser {
         OptionalDouble reported = OptionalDouble.empty();
         if (end >= 0 && NUMBER.matcher(lines[end].trim()).matches()) {
             reported = OptionalDouble.of(Double.parseDouble(lines[end].trim()));
-        } else {
+        } else if (end >= 0) {
+            Matcher total = TOTAL_SCORE.matcher(lines[end].trim());
+            if (total.matches()) {
+                reported = OptionalDouble.of(Double.parseDouble(total.group(1)));
+            }
+        }
+        if (reported.isEmpty()) {
             end = lines.length; // no score line, so every line may belong to a test
         }
 
@@ -56,6 +64,13 @@ public final class TesterOutputParser {
                     cases.add(current.build());
                 }
                 current = new Builder(Integer.parseInt(header.group(1)), header.group(2));
+                continue;
+            }
+            Matcher scoredTest = SCORED_TEST.matcher(line);
+            if (scoredTest.matches()) {
+                double score = Double.parseDouble(scoredTest.group(2));
+                cases.add(new TestCaseResult(Integer.parseInt(scoredTest.group(1)), "", "", "",
+                        score > 0 ? TestOutcome.PASSED : TestOutcome.FAILED, ""));
                 continue;
             }
             if (current == null || current.outcome != null) {

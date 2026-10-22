@@ -243,16 +243,14 @@ execution.threads=4
 execution.max.output.kb=512
 # Optional exact-byte override of the legacy KB limit:
 # tester.max.output.bytes=524288
-# Tester JVM -Xmx limit:
-tester.max.heap=256m
 analytics.histogram.bins=10
 analytics.pass.percent=50
 ```
 
 The exact-byte output limit takes precedence when both keys are present. Compile and
-tester execution run in child processes with timeouts and bounded output capture; heap
-limits apply to the tester JVM. Truncation and compile/runtime failures remain review
-diagnostics. This is process isolation for grading, not an operating-system security sandbox.
+tester execution run in child processes with timeouts and bounded output capture.
+Truncation and compile/runtime failures remain review diagnostics. This is process
+isolation for grading, not an operating-system security sandbox.
 
 Option 2: Download JAR directly
 Open a terminal and download the Javelit JAR:

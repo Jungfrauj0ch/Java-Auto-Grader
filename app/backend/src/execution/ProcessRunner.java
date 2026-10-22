@@ -48,20 +48,27 @@ public class ProcessRunner {
     }
 
     /**
-     * @throws CancellationException when interrupted, after bounded subprocess cleanup
-     * @throws IllegalStateException for launch or cleanup failures, which must not become student marks
+     * @throws CancellationException when interrupted, after bounded subprocess
+     *                               cleanup
+     * @throws IllegalStateException for launch or cleanup failures, which must not
+     *                               become student marks
      */
-    // AI-assisted with Codex: bounded concurrent draining, process-tree cleanup and cancellation.
+    // AI-assisted with Codex: bounded concurrent draining, process-tree cleanup and
+    // cancellation.
     public ExecutionResult run(List<String> command, Path workingDir) {
-        return run(command, workingDir, (outcome, evidence) -> { });
+        return run(command, workingDir, (outcome, evidence) -> {
+        });
     }
 
     /**
-     * Observes one bounded snapshot after cleanup, including unsuccessful attempts, before returning
-     * or propagating failure. Outcomes are COMPLETED, FAILED, TIMEOUT, CANCELLED or NOT_STARTED.
+     * Observes one bounded snapshot after cleanup, including unsuccessful attempts,
+     * before returning
+     * or propagating failure. Outcomes are COMPLETED, FAILED, TIMEOUT, CANCELLED or
+     * NOT_STARTED.
      * Observer failures never replace an existing subprocess failure.
      */
-    // AI-assisted with Codex: preserve phase evidence even when an interrupted process has no return value.
+    // AI-assisted with Codex: preserve phase evidence even when an interrupted
+    // process has no return value.
     public ExecutionResult run(List<String> command, Path workingDir,
             BiConsumer<String, ExecutionResult> observer) {
         Objects.requireNonNull(observer, "observer");
@@ -118,7 +125,10 @@ public class ProcessRunner {
         return captured;
     }
 
-    /** Returns true when the process exits, false on timeout; records descendants while it runs. */
+    /**
+     * Returns true when the process exits, false on timeout; records descendants
+     * while it runs.
+     */
     private boolean waitForExit(Process process, ProcessTree tree) throws InterruptedException {
         long waitStart = System.nanoTime();
         while (true) {
@@ -133,12 +143,14 @@ public class ProcessRunner {
         }
     }
 
-    private record Cleanup(boolean captureIncomplete, Throwable failure) { }
+    private record Cleanup(boolean captureIncomplete, Throwable failure) {
+    }
 
     private static Cleanup cleanUp(ProcessTree tree, OutputCollector out, OutputCollector err) {
         try {
             boolean stopped = tree.stopAndWait();
-            // Give readers time for EOF, then close inherited pipes without an unbounded join.
+            // Give readers time for EOF, then close inherited pipes without an unbounded
+            // join.
             boolean outFinished = out == null || out.finish();
             boolean errFinished = err == null || err.finish();
             boolean captureIncomplete = !outFinished || !errFinished;
@@ -159,15 +171,22 @@ public class ProcessRunner {
 
     private static String outcomeOf(Throwable failure, boolean started, boolean timedOut, int exitCode) {
         if (failure != null) {
-            if (!started) return ProcessEvidence.NOT_STARTED;
-            return failure instanceof CancellationException
-                    ? ProcessEvidence.CANCELLED
-                    : ProcessEvidence.FAILED;
+            return failureOutcome(failure, started);
         }
         if (timedOut) {
             return ProcessEvidence.TIMEOUT;
         }
         return exitCode == 0 ? ProcessEvidence.COMPLETED : ProcessEvidence.FAILED;
+    }
+
+    private static String failureOutcome(Throwable failure, boolean started) {
+        if (!started) {
+            return ProcessEvidence.NOT_STARTED;
+        }
+        if (failure instanceof CancellationException) {
+            return ProcessEvidence.CANCELLED;
+        }
+        return ProcessEvidence.FAILED;
     }
 
     private static Throwable retainFailure(Throwable original, Throwable additional) {
@@ -264,7 +283,8 @@ public class ProcessRunner {
         }
 
         /** Returns true when the whole tree stopped within the cleanup deadline. */
-        // AI-assisted with Codex: finish cleanup even if the caller has been interrupted.
+        // AI-assisted with Codex: finish cleanup even if the caller has been
+        // interrupted.
         boolean stopAndWait() {
             boolean interrupted = Thread.interrupted();
             long start = System.nanoTime();
@@ -287,7 +307,10 @@ public class ProcessRunner {
             }
         }
 
-        /** Waits for the process, then each descendant, until the deadline; returns whether it was interrupted. */
+        /**
+         * Waits for the process, then each descendant, until the deadline; returns
+         * whether it was interrupted.
+         */
         private boolean awaitExit(long start) {
             boolean interrupted = waitForProcessExit(start);
             boolean descendantsInterrupted = waitForDescendantsExit(start);
@@ -321,7 +344,6 @@ public class ProcessRunner {
         private boolean waitForDescendantExit(ProcessHandle child, long start) {
             boolean interrupted = false;
             while (child.isAlive()) {
-                child.destroyForcibly();
                 long remaining = remainingNanos(start, CLEANUP_NANOS);
                 if (remaining <= 0) {
                     return interrupted;
@@ -338,7 +360,10 @@ public class ProcessRunner {
         }
     }
 
-    /** Keeps only the configured prefix while draining all bytes to avoid a full pipe. */
+    /**
+     * Keeps only the configured prefix while draining all bytes to avoid a full
+     * pipe.
+     */
     private static final class OutputCollector {
         private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         private final InputStream input;
@@ -379,7 +404,8 @@ public class ProcessRunner {
             if (awaitThread(thread, DRAIN_NANOS)) {
                 return true;
             }
-            // Some process-pipe implementations serialize close with read. Bound that close too.
+            // Some process-pipe implementations serialize close with read. Bound that close
+            // too.
             Thread closer = new Thread(() -> {
                 try {
                     input.close();
@@ -391,7 +417,8 @@ public class ProcessRunner {
             closer.start();
             awaitThread(thread, DRAIN_NANOS);
             awaitThread(closer, DRAIN_NANOS);
-            // Forced closure cannot prove a complete capture; abort instead of grading incomplete output.
+            // Forced closure cannot prove a complete capture; abort instead of grading
+            // incomplete output.
             return false;
         }
     }

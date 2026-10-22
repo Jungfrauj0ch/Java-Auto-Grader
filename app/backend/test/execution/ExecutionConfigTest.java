@@ -6,7 +6,7 @@ import java.nio.file.Path;
 import config.AppConfig;
 import pipeline.GraderSettings;
 
-/** AI-assisted with Codex: shared defaults, legacy configuration and JVM-limit validation. */
+/** AI-assisted with Codex: shared execution defaults and legacy configuration. */
 public final class ExecutionConfigTest {
     private static int checks;
 
@@ -17,7 +17,6 @@ public final class ExecutionConfigTest {
             check(empty.maxOutputBytes() == 512 * 1024, "missing output keys use 512 KiB");
             check(empty.testerTimeoutSeconds() == 3 && empty.compileTimeoutSeconds() == 30,
                     "older configs keep timeout defaults");
-            check(empty.testerMaxHeap().equals("256m"), "older configs keep default heap");
             AppConfig legacy = empty.with("execution.max.output.kb", "64");
             check(legacy.maxOutputBytes() == 64 * 1024, "legacy KB cap is supported");
             check(legacy.with("tester.max.output.bytes", " ").maxOutputBytes() == 64 * 1024,
@@ -35,17 +34,9 @@ public final class ExecutionConfigTest {
                     "negative run timeout is rejected");
             reject(() -> empty.with("compile.timeout.seconds", "one").compileTimeoutSeconds(),
                     "invalid compile timeout is rejected");
-            check(empty.with("tester.max.heap", "64M").testerMaxHeap().equals("64m"),
-                    "heap suffix accepts upper case and normalizes");
-            check(empty.with("tester.max.heap", "67108864").testerMaxHeap().equals("67108864"),
-                    "whole-byte JVM heap sizes are supported");
-            for (String value : new String[] { "0m", "-1m", "64mb", "64m -Dother=true", "1", "1m", "999999999999999999g" }) {
-                reject(() -> empty.with("tester.max.heap", value).testerMaxHeap(), "invalid heap rejected: " + value);
-            }
-            GraderSettings settings = GraderSettings.from(canonical.with("tester.max.heap", "64m")
+            GraderSettings settings = GraderSettings.from(canonical
                     .with("tester.timeout.seconds", "7").with("compile.timeout.seconds", "11"));
             check(settings.maxOutputBytes() == canonical.maxOutputBytes(), "controller uses shared byte cap");
-            check(settings.maxHeap().equals("64m"), "controller exposes configured heap");
             check(settings.runTimeout().toSeconds() == 7 && settings.compileTimeout().toSeconds() == 11,
                     "controller uses shared timeout getters");
             System.out.println("ALL " + checks + " EXECUTION CONFIG CHECKS PASSED");

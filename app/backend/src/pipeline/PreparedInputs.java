@@ -26,13 +26,15 @@ final class PreparedInputs implements AutoCloseable {
     final List<Path> archives;
     final MarkingScheme scheme;
     final Roster roster;
+    final AppConfig config;
     private final Path scratch;
     private boolean retained;
 
-    private PreparedInputs(List<Path> archives, MarkingScheme scheme, Roster roster, Path scratch) {
+    private PreparedInputs(List<Path> archives, MarkingScheme scheme, Roster roster, AppConfig config, Path scratch) {
         this.archives = List.copyOf(archives);
         this.scheme = scheme;
         this.roster = roster;
+        this.config = config;
         this.scratch = scratch;
     }
 
@@ -62,14 +64,6 @@ final class PreparedInputs implements AutoCloseable {
                 sourceFolder = scratch.resolve("upload");
                 new ZipExtractor().extract(source, sourceFolder);
             }
-            List<Path> archives = SubmissionInputNormalizer.findSubmissions(
-                    sourceFolder, scratch, config.expectedFiles().keySet(), !outerZip);
-            if (archives.isEmpty()) {
-                throw new IOException(outerZip
-                        ? "No student ZIPs inside " + source + ". For one student ZIP, place it in a submissions folder."
-                        : "No submission files in " + source);
-            }
-            RunWorkspace.validateIdentities(archives);
             if (Files.isRegularFile(testers)) {
                 validateZipEntries(testers, false);
                 Path unpacked = scratch.resolve("testers");
@@ -79,15 +73,33 @@ final class PreparedInputs implements AutoCloseable {
             List<Path> testerFiles = findTesters(testers, config.testerSuffix(), listener);
             checkCancelled(listener);
             MarkingScheme scheme = MarkingScheme.build(testerFiles, config);
+            AppConfig runConfig = config.withExpectedFiles(expectedFilesFor(scheme));
+            List<Path> archives = SubmissionInputNormalizer.findSubmissions(
+                    sourceFolder, scratch, runConfig.expectedFiles().keySet(), !outerZip);
+            if (archives.isEmpty()) {
+                throw new IOException(outerZip
+                        ? "No student ZIPs inside " + source + ". For one student ZIP, place it in a submissions folder."
+                        : "No submission files in " + source);
+            }
+            RunWorkspace.validateIdentities(archives);
             Roster roster = Roster.load(settings.rosterFile());
             if (settings.rosterFile() != null && roster.size() == 0) {
                 listener.warn("ROSTER_UNAVAILABLE", "Roster " + settings.rosterFile() + " is missing or empty; every student is " + Roster.UNASSIGNED);
             }
-            return new PreparedInputs(archives, scheme, roster, scratch);
+            return new PreparedInputs(archives, scheme, roster, runConfig, scratch);
         } catch (IOException | RuntimeException | Error failure) {
             try { FileTree.deleteRecursively(scratch); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             throw failure;
         }
+    }
+
+    private static Map<String, List<String>> expectedFilesFor(MarkingScheme scheme) {
+        Map<String, List<String>> filesByQuestion = new LinkedHashMap<>();
+        for (var spec : scheme.allParts()) {
+            filesByQuestion.computeIfAbsent(spec.question(), ignored -> new ArrayList<>())
+                    .add(spec.part() + ".java");
+        }
+        return filesByQuestion;
     }
 
     private static void validateConfiguration(AppConfig config) {
