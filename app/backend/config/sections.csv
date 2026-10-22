@@ -1,0 +1,6 @@
+# Course sections. section ids must match the section names in roster.csv,
+# because each saved run records every student's section by that name.
+section,course,title
+G1,IS442,G1 - Monday 08:15
+G2,IS442,G2 - Wednesday 12:00
+G3,IS442,G3 - Friday 15:30

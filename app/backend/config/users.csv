@@ -1,0 +1,10 @@
+# Sign-in accounts for the web dashboard and GUI. Passwords are PBKDF2 hashes;
+# create one with: java -cp app/backend/classes auth.PasswordHasher
+username,name,role,sections,active,password_hash
+admin,Course Admin,admin,*,yes,pbkdf2-sha256$210000$Kxy8v9ZaklKBphtxkhn8vw$Aa3rs3EFHNLR1LAWfFM4MXUFpy+WWPSVRPk8LzFM2WU
+prof.lim,Prof. Lim (course coordinator),professor,*,yes,pbkdf2-sha256$210000$Oyv2gB38I3lnGGx+50YmgQ$dt5FJURSiVL1/aios0i7Ls01TYgWC3oE5Cp1fwe1F7g
+prof.tan,Prof. Tan,professor,G2;G3,yes,pbkdf2-sha256$210000$MQgPxAeS7ZtObB0q8no47w$Q6p9H82J5OKeK3xXx5HOzyHrIN3I7yKnhmzphR6BD6A
+ta.g1,Teaching Assistant - G1,ta,G1,yes,pbkdf2-sha256$210000$HR2GSZV97DdomSaCS/AIxw$FKM6AenJNogHmZDW1dKr5X+TvaP+RWmiKL7SIav7DgE
+ta.g2,Teaching Assistant - G2,ta,G2,yes,pbkdf2-sha256$210000$jNkm+LH+5cLT/nDOfKLJyA$lOhs6t4IQro/txuYNUXOoRZ1F0bknhAKTKazt4enamw
+chee.teo.2022,Chee Teo,student,,yes,pbkdf2-sha256$210000$e/s5UdiSU9u2W2DpSf1A3w$2ha+IepsuU99Q9tfxvhc7lyDtEy7uPb5wTnLcHkA1QA
+ping.lee.2023,Ping Lee,student,,yes,pbkdf2-sha256$210000$2Aiwec1KwRrkivjfX7J5Lg$xmhaWPJhEManW3vq6yxoDlJgOAcJtVWkqLL/YLGSadA

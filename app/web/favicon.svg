@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Auto-Grader">
+  <rect x="1" y="1" width="30" height="30" rx="8" fill="#1e6b52"/>
+  <path d="M8 10.5h16M8 16h16M8 21.5h9" stroke="#f6f5f1" stroke-opacity="0.35" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M10.5 16.8l3.6 3.6 8-8.6" fill="none" stroke="#f6f5f1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="24" cy="22.5" r="3" fill="#e0a83a"/>
+</svg>

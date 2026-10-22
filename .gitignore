@@ -10,3 +10,11 @@ output/
 # OS / editor clutter
 .DS_Store
 __MACOSX/
+
+# Javelit dashboard build output
+target/
+
+# Quang's original arrangement module (src/grader): build output of its test.sh
+classes/*
+!classes/.gitkeep
+out/

@@ -16,6 +16,7 @@ public final class FileChecker {
      * Picking the shallowest match keeps the result stable when several exist,
      * e.g. data/Tester-Files is chosen over data/dummy/Tester-Files.
      */
+
     public static Path findFolder(Path searchDirectory, String folderName) throws IOException {
         if (!Files.isDirectory(searchDirectory)) {
             throw new IOException("Search directory not found: " + searchDirectory.toAbsolutePath());
