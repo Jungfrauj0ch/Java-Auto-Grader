@@ -1,23 +1,9 @@
 package analytics;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.EnumMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.TreeMap;
-import java.util.function.DoublePredicate;
-import java.util.function.ToDoubleFunction;
+import java.util.*;
+import java.util.function.*;
 
-import grading.GradeStatus;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.StudentResult;
-import grading.TestCaseResult;
-import grading.TestOutcome;
+import grading.*;
 
 /**
  * Class-wide analytics for a set of graded students: summary statistics, score

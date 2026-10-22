@@ -1,40 +1,17 @@
 package grading;
 
-import java.io.IOException;
-import java.io.Reader;
-import java.io.Writer;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
+import java.util.*;
+import java.io.*;
+import java.nio.channels.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.*;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Objects;
-import java.util.Properties;
-import java.util.Set;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import filesystem.FileTree;
-import report.diagnostics.DiagnosticsIO;
-import report.diagnostics.RunDiagnostics;
+import report.diagnostics.*;
 
 /**
  * Saves graded runs to disk and loads them back, so results can be reviewed,
@@ -64,10 +41,12 @@ public final class ResultStore {
     private final SaveObserver observer;
 
     public ResultStore(Path root) {
-        this(root, file -> { });
+        this(root, ResultStore::ignoreFileWrite);
     }
 
-    // AI-assisted with Codex: a narrow file-written hook permits deterministic persistence failure tests.
+    private static void ignoreFileWrite(Path file) { }
+
+    // This hook lets persistence failures be reproduced at specific write points.
     @FunctionalInterface
     interface SaveObserver {
         void fileWritten(Path file) throws IOException;
@@ -90,19 +69,19 @@ public final class ResultStore {
     }
 
     /** Publishes the complete run and, if supplied, its arrangement report as one saved folder. */
-    // AI-assisted with Codex: keep unfinished output private and remove failed stages without masking the cause.
+    // Keep unfinished output private and preserve the original error if cleanup also fails.
     public Path save(GradingRun run, Path arrangementReport) throws IOException {
         return saveBundle(run, arrangementReport, null, ResultStore::printPublicationWarning);
     }
 
     /** Publishes grades and their diagnostics together; callers using earlier overloads retain the v2 format. */
-    // AI-assisted with Codex: the diagnostic report is part of the same atomic publication as its grades.
+    // Publish the diagnostic report and grades together.
     public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics) throws IOException {
         return save(run, arrangementReport, diagnostics, ResultStore::printPublicationWarning);
     }
 
     /** Post-publication warnings cannot undo saved grades; callers may retain them in a linked attempt report. */
-    // AI-assisted with Codex: expose late resource failures without changing the successful save result.
+    // Report cleanup failures that happen after the run has been published.
     public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics,
             Consumer<IOException> postCommitWarning) throws IOException {
         Objects.requireNonNull(postCommitWarning, "postCommitWarning");
@@ -121,23 +100,8 @@ public final class ResultStore {
         Files.createDirectories(root);
         Path stage = Files.createTempDirectory(root, PENDING_PREFIX);
         try {
-            writeScores(run, stage.resolve("scores.csv"));
-            observer.fileWritten(stage.resolve("scores.csv"));
-            writeParts(run, stage.resolve("parts.csv"));
-            observer.fileWritten(stage.resolve("parts.csv"));
-            writeTests(run, stage.resolve("tests.csv"));
-            observer.fileWritten(stage.resolve("tests.csv"));
-
-            for (StudentResult student : run.students()) {
-                for (PartResult part : student.parts()) {
-                    if (!part.rawOutput().isEmpty()) {
-                        Path file = stage.resolve("raw").resolve(safe(student.username())).resolve(safe(part.part()) + ".txt");
-                        Files.createDirectories(file.getParent());
-                        Files.writeString(file, part.rawOutput(), StandardCharsets.UTF_8);
-                        observer.fileWritten(file);
-                    }
-                }
-            }
+            writeStageTables(run, stage);
+            writeRawOutputs(run, stage);
             if (arrangementReport != null) {
                 Path report = stage.resolve("arrangement-report.csv");
                 Files.copy(arrangementReport, report);
@@ -154,7 +118,36 @@ public final class ResultStore {
         }
     }
 
-    // AI-assisted with Codex: a JVM lock avoids overlapping FileLocks; the OS lock coordinates separate processes.
+    private void writeStageTables(GradingRun run, Path stage) throws IOException {
+        Path scores = stage.resolve("scores.csv");
+        writeScoresFile(run, scores);
+        observer.fileWritten(scores);
+
+        Path parts = stage.resolve("parts.csv");
+        writeParts(run, parts);
+        observer.fileWritten(parts);
+
+        Path tests = stage.resolve("tests.csv");
+        writeTests(run, tests);
+        observer.fileWritten(tests);
+    }
+
+    private void writeRawOutputs(GradingRun run, Path stage) throws IOException {
+        for (StudentResult student : run.students()) {
+            for (PartResult part : student.parts()) {
+                if (part.rawOutput().isEmpty()) {
+                    continue;
+                }
+                Path output = stage.resolve("raw").resolve(safe(student.username()))
+                        .resolve(safe(part.part()) + ".txt");
+                Files.createDirectories(output.getParent());
+                Files.writeString(output, part.rawOutput(), StandardCharsets.UTF_8);
+                observer.fileWritten(output);
+            }
+        }
+    }
+
+    // The JVM lock avoids overlapping file locks; the OS lock coordinates separate processes.
     private Path publish(GradingRun run, Path stage, boolean hasReport, RunDiagnostics diagnostics,
             Consumer<IOException> postCommitWarning) throws IOException {
         synchronized (PUBLICATION_LOCK) {
@@ -224,20 +217,30 @@ public final class ResultStore {
      */
     public void writeScores(GradingRun run, Path file) throws IOException {
         validateNumbers(run);
+        writeScoresFile(run, file);
+    }
+
+    private void writeScoresFile(GradingRun run, Path file) throws IOException {
         List<String> parts = run.parts();
         List<String> questions = run.questions();
 
         List<String> header = new ArrayList<>(List.of("username", "section"));
         header.addAll(parts);
-        questions.forEach(q -> header.add(q + " total"));
+        for (String question : questions) {
+            header.add(question + " total");
+        }
         header.addAll(List.of("penalty", "total", "max", "percent", "status", "flags", "penalty_reasons"));
 
         List<String> lines = new ArrayList<>();
         lines.add(Csv.row(header));
         for (StudentResult s : run.students()) {
             List<String> row = new ArrayList<>(List.of(s.username(), s.section()));
-            parts.forEach(p -> row.add(s.part(p).map(r -> MarkMath.format(r.awarded())).orElse("")));
-            questions.forEach(q -> row.add(s.question(q).map(r -> MarkMath.format(r.awarded())).orElse("")));
+            for (String part : parts) {
+                row.add(s.part(part).map(PartResult::awarded).map(MarkMath::format).orElse(""));
+            }
+            for (String question : questions) {
+                row.add(s.question(question).map(QuestionResult::awarded).map(MarkMath::format).orElse(""));
+            }
             row.add(Double.toString(s.penalty()));
             row.add(MarkMath.format(s.total()));
             row.add(MarkMath.format(s.maxTotal()));
@@ -289,15 +292,20 @@ public final class ResultStore {
         Path testsFile = dir.resolve("tests.csv");
         if (Files.isRegularFile(testsFile)) {
             for (Map<String, String> r : records(testsFile)) {
-                testsByPart.computeIfAbsent(r.get("username") + "\u0000" + r.get("part"), k -> new ArrayList<>())
-                        .add(new TestCaseResult(requiredInt(r, "test", testsFile), r.get("description"), r.get("expected"),
-                                r.get("actual"), TestOutcome.valueOf(r.get("outcome")), r.get("detail")));
+                String key = r.get("username") + "\u0000" + r.get("part");
+                List<TestCaseResult> testCases = testsByPart.get(key);
+                if (testCases == null) {
+                    testCases = new ArrayList<>();
+                    testsByPart.put(key, testCases);
+                }
+                testCases.add(new TestCaseResult(requiredInt(r, "test", testsFile), r.get("description"),
+                        r.get("expected"), r.get("actual"), TestOutcome.valueOf(r.get("outcome")), r.get("detail")));
             }
         }
 
-        // username -> question -> parts, keeping file order
+        // Group parts by student and question while preserving file order.
         Map<String, Map<String, List<PartResult>>> parts = new LinkedHashMap<>();
-        Map<String, Double> weights = new HashMap<>(); // username + question -> weight
+        Map<String, Double> weights = new HashMap<>(); // Keyed by student and question.
         Path partsFile = dir.resolve("parts.csv");
         for (Map<String, String> r : records(partsFile)) {
             String user = r.get("username");
@@ -308,8 +316,18 @@ public final class ResultStore {
                     requiredNumber(r, "max", partsFile), requiredNumber(r, "awarded", partsFile),
                     GradeStatus.valueOf(r.get("status")),
                     testsByPart.getOrDefault(user + "\u0000" + part, List.of()), remarks, raw);
-            parts.computeIfAbsent(user, u -> new LinkedHashMap<>())
-                    .computeIfAbsent(r.get("question"), q -> new ArrayList<>()).add(result);
+            Map<String, List<PartResult>> studentParts = parts.get(user);
+            if (studentParts == null) {
+                studentParts = new LinkedHashMap<>();
+                parts.put(user, studentParts);
+            }
+            String question = r.get("question");
+            List<PartResult> questionParts = studentParts.get(question);
+            if (questionParts == null) {
+                questionParts = new ArrayList<>();
+                studentParts.put(question, questionParts);
+            }
+            questionParts.add(result);
             String weightKey = user + "\u0000" + r.get("question");
             double weight = requiredNumber(r, "weight", partsFile);
             Double previousWeight = weights.putIfAbsent(weightKey, weight);
@@ -324,15 +342,16 @@ public final class ResultStore {
         Path scoresFile = dir.resolve("scores.csv");
         for (Map<String, String> r : records(scoresFile)) {
             String user = r.get("username");
-            // AI-assisted with Codex: duplicate rows must not become duplicate student results.
+            // Reject duplicate rows instead of silently returning duplicate students.
             if (!scoredUsers.add(user)) {
                 throw new IOException("Duplicate student '" + user + "' in " + scoresFile
                         + "; the saved run may have been edited. Regrade from the original inputs.");
             }
-            List<QuestionResult> questions = parts.getOrDefault(user, Map.of()).entrySet().stream()
-                    .map(e -> new QuestionResult(e.getKey(),
-                            weights.get(user + "\u0000" + e.getKey()), e.getValue()))
-                    .collect(Collectors.toList());
+            List<QuestionResult> questions = new ArrayList<>();
+            for (Map.Entry<String, List<PartResult>> entry : parts.getOrDefault(user, Map.of()).entrySet()) {
+                double weight = weights.get(user + "\u0000" + entry.getKey());
+                questions.add(new QuestionResult(entry.getKey(), weight, entry.getValue()));
+            }
             StudentResult student = new StudentResult(user, r.getOrDefault("section", Roster.UNASSIGNED), questions,
                     r.containsKey("penalty") ? requiredNumber(r, "penalty", scoresFile) : 0,
                     splitLines(r.get("penalty_reasons")), splitLines(r.get("flags")));
@@ -342,7 +361,7 @@ public final class ResultStore {
             students.add(student);
         }
 
-        // AI-assisted with Codex: detect lost student rows before a partial run can be exported.
+        // Catch student records left behind by an edited or incomplete scores file.
         Set<String> orphaned = new LinkedHashSet<>(parts.keySet());
         orphaned.removeAll(scoredUsers);
         if (!orphaned.isEmpty()) {
@@ -360,7 +379,7 @@ public final class ResultStore {
     }
 
     /** Loads the run's report without regrading; older bundles explicitly lack complete diagnostic capture. */
-    // AI-assisted with Codex: legacy absence is different from missing required artifacts in a new bundle.
+    // Older runs have no diagnostics; newer runs must include the full diagnostic bundle.
     public RunDiagnostics loadDiagnostics(Path dir) throws IOException {
         PublishedRun published = publishedMetadata(dir);
         if (published.diagnostics() != null) { return published.diagnostics(); }
@@ -374,13 +393,20 @@ public final class ResultStore {
         if (!Files.isDirectory(root)) {
             return List.of();
         }
+        List<Path> runs = new ArrayList<>();
         try (Stream<Path> dirs = Files.list(root)) {
-            return dirs.filter(Files::isDirectory)
-                    .filter(d -> RUN_DIR.matcher(d.getFileName().toString()).matches())
-                    .filter(ResultStore::isPublished)
-                    .sorted(Comparator.comparing((Path d) -> d.getFileName().toString()).reversed())
-                    .collect(Collectors.toList());
+            dirs.forEach(runs::add);
         }
+        List<Path> publishedRuns = new ArrayList<>();
+        for (Path path : runs) {
+            if (Files.isDirectory(path)
+                    && RUN_DIR.matcher(path.getFileName().toString()).matches()
+                    && isPublished(path)) {
+                publishedRuns.add(path);
+            }
+        }
+        publishedRuns.sort(Comparator.comparing(Path::getFileName).reversed());
+        return publishedRuns;
     }
 
     public Optional<Path> latestRun() throws IOException {
@@ -400,12 +426,14 @@ public final class ResultStore {
         throw new IOException("No saved run '" + idOrPath + "' in " + root.toAbsolutePath());
     }
 
-    // AI-assisted with Codex: discovery and direct loads reject private stages; legacy complete CSV pairs still load.
+    // Reject private staging folders while continuing to accept complete legacy CSV pairs.
     private static PublishedRun publishedMetadata(Path dir) throws IOException {
-        if (!Files.isDirectory(dir) || dir.getFileName() == null
-                || dir.getFileName().toString().startsWith(PENDING_PREFIX)
-                || (dir.toRealPath().getFileName() != null
-                    && dir.toRealPath().getFileName().toString().startsWith(PENDING_PREFIX))) {
+        if (!Files.isDirectory(dir) || dir.getFileName() == null) {
+            throw new IOException("Not a saved grading run (missing or unpublished folder): " + dir.toAbsolutePath());
+        }
+        Path realName = dir.toRealPath().getFileName();
+        if (dir.getFileName().toString().startsWith(PENDING_PREFIX)
+                || (realName != null && realName.toString().startsWith(PENDING_PREFIX))) {
             throw new IOException("Not a saved grading run (missing or unpublished folder): " + dir.toAbsolutePath());
         }
         if (!Files.isRegularFile(dir.resolve("scores.csv")) || !Files.isRegularFile(dir.resolve("parts.csv"))) {
@@ -421,11 +449,24 @@ public final class ResultStore {
             }
         }
         String version = meta.getProperty("storage.version");
-        // AI-assisted with Codex: lost manifests must not disguise remaining v3 artifacts as a legacy run.
-        boolean declaresDiagnostics = meta.stringPropertyNames().stream().anyMatch(key -> key.startsWith("diagnostics."))
-                || List.of(DiagnosticsIO.METADATA_FILE, DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE,
-                        DiagnosticsIO.EVIDENCE_DIRECTORY).stream()
-                        .anyMatch(name -> Files.exists(dir.resolve(name), LinkOption.NOFOLLOW_LINKS));
+        // Diagnostic files without their manifest indicate a damaged bundle, not a legacy run.
+        boolean declaresDiagnostics = false;
+        for (String key : meta.stringPropertyNames()) {
+            if (key.startsWith("diagnostics.")) {
+                declaresDiagnostics = true;
+                break;
+            }
+        }
+        if (!declaresDiagnostics) {
+            List<String> diagnosticFiles = List.of(DiagnosticsIO.METADATA_FILE, DiagnosticsIO.CSV_FILE,
+                    DiagnosticsIO.TEXT_FILE, DiagnosticsIO.EVIDENCE_DIRECTORY);
+            for (String name : diagnosticFiles) {
+                if (Files.exists(dir.resolve(name), LinkOption.NOFOLLOW_LINKS)) {
+                    declaresDiagnostics = true;
+                    break;
+                }
+            }
+        }
         if (declaresDiagnostics && !DIAGNOSTICS_STORAGE_VERSION.equals(version)) {
             throw new IOException("Diagnostic bundle is missing supported storage metadata: " + metadata);
         }
@@ -443,7 +484,7 @@ public final class ResultStore {
 
     private record PublishedRun(Properties metadata, RunDiagnostics diagnostics) { }
 
-    // AI-assisted with Codex: the manifest is authoritative for new bundles, with no legacy fallback on corruption.
+    // Treat the manifest as authoritative; corruption must not fall back to legacy handling.
     private static RunDiagnostics readDiagnostics(Path dir, Properties metadata) throws IOException {
         if (!DiagnosticsIO.SCHEMA_VERSION.equals(metadata.getProperty("diagnostics.schema"))
                 || !DiagnosticsIO.CSV_FILE.equals(metadata.getProperty("diagnostics.csv"))
@@ -480,7 +521,7 @@ public final class ResultStore {
 
     private record DiagnosticSubject(String question, String part, String tester) { }
 
-    // AI-assisted with Codex: reject reports attached to a different model before creating any output.
+    // Ensure the report describes this run before writing any files.
     private static void validateDiagnostics(GradingRun run, RunDiagnostics diagnostics) throws IOException {
         requireCompleted(diagnostics);
         if (!diagnostics.runId().isBlank() && !run.runId().equals(diagnostics.runId())) {
@@ -515,15 +556,29 @@ public final class ResultStore {
             }
             // Structural findings may name extra/missing questions outside the marking scheme.
             if (entry.stage().equals("ARRANGING")) { continue; }
-            if ((!entry.question().isBlank() || !entry.part().isBlank() || !entry.tester().isBlank())
-                    && candidates.stream().noneMatch(target ->
-                        (entry.question().isBlank() || entry.question().equals(target.question()))
-                        && (entry.part().isBlank() || entry.part().equals(target.part()))
-                        && (entry.tester().isBlank() || entry.tester().equals(target.tester())))) {
+            if (hasSubjectReference(entry) && !hasMatchingSubject(entry, candidates)) {
                 throw new IOException("Diagnostic references an unknown question/part/tester for '" + entry.student()
                         + "': " + entry.question() + "/" + entry.part() + "/" + entry.tester());
             }
         }
+    }
+
+    private static boolean hasSubjectReference(report.diagnostics.DiagnosticEntry entry) {
+        return !entry.question().isBlank() || !entry.part().isBlank() || !entry.tester().isBlank();
+    }
+
+    private static boolean hasMatchingSubject(report.diagnostics.DiagnosticEntry entry,
+            List<DiagnosticSubject> candidates) {
+        for (DiagnosticSubject candidate : candidates) {
+            boolean questionMatches = entry.question().isBlank()
+                    || entry.question().equals(candidate.question());
+            boolean partMatches = entry.part().isBlank() || entry.part().equals(candidate.part());
+            boolean testerMatches = entry.tester().isBlank() || entry.tester().equals(candidate.tester());
+            if (questionMatches && partMatches && testerMatches) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String requiredText(Map<String, String> row, String field, Path file) throws IOException {
@@ -543,7 +598,7 @@ public final class ResultStore {
         }
     }
 
-    // AI-assisted with Codex: reject names that escape or collide after raw-output filename conversion.
+    // Ensure sanitized raw-output paths stay unique and inside the run folder.
     private static void validateStorageNames(GradingRun run) throws IOException {
         if (run.runId() == null || !run.runId().matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
             throw new IOException("Invalid saved run identifier: " + run.runId());
@@ -618,7 +673,7 @@ public final class ResultStore {
         return text == null || text.isEmpty() ? List.of() : Arrays.asList(text.split("\n"));
     }
 
-    // AI-assisted (OpenAI Codex): reject invalid model inputs before rounding can hide NaN or overflow.
+    // Validate source values before rounding can hide invalid numbers or overflow.
     private static void validateNumbers(GradingRun run) throws IOException {
         for (StudentResult student : run.students()) {
             validateNumbers(student);
@@ -658,7 +713,7 @@ public final class ResultStore {
         }
     }
 
-    // AI-assisted (OpenAI Codex): numeric fields used to reconstruct saved marks must never default to zero.
+    // Missing or malformed saved values must not silently become zero.
     private static double requiredNumber(Map<String, String> row, String field, Path file) throws IOException {
         String value = row.get(field);
         try {
@@ -688,7 +743,7 @@ public final class ResultStore {
                 + "': " + (value == null ? "<missing>" : "'" + value + "'") + " (expected " + expected + ")");
     }
 
-    // AI-assisted (OpenAI Codex): detect old rounded inputs or damaged files instead of silently changing marks.
+    // Detect edited or rounded inputs instead of silently changing saved marks.
     private static void verifyStoredMark(Map<String, String> row, String field, double reconstructed,
             Path file) throws IOException {
         double stored = requiredNumber(row, field, file);
@@ -699,7 +754,7 @@ public final class ResultStore {
         }
     }
 
-    // AI-assisted with Codex: use saved counts to detect students missing from both CSV files.
+    // Use metadata to detect students missing from the score and part records.
     private static void verifyStudentCount(Properties meta, int actual, Path metaFile) throws IOException {
         String value = meta.getProperty("students");
         if (value == null) {

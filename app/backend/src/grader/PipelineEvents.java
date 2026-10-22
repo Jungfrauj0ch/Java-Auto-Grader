@@ -1,10 +1,8 @@
-package pipeline;
+package grader;
 
 import grading.StudentResult;
 import java.nio.file.Path;
 import report.diagnostics.DiagnosticEntry.Severity;
-
-/** AI-assisted with Codex: serialize worker callbacks and close the event stream at its terminal stage. */
 final class PipelineEvents implements PipelineListener {
     private final PipelineListener target;
     private final RunControl control;
@@ -51,7 +49,7 @@ final class PipelineEvents implements PipelineListener {
                     "A progress/report callback failed: " + failure);
         }
     }
-    // AI-assisted with Codex: a broken UI poll cannot mask a grading failure or disable token cancellation.
+    // Listener failures must not hide grading errors or disable cancellation.
     @Override public synchronized boolean isCancelled() {
         if (control.isCancellationRequested()) { return true; }
         if (cancellationPollingFailed) { return false; }

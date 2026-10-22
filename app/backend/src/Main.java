@@ -1,5 +1,4 @@
-import ui.cli.GraderCli;
-import ui.cli.LaunchArguments;
+import ui.cli.*;
 
 /**
  * Compatibility entry point for batch grading and the original Main [config]

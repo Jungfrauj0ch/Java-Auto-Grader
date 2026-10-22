@@ -1,6 +1,7 @@
 package grading;
 
-import java.util.List;
+import java.util.*;
+
 
 /**
  * Marks for one question, the weighted sum of its parts (Q1 = Q1a + Q1b).
@@ -30,6 +31,11 @@ public record QuestionResult(String question, double weight, List<PartResult> pa
 
     /** True if any part could not be graded normally. */
     public boolean hasProblem() {
-        return parts.stream().anyMatch(p -> p.status().isProblem());
+        for (PartResult part : parts) {
+            if (part.status().isProblem()) {
+                return true;
+            }
+        }
+        return false;
     }
 }

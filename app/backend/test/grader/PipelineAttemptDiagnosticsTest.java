@@ -1,28 +1,16 @@
-package pipeline;
+package grader;
 
+import java.util.*;
 import execution.TestExecutor;
-import grading.ResultStore;
-import grading.GradingRun;
+import grading.*;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Arrays;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.nio.file.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
 import java.util.function.Consumer;
-import model.ExecutionResult;
-import model.ProcessEvidence;
-import report.diagnostics.DiagnosticsIO;
-import report.diagnostics.RunDiagnostics;
+import model.*;
+import report.diagnostics.*;
 
-/** AI-assisted with Codex: actual controller failures preserve reports without publishing partial marks. */
 public final class PipelineAttemptDiagnosticsTest {
     private static int checks;
     public static void main(String[] args) throws Exception {

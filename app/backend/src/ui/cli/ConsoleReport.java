@@ -1,26 +1,11 @@
 package ui.cli;
 
+import java.util.*;
 import java.io.PrintStream;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 
-import analytics.ClassAnalytics;
-import analytics.Histogram;
-import analytics.ItemAnalytics;
-import analytics.Statistics;
-import analytics.StudentStanding;
-import analytics.TestCaseStat;
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.MarkMath;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.StudentResult;
-import grading.TestCaseResult;
-import grading.TestOutcome;
+import analytics.*;
+import grading.*;
 
 /** Plain-text rendering of grading results and analytics for the console. ASCII only. */
 final class ConsoleReport {

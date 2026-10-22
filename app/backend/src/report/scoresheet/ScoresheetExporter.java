@@ -1,21 +1,10 @@
 package report.scoresheet;
 
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.MarkMath;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.StudentResult;
+import java.util.*;
+import grading.*;
 import java.io.IOException;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.math.*;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /** Course-template export consumes graded results; it never executes or regrades submissions. */
 public final class ScoresheetExporter {

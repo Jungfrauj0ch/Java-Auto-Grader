@@ -1,24 +1,14 @@
 package grading;
 
+import java.util.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 import java.time.Duration;
-import java.util.List;
-import java.util.Map;
-import java.util.OptionalDouble;
 
-import analytics.ClassAnalytics;
-import analytics.Histogram;
-import analytics.ItemAnalytics;
-import analytics.Statistics;
-import analytics.StudentStanding;
+import analytics.*;
 import execution.ProcessTestExecutor;
-import model.Anomaly;
-import model.AnomalyType;
-import model.ExecutionResult;
-import model.ExecutionStatus;
+import model.*;
 
 /**
  * Self-checking tests for the grading engine and analytics. No external libraries:
@@ -106,8 +96,8 @@ public final class GradingSelfTest {
     // --------------------------------------------------------------- inspector
 
     private static void inspector() throws IOException {
-        section("TesterInspector");
-        TesterInspector inspector = new TesterInspector("Tester.java");
+        section("TesterInfoReader");
+        TesterInfoReader inspector = new TesterInfoReader("Tester.java");
         List<String> questions = List.of("Q1", "Q2", "Q3");
 
         Path testers = Path.of("data/Tester-Files");
@@ -119,7 +109,7 @@ public final class GradingSelfTest {
                     "Q2bTester.java", new double[] {5, 5},
                     "Q3Tester.java", new double[] {4, 4});
             for (Map.Entry<String, double[]> e : expected.entrySet()) {
-                TesterSpec spec = inspector.inspect(testers.resolve(e.getKey()), questions);
+                TesterInfo spec = inspector.inspect(testers.resolve(e.getKey()), questions);
                 check(spec.testCount() == e.getValue()[0] && spec.maxMarks() == e.getValue()[1],
                         e.getKey() + " -> " + spec.testCount() + " tests, " + spec.maxMarks() + " marks");
             }
@@ -141,7 +131,7 @@ public final class GradingSelfTest {
                 "    System.out.printf(\"Test %d: y%n\", 2); score += 1.5;",
                 "  }",
                 "}"));
-        TesterSpec spec = inspector.inspect(synthetic, List.of("Q1", "Q10"));
+        TesterInfo spec = inspector.inspect(synthetic, List.of("Q1", "Q10"));
         check(spec.part().equals("Q10a") && spec.question().equals("Q10"), "Q10a maps to Q10, not Q1");
         check(spec.testCount() == 2 && approx(spec.maxMarks(), 2.0), "fractional increments summed, comments ignored");
         check(approx(spec.marksPerTest(), 1.0), "marks per test");
@@ -149,15 +139,15 @@ public final class GradingSelfTest {
         Path variable = temp.resolve("BonusTester.java");
         Files.writeString(variable, "class BonusTester { void t(){ score += weight; } }");
         check(Double.isNaN(inspector.inspect(variable, List.of()).maxMarks()), "non-literal increment -> unknown max");
-        check(TesterInspector.questionFor("Q1a", List.of("Q1", "Q10")).equals("Q1"), "Q1a -> Q1");
-        check(TesterInspector.questionFor("Lab3b", List.of()).equals("Lab3"), "fallback prefix Lab3b -> Lab3");
+        check(TesterInfoReader.questionFor("Q1a", List.of("Q1", "Q10")).equals("Q1"), "Q1a -> Q1");
+        check(TesterInfoReader.questionFor("Lab3b", List.of()).equals("Lab3"), "fallback prefix Lab3b -> Lab3");
     }
 
     // ------------------------------------------------------------ engine rules
 
-    private static final TesterSpec Q1A = new TesterSpec("Q1aTester", "Q1a", "Q1", Path.of("Q1aTester.java"), 4, 4);
-    private static final TesterSpec Q1B = new TesterSpec("Q1bTester", "Q1b", "Q1", Path.of("Q1bTester.java"), 2, 2);
-    private static final TesterSpec Q2 = new TesterSpec("Q2Tester", "Q2", "Q2", Path.of("Q2Tester.java"), 3, 6);
+    private static final TesterInfo Q1A = new TesterInfo("Q1aTester", "Q1a", "Q1", Path.of("Q1aTester.java"), 4, 4);
+    private static final TesterInfo Q1B = new TesterInfo("Q1bTester", "Q1b", "Q1", Path.of("Q1bTester.java"), 2, 2);
+    private static final TesterInfo Q2 = new TesterInfo("Q2Tester", "Q2", "Q2", Path.of("Q2Tester.java"), 3, 6);
 
     private static MarkingScheme scheme(boolean partial, Map<AnomalyType, Double> penalties) {
         return MarkingScheme.of(List.of(Q2, Q1B, Q1A), List.of("Q1", "Q2"), Map.of("Q2", 1.0), penalties, partial);
@@ -240,7 +230,7 @@ public final class GradingSelfTest {
         PartResult notRun = engine.gradePart(Q1A, null);
         check(notRun.status() == GradeStatus.NOT_GRADED && notRun.awarded() == 0, "no execution -> not graded");
 
-        TesterSpec unknown = new TesterSpec("XTester", "X", "X", Path.of("XTester.java"), 2, Double.NaN);
+        TesterInfo unknown = new TesterInfo("XTester", "X", "X", Path.of("XTester.java"), 2, Double.NaN);
         PartResult unknownMax = engine.gradePart(unknown, run("XTester", ExecutionStatus.COMPLETED, output(2, 2, true)));
         check(unknownMax.maxMarks() == 0 && unknownMax.remarks().stream().anyMatch(r -> r.contains("grading.max.X")),
                 "unknown max is flagged with the config key to set");
@@ -484,8 +474,8 @@ public final class GradingSelfTest {
                 "}"));
 
         ProcessTestExecutor executor = new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofSeconds(30), 64 * 1024);
-        TesterInspector inspector = new TesterInspector("Tester.java");
-        TesterSpec spec = inspector.inspect(tester, List.of("Qx"));
+        TesterInfoReader inspector = new TesterInfoReader("Tester.java");
+        TesterInfo spec = inspector.inspect(tester, List.of("Qx"));
         GradingEngine engine = new GradingEngine(MarkingScheme.of(List.of(spec), List.of("Qx"), Map.of(), Map.of(),
                 true));
 

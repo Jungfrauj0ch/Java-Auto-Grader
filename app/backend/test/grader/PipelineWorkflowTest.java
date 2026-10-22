@@ -1,22 +1,12 @@
-package pipeline;
+package grader;
 
+import java.util.*;
 import csv.CsvCodec;
-import grading.GradeStatus;
-import grading.ResultStore;
-import grading.StudentResult;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import report.scoresheet.ScoresheetExporter;
-import report.scoresheet.ScoresheetTemplate;
-import report.diagnostics.DiagnosticsIO;
-import report.diagnostics.RunDiagnostics;
+import grading.*;
+import java.nio.file.*;
+import report.scoresheet.*;
+import report.diagnostics.*;
 
-/** AI-assisted with Codex: real arrangement, child JVMs, atomic storage and course export together. */
 public final class PipelineWorkflowTest {
     private static int checks;
 

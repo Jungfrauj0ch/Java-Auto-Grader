@@ -1,22 +1,12 @@
 package report.diagnostics;
 
+import java.util.*;
 import csv.CsvCodec;
-import java.io.IOException;
-import java.io.Reader;
-import java.io.Writer;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.*;
 import java.security.MessageDigest;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Map;
-import java.util.Properties;
 
 /** AI-assisted with Codex: exact evidence, honest summaries and adversarial saved-artifact checks. */
 public final class DiagnosticsIOTest {

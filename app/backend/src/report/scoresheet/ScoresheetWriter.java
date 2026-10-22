@@ -1,14 +1,10 @@
 package report.scoresheet;
 
+import java.util.*;
 import csv.CsvCodec;
-import java.io.BufferedWriter;
-import java.io.IOException;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.List;
+import java.nio.file.*;
 
 /** Publishes a completed CSV without writing through template or saved-run paths. */
 final class ScoresheetWriter {

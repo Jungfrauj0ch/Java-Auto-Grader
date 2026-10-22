@@ -14,7 +14,7 @@ the command line.
 | 3   | Compiler + tester manager                | Swee Min     | `compile`                          | from `feat/sm-testing`                                              |
 | 4   | Execution + timeout manager              | Eileen       | `execution`                        | `ProcessRunner` integrated through `TestExecutor`                   |
 | 5   | **Grading engine + analytics**           | **Kellysia** | **`grading`, `analytics`**         | **complete, with self-test**                                        |
-| 6   | Report + configuration + main controller | Tristan      | `report`, `config`, `pipeline`     | shared controller, saved diagnostics, atomic runs and course export |
+| 6   | Report + configuration + main controller | Tristan      | `report`, `config`, `grader`     | shared controller, saved diagnostics, atomic runs and course export |
 | -   | Command line interface                   | -            | `ui.cli`                            | Interactive menu and scriptable commands                            |
 
 Shared data types live in `model`. `ExecutionResult` / `ExecutionStatus` are the
@@ -395,7 +395,7 @@ app/backend/src/
   execution/    TestExecutor + ProcessTestExecutor
   grading/      grading engine and result storage
   analytics/    class analytics
-  pipeline/     GradingPipeline controller
+  grader/       GradingPipeline controller
   csv/          raw CSV syntax (grading adds its own spreadsheet guards)
   report/       arrangement report, run diagnostics and course scoresheet export
   ui/cli/       command line

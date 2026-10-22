@@ -1,13 +1,10 @@
 package report.scoresheet;
 
+import java.util.*;
 import csv.CsvCodec;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Path;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 
 /** Immutable course scoresheet. Original cell values are kept separately from lookup keys. */
 public final class ScoresheetTemplate {

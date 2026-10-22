@@ -1,14 +1,10 @@
-package pipeline;
+package grader;
 
+import java.util.*;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import model.ExecutionResult;
-import model.ExecutionStatus;
+import model.*;
 
-/** AI-assisted with Codex: failure classification and progress remain truthful across parallel students. */
 public final class PipelineLifecycleTest {
     public static void main(String[] args) throws Exception {
         int checks = 0;

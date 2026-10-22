@@ -27,8 +27,8 @@ if not "%status%"=="0" (
     exit /b %status%
 )
 
-rem AI-assisted with Codex: every test entry point runs in its own JVM and propagates failures.
-for %%t in (grading.GradingSelfTest validation.ArrangementSelfTest grading.ResultStoreIntegrityTest grading.ResultStorePublicationTest grading.ResultStoreDiagnosticsTest execution.ExecutionConfigTest execution.ProcessExecutionTest execution.ExecutionEvidenceTest pipeline.PipelineBoundaryTest pipeline.PipelinePreflightTest pipeline.PipelineWorkspaceTest pipeline.PipelineLifecycleTest pipeline.PipelineCancellationTest pipeline.PipelineWorkflowTest pipeline.PipelineDiagnosticsCaptureTest pipeline.AttemptReportsTest pipeline.PipelineAttemptDiagnosticsTest csv.CsvCodecTest report.diagnostics.DiagnosticsModelTest report.diagnostics.DiagnosticsIOTest report.scoresheet.ScoresheetTemplateTest report.scoresheet.ScoresheetReconciliationTest report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest ui.cli.ScoresheetCliTest ui.cli.LaunchArgumentsTest ui.cli.DiagnosticsCliTest) do (
+rem Run each test entry point separately and stop on the first failure.
+for %%t in (grading.GradingSelfTest validation.ArrangementSelfTest grading.ResultStoreIntegrityTest grading.ResultStorePublicationTest grading.ResultStoreDiagnosticsTest execution.ExecutionConfigTest execution.ProcessExecutionTest execution.ExecutionEvidenceTest grader.PipelineBoundaryTest grader.PipelinePreflightTest grader.PipelineWorkspaceTest grader.PipelineLifecycleTest grader.PipelineCancellationTest grader.PipelineWorkflowTest grader.PipelineDiagnosticsCaptureTest grader.AttemptReportsTest grader.PipelineAttemptDiagnosticsTest csv.CsvCodecTest report.diagnostics.DiagnosticsModelTest report.diagnostics.DiagnosticsIOTest report.scoresheet.ScoresheetTemplateTest report.scoresheet.ScoresheetReconciliationTest report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest ui.cli.ScoresheetCliTest ui.cli.LaunchArgumentsTest ui.cli.DiagnosticsCliTest) do (
     java -cp "%OUT%" %%t
     if errorlevel 1 exit /b 1
 )

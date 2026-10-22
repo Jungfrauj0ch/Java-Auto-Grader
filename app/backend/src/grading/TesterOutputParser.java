@@ -1,10 +1,7 @@
 package grading;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.OptionalDouble;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.*;
+import java.util.regex.*;
 
 /**
  * Turns the text a course tester prints into test cases and a score.
@@ -32,7 +29,7 @@ public final class TesterOutputParser {
     private static final Pattern TOTAL_SCORE = Pattern.compile("^Total:\\s*(-?\\d+(?:\\.\\d+)?)\\s*/\\s*-?\\d+(?:\\.\\d+)?$");
     private static final Pattern EXPECTED = Pattern.compile("^Expected\\s*:\\|(.*)$");
     private static final Pattern ACTUAL = Pattern.compile("^Actual\\s*:\\|(.*)$");
-    private static final Pattern FAILED = Pattern.compile("^Failed\\b\\s*(?:->\\s*(.*))?$");
+    private static final Pattern FAILED = Pattern.compile("^Failed\\b(.*)$");
     private static final Pattern NUMBER = Pattern.compile("^-?\\d+(\\.\\d+)?([eE][-+]?\\d+)?$");
 
     public TesterOutput parse(String stdout) {
@@ -79,7 +76,6 @@ public final class TesterOutputParser {
 
             Matcher expected = EXPECTED.matcher(line);
             Matcher actual = ACTUAL.matcher(line);
-            Matcher failed = FAILED.matcher(line);
 
             if (expected.matches()) {
                 Piped value = readPiped(lines, i, end, expected.group(1));
@@ -91,8 +87,11 @@ public final class TesterOutputParser {
                 i = value.lastLine;
             } else if (line.equals("Passed")) {
                 current.outcome = TestOutcome.PASSED;
-            } else if (failed.matches()) {
-                String reason = failed.group(1) == null ? "" : failed.group(1).trim();
+            } else {
+                String reason = failureReason(line);
+                if (reason == null) {
+                    continue;
+                }
                 boolean exception = reason.equalsIgnoreCase("Exception");
                 current.outcome = exception ? TestOutcome.EXCEPTION : TestOutcome.FAILED;
                 current.detail = exception ? "" : reason;
@@ -128,6 +127,21 @@ public final class TesterOutputParser {
         return s.endsWith("\r") ? s.substring(0, s.length() - 1) : s;
     }
 
+    private static String failureReason(String line) {
+        Matcher failed = FAILED.matcher(line);
+        if (!failed.matches()) {
+            return null;
+        }
+        String remainder = failed.group(1).trim();
+        if (remainder.isEmpty()) {
+            return "";
+        }
+        if (remainder.length() < 2 || remainder.charAt(0) != '-' || remainder.charAt(1) != '>') {
+            return null;
+        }
+        return remainder.substring(2).trim();
+    }
+
     private static int lastNonBlank(String[] lines) {
         for (int i = lines.length - 1; i >= 0; i--) {
             if (!lines[i].isBlank()) {
@@ -160,5 +174,26 @@ public final class TesterOutputParser {
             }
             return new TestCaseResult(number, description, expected, actual, outcome, detail);
         }
+    }
+}
+
+record TesterOutput(List<TestCaseResult> testCases, OptionalDouble reportedScore) {
+
+    TesterOutput {
+        testCases = List.copyOf(testCases);
+    }
+
+    long passedCount() {
+        long passed = 0;
+        for (TestCaseResult testCase : testCases) {
+            if (testCase.passed()) {
+                passed++;
+            }
+        }
+        return passed;
+    }
+
+    boolean finished() {
+        return reportedScore.isPresent();
     }
 }

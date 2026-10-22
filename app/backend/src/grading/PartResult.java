@@ -1,6 +1,7 @@
 package grading;
 
-import java.util.List;
+import java.util.*;
+
 
 /**
  * Marks for one sub-question (one tester), e.g. Q1a.

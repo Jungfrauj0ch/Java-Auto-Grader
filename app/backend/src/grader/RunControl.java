@@ -1,8 +1,6 @@
-package pipeline;
+package grader;
 
 import java.util.concurrent.CancellationException;
-
-/** AI-assisted with Codex: one-use cancellation token with an atomic boundary before persistence. */
 public final class RunControl {
     private boolean started;
     private boolean cancelled;

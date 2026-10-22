@@ -1,6 +1,4 @@
-package pipeline;
-
-/** AI-assisted with Codex: stable lifecycle stages shared by the CLI and controller tests. */
+package grader;
 public enum PipelineStage {
     PREPARING("Preparing inputs"), ARRANGING("Arranging submissions"), TESTING("Running testers"),
     SAVING("Saving results"), COMPLETED("Grading completed"), CANCELLED("Grading cancelled"), FAILED("Grading failed");

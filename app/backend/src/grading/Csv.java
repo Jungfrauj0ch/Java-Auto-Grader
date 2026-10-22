@@ -1,15 +1,14 @@
 package grading;
 
+import java.util.*;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.List;
 
 import csv.CsvCodec;
 
 /**
  * Legacy grading CSV format: raw CSV syntax plus reversible spreadsheet guards.
- * AI assistance: OpenAI Codex assisted with separating the raw codec while
- * preserving the existing grading export format.
+ * Raw CSV syntax with the spreadsheet guards used by saved grading results.
  */
 final class Csv {
 
@@ -33,7 +32,7 @@ final class Csv {
         return row(values.toArray());
     }
 
-    // AI-assisted with Codex: retain legacy spreadsheet guards over the raw codec.
+    // Keep spreadsheet formula protection around the shared CSV codec.
     static String escape(String value) {
         // A leading apostrophe stops spreadsheet apps evaluating "=..." text from student output as a formula.
         String safe = needsFormulaGuard(value) ? "'" + value : value;
@@ -64,9 +63,17 @@ final class Csv {
         return unescapeRows(CsvCodec.parse(text));
     }
 
-    // AI-assisted with Codex: preserve the saved-run formula-guard decoding layer.
+    // Remove the guards added when reading saved grading exports.
     private static List<List<String>> unescapeRows(List<List<String>> rows) {
-        return rows.stream().map(row -> row.stream().map(Csv::unescapeFormula).toList()).toList();
+        List<List<String>> result = new ArrayList<>(rows.size());
+        for (List<String> row : rows) {
+            List<String> unescaped = new ArrayList<>(row.size());
+            for (String value : row) {
+                unescaped.add(unescapeFormula(value));
+            }
+            result.add(List.copyOf(unescaped));
+        }
+        return List.copyOf(result);
     }
 
     private static boolean looksNumeric(String value) {

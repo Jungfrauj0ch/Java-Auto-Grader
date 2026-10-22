@@ -1,37 +1,24 @@
-package pipeline;
+package grader;
 
+import java.util.*;
 import compile.FileChecker;
 import config.AppConfig;
 import filesystem.FileTree;
-import grading.MarkingScheme;
-import grading.Roster;
+import grading.*;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.HashSet;
-import java.util.Set;
-import java.util.concurrent.CancellationException;
+import java.nio.file.*;
 import java.util.zip.ZipFile;
 import loader.ZipExtractor;
-
-/** AI-assisted with Codex: validate a batch before arranging or replacing existing output. */
 final class PreparedInputs implements AutoCloseable {
-    final List<Path> archives;
+    final List<Path> submissions;
     final MarkingScheme scheme;
     final Roster roster;
     final AppConfig config;
     private final Path scratch;
     private boolean retained;
 
-    private PreparedInputs(List<Path> archives, MarkingScheme scheme, Roster roster, AppConfig config, Path scratch) {
-        this.archives = List.copyOf(archives);
+    private PreparedInputs(List<Path> submissions, MarkingScheme scheme, Roster roster, AppConfig config, Path scratch) {
+        this.submissions = List.copyOf(submissions);
         this.scheme = scheme;
         this.roster = roster;
         this.config = config;
@@ -40,7 +27,7 @@ final class PreparedInputs implements AutoCloseable {
 
     static PreparedInputs prepare(AppConfig config, GraderSettings settings, Path testersOverride,
             PipelineListener listener) throws IOException {
-        checkCancelled(listener);
+        listener.checkCancelled();
         validateConfiguration(config);
         Path source = canonical(config.submissionsDir());
         if (!Files.isDirectory(source) && !(Files.isRegularFile(source) && isZip(source))) {
@@ -56,7 +43,7 @@ final class PreparedInputs implements AutoCloseable {
         validateOutputs(config, settings, source, testers);
         Path scratch = Files.createTempDirectory("autograder-inputs-");
         try {
-            checkCancelled(listener);
+            listener.checkCancelled();
             Path sourceFolder = source;
             boolean outerZip = Files.isRegularFile(source);
             if (outerZip) {
@@ -71,22 +58,22 @@ final class PreparedInputs implements AutoCloseable {
                 testers = unpacked;
             }
             List<Path> testerFiles = findTesters(testers, config.testerSuffix(), listener);
-            checkCancelled(listener);
+            listener.checkCancelled();
             MarkingScheme scheme = MarkingScheme.build(testerFiles, config);
             AppConfig runConfig = config.withExpectedFiles(expectedFilesFor(scheme));
-            List<Path> archives = SubmissionInputNormalizer.findSubmissions(
-                    sourceFolder, scratch, runConfig.expectedFiles().keySet());
-            if (archives.isEmpty()) {
+            List<Path> submissions = SubmissionInputNormalizer.findSubmissions(
+                    sourceFolder, runConfig.expectedFiles().keySet());
+            if (submissions.isEmpty()) {
                 throw new IOException(outerZip
                         ? "No student ZIPs inside " + source + ". For one student ZIP, place it in a submissions folder."
                         : "No submission files in " + source);
             }
-            RunWorkspace.validateIdentities(archives);
+            RunWorkspace.validateIdentities(submissions);
             Roster roster = Roster.load(settings.rosterFile());
             if (settings.rosterFile() != null && roster.size() == 0) {
                 listener.warn("ROSTER_UNAVAILABLE", "Roster " + settings.rosterFile() + " is missing or empty; every student is " + Roster.UNASSIGNED);
             }
-            return new PreparedInputs(archives, scheme, roster, runConfig, scratch);
+            return new PreparedInputs(submissions, scheme, roster, runConfig, scratch);
         } catch (IOException | RuntimeException | Error failure) {
             try { FileTree.deleteRecursively(scratch); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             throw failure;
@@ -148,7 +135,7 @@ final class PreparedInputs implements AutoCloseable {
                     .sorted(Comparator.comparingInt(Path::getNameCount).thenComparing(Path::toString)).toList();
         }
         for (Path file : candidates) {
-            checkCancelled(listener);
+            listener.checkCancelled();
             String key = file.getFileName().toString().toLowerCase(Locale.ROOT);
             Path existing = selected.putIfAbsent(key, file);
             if (existing != null) {
@@ -178,7 +165,7 @@ final class PreparedInputs implements AutoCloseable {
             }
             requireWritableParent(output);
         }
-        // AI-assisted with Codex: report.file is a legacy setting; only the private run report is written.
+        
     }
 
     private static boolean overlaps(Path a, Path b) { return a.startsWith(b) || b.startsWith(a); }
@@ -201,9 +188,6 @@ final class PreparedInputs implements AutoCloseable {
         if (!Files.isDirectory(existing) && !existing.equals(path)) { throw new IOException("Output parent is not a directory: " + existing); }
     }
 
-    static void checkCancelled(PipelineListener listener) {
-        if (Thread.currentThread().isInterrupted() || listener.isCancelled()) { throw new CancellationException("Grading was cancelled"); }
-    }
 
     static boolean isZip(Path file) { return file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip"); }
 

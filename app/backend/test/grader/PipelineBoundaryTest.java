@@ -1,11 +1,10 @@
-package pipeline;
+package grader;
 
 import grading.ResultStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** AI-assisted with Codex: integration through real arrangement and controllable module boundaries. */
 public final class PipelineBoundaryTest {
     public static void main(String[] args) throws Exception {
         try (PipelineFixture fixture = new PipelineFixture()) {

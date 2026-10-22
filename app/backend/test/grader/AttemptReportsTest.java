@@ -1,18 +1,14 @@
-package pipeline;
+package grader;
 
+import java.util.*;
 import grading.ResultStore;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 import java.time.Instant;
-import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import report.diagnostics.DiagnosticsIO;
-import report.diagnostics.RunDiagnostics;
+import report.diagnostics.*;
 
-/** AI-assisted with Codex: publication/fallback failures remain separate from completed-grade history. */
 public final class AttemptReportsTest {
     private static int checks;
     public static void main(String[] args) throws Exception {

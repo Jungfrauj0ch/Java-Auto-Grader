@@ -1,8 +1,6 @@
-package pipeline;
+package grader;
 
 import java.io.IOException;
-
-/** AI-assisted with Codex: infrastructure failures retain both stage context and their cause. */
 public final class PipelineException extends IOException {
     private static final long serialVersionUID = 1L;
     private final PipelineStage stage;

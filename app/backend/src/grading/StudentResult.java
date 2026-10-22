@@ -1,7 +1,7 @@
 package grading;
 
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
+
 
 /**
  * Final marks for one student.
@@ -48,14 +48,30 @@ public record StudentResult(
     }
 
     public Optional<QuestionResult> question(String name) {
-        return questions.stream().filter(q -> q.question().equals(name)).findFirst();
+        for (QuestionResult question : questions) {
+            if (question.question().equals(name)) {
+                return Optional.of(question);
+            }
+        }
+        return Optional.empty();
     }
 
     public Optional<PartResult> part(String name) {
-        return parts().stream().filter(p -> p.part().equals(name)).findFirst();
+        for (QuestionResult question : questions) {
+            for (PartResult part : question.parts()) {
+                if (part.part().equals(name)) {
+                    return Optional.of(part);
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     public List<PartResult> parts() {
-        return questions.stream().flatMap(q -> q.parts().stream()).toList();
+        List<PartResult> result = new ArrayList<>();
+        for (QuestionResult question : questions) {
+            result.addAll(question.parts());
+        }
+        return List.copyOf(result);
     }
 }

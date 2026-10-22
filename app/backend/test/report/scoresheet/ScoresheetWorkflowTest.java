@@ -1,18 +1,10 @@
 package report.scoresheet;
 
+import java.util.*;
 import csv.CsvCodec;
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.ResultStore;
-import grading.StudentResult;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import grading.*;
+import java.nio.file.*;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 
 /** AI-assisted with Codex: six synthetic students exercise save, reopen, preview and export together. */
 public final class ScoresheetWorkflowTest {

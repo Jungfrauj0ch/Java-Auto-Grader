@@ -1,17 +1,13 @@
-package pipeline;
+package grader;
 
+import java.util.*;
 import config.AppConfig;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Comparator;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
-import model.ExecutionResult;
-import model.ExecutionStatus;
+import java.nio.file.*;
+import java.util.zip.*;
+import model.*;
 
-/** AI-assisted with Codex: synthetic controller inputs, isolated from course submissions. */
 public final class PipelineFixture implements AutoCloseable {
     public final Path root = Files.createTempDirectory("controller-test-");
     public final Path submissions = Files.createDirectory(root.resolve("submissions"));

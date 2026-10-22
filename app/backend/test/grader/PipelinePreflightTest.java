@@ -1,13 +1,12 @@
-package pipeline;
+package grader;
 
+import java.util.*;
 import config.AppConfig;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipOutputStream;
 
-/** AI-assisted with Codex: bad setup must fail before student processing or existing output writes. */
 public final class PipelinePreflightTest {
     private static int checks;
     public static void main(String[] args) throws Exception {
@@ -25,7 +24,6 @@ public final class PipelinePreflightTest {
             rejected(f.config.with("arranged.dir", PipelineFixture.path(f.root.resolve("work/subdir"))), null, "separate");
             Path blocked = Files.writeString(f.root.resolve("blocked"), "file");
             rejected(f.config.with("results.dir", PipelineFixture.path(blocked.resolve("results"))), null, "parent");
-            // AI-assisted with Codex: obsolete report destinations do not block private per-run reporting.
             for (Path oldReport : java.util.List.of(student, f.root.resolve("results/arrangement.csv"),
                     blocked.resolve("unwritable-report.csv"))) {
                 AppConfig legacyConfig = f.config.with("report.file", PipelineFixture.path(oldReport));
@@ -59,8 +57,6 @@ public final class PipelinePreflightTest {
         canonicalAliases();
         System.out.println("PipelinePreflightTest: " + checks + " checks passed.");
     }
-
-    // AI-assisted with Codex: validate the same linked parent that filesystem writes will actually traverse.
     private static void canonicalAliases() throws Exception {
         try (PipelineFixture f = new PipelineFixture()) {
             Path physical = Files.createDirectories(f.root.resolve("physical/child"));

@@ -1,17 +1,11 @@
-package pipeline;
+package grader;
 
+import java.util.*;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
+import java.nio.file.*;
+import java.util.concurrent.*;
+import java.util.zip.*;
 
-/** AI-assisted with Codex: overlapping batches must never arrange or delete each other's inputs. */
 public final class PipelineWorkspaceTest {
     private static int checks;
     public static void main(String[] args) throws Exception {

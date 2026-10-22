@@ -1,4 +1,4 @@
-package pipeline;
+package grader;
 
 import grading.GradingRun;
 import java.io.IOException;
@@ -6,10 +6,7 @@ import java.nio.file.Path;
 import java.util.function.Consumer;
 import report.diagnostics.RunDiagnostics;
 
-/**
- * AI-assisted with Codex: the controller publishes through this small, testable
- * boundary.
- */
+/** Saves completed grading results. */
 @FunctionalInterface
 public interface RunPersistence {
     /** Returns the completed run directory; throws if publication failed. */

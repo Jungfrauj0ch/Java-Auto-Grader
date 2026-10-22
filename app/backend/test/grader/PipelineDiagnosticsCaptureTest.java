@@ -1,13 +1,11 @@
-package pipeline;
+package grader;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.util.*;
+import java.nio.file.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import model.ExecutionResult;
-import model.ExecutionStatus;
+import model.*;
 import report.diagnostics.RunDiagnostics;
 
-/** AI-assisted with Codex: parallel collection preserves evidence independently of grading's display limits. */
 public final class PipelineDiagnosticsCaptureTest {
     private static int checks;
     public static void main(String[] args) throws Exception {

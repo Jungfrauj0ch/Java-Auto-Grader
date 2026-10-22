@@ -1,7 +1,8 @@
-package pipeline;
+package grader;
 
 import grading.StudentResult;
 import java.nio.file.Path;
+import java.util.concurrent.CancellationException;
 
 /**
  * Progress callbacks from {@link GradingPipeline}. Methods may be called from
@@ -41,6 +42,12 @@ public interface PipelineListener {
     /** Polled between steps; return true to stop the run. */
     default boolean isCancelled() {
         return false;
+    }
+
+    default void checkCancelled() {
+        if (Thread.currentThread().isInterrupted() || isCancelled()) {
+            throw new CancellationException("Grading was cancelled");
+        }
     }
 
     PipelineListener NONE = new PipelineListener() {

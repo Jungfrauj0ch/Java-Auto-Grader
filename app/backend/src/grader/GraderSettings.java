@@ -1,5 +1,6 @@
-package pipeline;
+package grader;
 
+import java.util.*;
 import java.nio.file.Path;
 import java.time.Duration;
 
@@ -30,7 +31,7 @@ public record GraderSettings(
         int maxOutputBytes,
         ClassAnalytics.Settings analytics) {
 
-    // AI-assisted with Codex: share execution limits across the controller and legacy configuration API.
+    
     public static GraderSettings from(AppConfig config) {
         String roster = config.optional("roster.file", "");
         return new GraderSettings(

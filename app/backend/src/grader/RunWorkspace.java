@@ -1,50 +1,45 @@
-package pipeline;
+package grader;
 
+import java.util.*;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.nio.file.*;
 
 import config.AppConfig;
 import filesystem.FileTree;
-
-/** AI-assisted with Codex: each batch owns fresh directories; cleanup never targets a shared root. */
 final class RunWorkspace implements AutoCloseable {
     final AppConfig config;
-    final List<Path> archives;
+    final List<Path> submissions;
     final Path work;
     final Path arranged;
     private boolean retained;
 
-    private RunWorkspace(AppConfig config, List<Path> archives, Path work, Path arranged) {
+    private RunWorkspace(AppConfig config, List<Path> submissions, Path work, Path arranged) {
         this.config = config;
-        this.archives = List.copyOf(archives);
+        this.submissions = List.copyOf(submissions);
         this.work = work;
         this.arranged = arranged;
     }
 
-    static void validateIdentities(List<Path> archives) throws IOException {
+    static void validateIdentities(List<Path> submissions) throws IOException {
         Map<String, Path> identities = new HashMap<>();
         Map<String, Path> folderNames = new HashMap<>();
-        for (Path archive : archives) {
-            String name = archive.getFileName().toString().replaceFirst("(?i)\\.zip$", "");
+        for (Path submission : submissions) {
+            String name = submission.getFileName().toString();
+            if (Files.isRegularFile(submission) && PreparedInputs.isZip(submission)) {
+                name = name.replaceFirst("(?i)\\.zip$", "");
+            }
             String folder = name.toLowerCase(Locale.ROOT).replaceFirst("[. ]+$", "");
-            Path previous = folderNames.putIfAbsent(folder, archive);
+            Path previous = folderNames.putIfAbsent(folder, submission);
             String identity = name.trim().toLowerCase(Locale.ROOT).replaceFirst("^\\d{4}-\\d{4}-", "");
-            Path sameStudent = identities.putIfAbsent(identity, archive);
+            Path sameStudent = identities.putIfAbsent(identity, submission);
             if (previous != null || sameStudent != null) {
                 throw new IOException("Ambiguous submissions for the same identity or folder: "
-                        + (previous != null ? previous : sameStudent) + " and " + archive);
+                        + (previous != null ? previous : sameStudent) + " and " + submission);
             }
         }
     }
 
     static RunWorkspace create(AppConfig original, List<Path> inputs, PipelineListener listener) throws IOException {
-        validateIdentities(inputs);
         Path workRoot = PreparedInputs.canonical(original.workDir());
         Path arrangedRoot = PreparedInputs.canonical(original.arrangedDir());
         Files.createDirectories(workRoot);
@@ -58,8 +53,14 @@ final class RunWorkspace implements AutoCloseable {
             Path submissions = Files.createDirectory(work.resolve("submissions"));
             List<Path> copies = new ArrayList<>();
             for (Path input : inputs) {
-                PreparedInputs.checkCancelled(listener);
-                copies.add(Files.copy(input, submissions.resolve(input.getFileName())));
+                listener.checkCancelled();
+                Path destination = submissions.resolve(input.getFileName());
+                if (Files.isDirectory(input)) {
+                    copyDirectory(input, destination, listener);
+                } else {
+                    Files.copy(input, destination);
+                }
+                copies.add(destination);
             }
             AppConfig config = original.with("work.dir", work.resolve("extracted").toString())
                     .with("arranged.dir", arranged.toString())
@@ -71,6 +72,21 @@ final class RunWorkspace implements AutoCloseable {
                 try { FileTree.deleteRecursively(arranged); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             }
             throw failure;
+        }
+    }
+
+    private static void copyDirectory(Path source, Path destination, PipelineListener listener) throws IOException {
+        try (var paths = Files.walk(source)) {
+            for (Path path : paths.sorted().toList()) {
+                listener.checkCancelled();
+                Path target = destination.resolve(source.relativize(path));
+                if (Files.isDirectory(path)) {
+                    Files.createDirectories(target);
+                } else if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                    Files.createDirectories(target.getParent());
+                    Files.copy(path, target);
+                }
+            }
         }
     }
 

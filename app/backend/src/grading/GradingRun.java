@@ -1,13 +1,8 @@
 package grading;
 
+import java.util.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 
 /**
  * One grading session: every student's result plus where the submissions came from.
@@ -33,7 +28,12 @@ public record GradingRun(String runId, LocalDateTime createdAt, String source, L
     }
 
     public Optional<StudentResult> student(String username) {
-        return students.stream().filter(s -> s.username().equalsIgnoreCase(username)).findFirst();
+        for (StudentResult student : students) {
+            if (student.username().equalsIgnoreCase(username)) {
+                return Optional.of(student);
+            }
+        }
+        return Optional.empty();
     }
 
     /** Sections present in this run, sorted by name. */

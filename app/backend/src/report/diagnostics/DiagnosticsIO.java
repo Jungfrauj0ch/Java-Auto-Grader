@@ -1,26 +1,13 @@
 package report.diagnostics;
 
+import java.util.*;
 import csv.CsvCodec;
-import java.io.IOException;
-import java.io.StringReader;
+import java.io.*;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.nio.file.*;
+import java.security.*;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Properties;
-import java.util.Set;
-import java.util.TreeMap;
 
 /** Strict, versioned diagnostics artifacts. The caller owns staging, cleanup and atomic publication. */
 // AI-assisted with Codex: preserve bounded original evidence, reversible CSV values and artifact associations.

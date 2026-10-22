@@ -1,33 +1,17 @@
 package ui.cli;
 
-import java.io.IOException;
-import java.io.PrintStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
-import java.util.Scanner;
+import java.util.*;
+import java.io.*;
+import java.nio.file.*;
 import java.util.concurrent.CancellationException;
 import java.util.stream.Stream;
 
-import analytics.ClassAnalytics;
-import analytics.StudentStanding;
+import analytics.*;
 import config.AppConfig;
-import grading.GradingRun;
-import grading.ResultStore;
-import grading.StudentResult;
-import pipeline.GraderSettings;
-import pipeline.GradingPipeline;
-import pipeline.PipelineListener;
-import report.scoresheet.ExportPreview;
-import report.scoresheet.ScoresheetExporter;
-import report.scoresheet.ScoresheetTemplate;
-import report.diagnostics.DiagnosticEntry;
-import report.diagnostics.DiagnosticsFormatter;
-import report.diagnostics.DiagnosticsIO;
-import report.diagnostics.RunDiagnostics;
+import grading.*;
+import grader.*;
+import report.scoresheet.*;
+import report.diagnostics.*;
 
 /**
  * Command-line front end for the grading engine.

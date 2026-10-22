@@ -1,7 +1,7 @@
 package report.diagnostics;
 
+import java.util.*;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 import java.util.function.Predicate;
 
 /** Human-readable presentation of the same immutable evidence used by CSV and saved-run readers. */
