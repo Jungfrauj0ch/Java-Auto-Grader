@@ -3,7 +3,7 @@
 Grades a batch of student Java submissions against the course tester files. It
 unzips and tidies each submission, compiles and runs every tester with a time
 limit, turns the results into marks, and reports class analytics. It runs from
-the command line, a desktop GUI, or the Javelit web frontend.
+the command line, the local web dashboard, or the Javelit web frontend.
 
 The web frontend also includes an optional **AI Review Assistant** for student feedback,
 class review and additional test ideas. It works from saved results, previews the evidence
@@ -19,9 +19,9 @@ See [AI setup, usage and verification](docs/AI_ASSISTANCE.md).
 | 3   | Compiler + tester manager                | Swee Min     | `compile`                          | from `feat/sm-testing`                                              |
 | 4   | Execution + timeout manager              | Eileen       | `execution`                        | `ProcessRunner` integrated through `TestExecutor`                   |
 | 5   | **Grading engine + analytics**           | **Kellysia** | **`grading`, `analytics`**         | **complete, with self-test**                                        |
-| 6   | Report + configuration + main controller | Tristan      | `report`, `config`, `pipeline`     | shared controller, saved diagnostics, atomic runs and course export |
-| -   | User interfaces                          | -            | `ui.cli`, `ui.gui`, `ui.web`       | CLI, Swing GUI and local web dashboard over the pipeline            |
-| -   | Access control                           | -            | `auth`, `rbac`                     | sign-in, roles, section scope and audit log (GUI and dashboard)     |
+| 6   | Report + configuration + main controller | Tristan      | `report`, `config`, `grader`     | shared controller, saved diagnostics, atomic runs and course export |
+| -   | User interfaces                          | -            | `ui.cli`, `ui.web`       | CLI and local web dashboard over the shared controller            |
+| -   | Access control                           | -            | `auth`, `rbac`                     | sign-in, roles, section scope and audit log (web dashboard)     |
 
 Shared data types live in `model`. `ExecutionResult` / `ExecutionStatus` are the
 contract between execution (module 4) and grading (module 5).
@@ -33,7 +33,7 @@ student .zip files
   -> grading               parse tester output, apply marking rules, StudentResult per student      (5)
   -> analytics             class statistics, distribution, question difficulty                     (5)
   -> ResultStore           output/results/<run>/scores.csv, parts.csv, tests.csv, raw/              (5)
-  -> CLI / GUI / web dashboard / CSV
+  -> CLI / web dashboard / CSV
 ```
 
 ## Running it
@@ -45,15 +45,15 @@ Needs a JDK 17 or newer (`javac` on the PATH). Run everything from the project f
 | Interactive menu             | `grade.bat`        | `./grade.sh`        |
 | Grade everything             | `grade.bat run`    | `./grade.sh run`    |
 | Batch compatibility launcher | `run.bat`          | `./run.sh`          |
-| GUI                          | `grade-gui.bat`    | `./grade-gui.sh`    |
 | Web dashboard                | `serve.bat`        | `./serve.sh`        |
 | Self-test                    | `test-grading.bat` | `./test-grading.sh` |
 
 Each script compiles first. `run.bat` / `run.sh` and the legacy `Main` class now grade a
-complete batch through the same controller as the CLI and GUI. A single config path is
+complete batch through the same controller as the CLI. A single config path is
 still accepted, for example `.\run.bat "path with spaces/app.properties"`. Modern options
 also work: `.\run.bat --config custom.properties --submissions inputs --testers testers`.
-The GUI and web dashboard launchers accept a config path or named options too.
+The web dashboard launcher accepts a config path or named options too.
+The legacy Swing GUI was removed in the latest team update; use one of the web interfaces below.
 
 ### Command line
 
@@ -70,7 +70,6 @@ grade [command] [options]
   diagnostics          inspect saved anomalies, errors and captured evidence
   export <file.csv>    write a run's marks sheet
   export-scoresheet <file.csv>  fill the course template from a saved run
-  gui                  open the GUI
   serve                start the local web dashboard (sign in from a browser)
 
   -c, --config <file>       config file (default app/backend/config/app.properties)
@@ -89,32 +88,6 @@ grade [command] [options]
 
 Exit codes: 0 success, 1 failure, 2 bad usage.
 
-### GUI
-
-- **Inputs**: submissions and testers can be typed, browsed, or dragged onto the window
-  (a folder or `.zip`; anything named like "tester" goes to Testers; several student zips are gathered
-  into one folder). The latest saved run opens automatically.
-- **Grade submissions** runs in the background with a progress bar and **Cancel**.
-- Config loading, saved-run loading and file exports also run in the background. Inputs
-  are frozen during an operation. Cancel waits for active grading workers to stop; it
-  becomes unavailable during saving. A failed or cancelled run leaves the previous
-  displayed results available. Closing during work waits for cancellation or saving to finish.
-- **Overview**: headline numbers, score histogram with a fitted normal curve and mean/median
-  markers, key findings, section comparison.
-- **Students**: sortable, searchable class list; select a student to see each sub-question,
-  every test case (expected vs actual) and the raw tester output.
-- **Questions**: difficulty and discrimination for each question and sub-question, a facility
-  chart, and pass rates per test case.
-- **Section** filter applies to all three tabs. **Export marks CSV** saves the marks sheet.
-- **View diagnostics...** opens a read-only report for the selected saved run or the most
-  recent exceptional attempt in this session. Filter by student, stage or automatic-fix
-  status, then select a record to inspect its metadata and captured evidence.
-- **Sign-in**: with `rbac.gui.login=true` the window opens only after a staff account signs in
-  (students are turned away; they use the web dashboard). Buttons, sections, students and
-  diagnostics are then limited by that account's role and sections, and the bar shows who is
-  signed in with **Sign out** (and **Access...**, a read-only account list, for administrators).
-  With `rbac.gui.login=false` the GUI opens straight away with full access, as before.
-
 ### Web dashboard
 
 `serve.bat` / `./serve.sh` (or `grade serve`) starts a browser dashboard on this computer and
@@ -122,7 +95,7 @@ prints its address, normally `http://127.0.0.1:8090/`. Open it, sign in, and pre
 terminal to stop it. `--port <n>` picks another port (`--port 0` takes any free one) and
 `--config <file>` another config. Each person sees only what their role and sections allow:
 
-- **Overview, Students, Questions**: the same analytics as the GUI, plus a student page with
+- **Overview, Students, Questions**: class analytics and a student page with
   every test case; a section filter in the top ribbon applies to all of them. Students has
   **Export CSV** (the marks sheet for the sections shown) and, for staff covering every
   section, **Course scoresheet** (see [Course scoresheet export](#course-scoresheet-export)).
@@ -264,7 +237,7 @@ java -jar javelit.jar --version
 
 ## Access control
 
-The web dashboard always asks for a sign-in; the GUI does when `rbac.gui.login=true`. A role
+The web dashboard always asks for a sign-in. A role
 decides what someone may do, and their sections decide whose results it applies to:
 
 | Role               | Sections                                        | May                                                                                                                  |
@@ -283,7 +256,6 @@ rbac.users.file=app/backend/config/users.csv       # accounts (PBKDF2 password h
 rbac.sections.file=app/backend/config/sections.csv # section,course,title
 rbac.audit.file=output/audit/access-log.csv        # keep outside results.dir
 rbac.session.minutes=60                            # idle minutes before signing out
-rbac.gui.login=true
 web.host=127.0.0.1
 web.port=8090
 web.static.dir=app/web
@@ -333,8 +305,8 @@ Cancellation is accepted up to the saving boundary; saving then finishes as one 
 
 The shared `report.file` setting is retained for legacy configuration compatibility. The
 controller writes its arrangement report inside its own workspace and includes it in the
-saved run. Relative paths still resolve from the project working directory. CLI and GUI
-use the same config/override precedence, and post-run summaries use the run's settings snapshot.
+saved run. Relative paths still resolve from the project working directory. The CLI
+uses the same config/override precedence, and post-run summaries use the run's settings snapshot.
 
 ## Saved runs
 
@@ -414,14 +386,14 @@ link to the saved run ID. This preserves the completed marks and their original 
 Use `./grade.sh` on macOS/Linux. Replace placeholders with actual IDs or paths. `--attempt`
 and `--run` are mutually exclusive. `--student`, `--details` and `--attempt` apply only to
 `diagnostics`. Filters change the displayed records; summary totals still describe the whole
-report. The analytics section filter does not restrict diagnostics. Menu option **11** opens
+report. The analytics section filter does not restrict diagnostics. Menu option **10** opens
 the saved report. None of these commands reruns student code or edits stored files.
 
 ## Course scoresheet export
 
 `export` remains the detailed marks report. `export-scoresheet` fills the supplied course
 template from an existing run without executing student code again. The same exporter is
-available through the GUI's **Export course scoresheet...** action, menu option 10, the web
+available through menu option 9, the web
 dashboard's **Course scoresheet** button, and the
 [web frontend](#web-frontend). The web frontend automatically exports when a template is
 uploaded before grading, and also supports exporting a selected saved run afterward.
@@ -468,15 +440,13 @@ All interfaces export the **entire selected run**, regardless of the analytics s
 CLI output identifies the run, template, matches, changes and warnings/conflicts. `--check`
 checks content only: it does not test destination permissions or create output. Usage errors
 exit 2; conflicts/file failures exit 1; a successful content check or write exits 0.
-Existing destinations require `--overwrite` in the CLI or explicit replacement in the GUI/menu.
+Existing destinations require `--overwrite` in the CLI or explicit replacement in the interactive menu.
 That option replaces the output file, not conflicting marks in the template. Export never writes
 into the configured results storage, the selected run folder, or the source template.
 Replacement requires filesystem support for atomic moves; otherwise choose a new filename.
 
-In the GUI, select the template and click **Preview**, review the changes and warnings, then
-**Save as...**. File operations run in the background. Changing the template path invalidates
-the preview. A preview captures the loaded run and template values; click Preview again after
-editing the template file externally if you want those changes included.
+In the interactive menu, select the template and review the preview before choosing the output
+path. The CLI can preview without writing by using `--check`.
 
 In the web dashboard, open **Students** for the run and click **Course scoresheet**. It uses the
 template named by `scoresheet.template` on the server (there is no upload) and is offered only
@@ -504,7 +474,7 @@ Additional suites cover saved-run precision/corruption, raw CSV syntax, template
 matching and eligibility, protected writes, six-student save/reopen/export consistency and CLI
 behaviour. Controller suites cover preflight, input collisions, private workspaces, lifecycle,
 active cancellation, real compiler/tester child processes, concurrent/failing publication,
-launcher arguments and CLI-to-GUI option forwarding. A mixed batch (success, missing source,
+launcher argument handling. A mixed batch (success, missing source,
 compile error, timeout with partial credit) runs through grading, saving, reopening and course
 export. Tests use synthetic identities and temporary files; no real roster is checked into
 the new fixtures.
@@ -512,7 +482,7 @@ the new fixtures.
 Diagnostic suites cover immutable records, compiler/tester evidence (including cancellation,
 timeouts and output limits), UTF-8/CSV round trips, large separate streams, evidence corruption,
 atomic bundle publication, failed/cancelled attempt storage and temporary fallback, listener
-failures, CLI filtering and the GUI's headless presentation model. The mixed workflow deletes
+failures and CLI filtering. The mixed workflow deletes
 scratch inputs before reopening diagnostics and verifies unchanged fresh/reopened course exports.
 Both harnesses retain the platform's standard temporary directory for test fixtures.
 
@@ -522,7 +492,14 @@ every permission, JSON encoding, and the web server over real HTTP: sign-in, coo
 Host/Origin checks, scoped responses for each role, answer-key hiding for students, grading
 jobs, the course scoresheet preview and download (missing, malformed, clean and conflicting
 templates), admin endpoints with last-admin protection, path traversal and the audit log.
-Further suites cover the `serve` command and the GUI's role rules headlessly.
+Further suites cover the `serve` command and shared launch options.
+
+Verification after the 2026-10-23 team integration: all **38 backend suites** and
+**75 frontend checks** passed after adapting the menu fixtures. The default-config
+sample run saved all five CSV reports, retained compiler/runtime evidence and the six
+course-sample totals (12, 10, 10, 0, 20 and 1 out of 20), and left all 13 input files unchanged.
+The bundled additional `T2.zip` also received a result. The old Swing GUI and its two
+GUI-only suites have been removed; the Javelit frontend and native web dashboard remain.
 
 Verification on Windows (2026-10-15): **2,719 checks across 36 suites passed** (Java 27 JDK,
 `--release 17`). The dashboard was also checked in a browser against the sample data: admin,
@@ -531,46 +508,22 @@ saved a run with 184 diagnostic records, and students received no expected/actua
 course scoresheet for that run was previewed and downloaded through the dashboard with an
 eight-row sample template; a conflicting mark removed the download, and a professor or TA
 limited to some sections got neither the button nor the endpoint.
-The GUI sign-in dialog remains a manual desktop check.
 
 Earlier verification on Windows (2026-10-14): **1,238 checks across 28 suites passed** with Java 17
 source compatibility. The isolated six-student course regression preserved marks of
 20, 12, 10, 10, 0 and 1 out of 20, saved 160 diagnostic records with 112 evidence files,
 and preserved 441 input SHA256 hashes. Reopened course exports were byte-identical.
-Shell script syntax was checked through WSL; interactive GUI and Linux/macOS JVM execution
-remain separate acceptance checks. The diagnostics codec's native symlink case was unavailable
+Shell script syntax was checked through WSL; Linux/macOS JVM execution remains a separate acceptance check. The diagnostics codec's native symlink case was unavailable
 on this Windows account; the attempt-directory Windows junction regression did run and pass.
-
-Manual GUI acceptance: open a saved run, export a valid template, preview a conflicting mark,
-cancel both choosers, refuse/accept file replacement, try an unwritable or protected destination,
-and confirm the UI remains responsive and usable after errors. Automated checks do not prove
-interactive chooser behaviour or acceptance by the university's LMS; test the generated file
-through the instructor's import workflow separately.
-
-Controller GUI acceptance: launch with config/submissions/testers/results overrides; verify
-they appear and the requested saved run/section loads. Start a batch and verify browse/drop
-controls are disabled while progress remains responsive. Cancel during testing, wait for
-cleanup, and start another batch. Confirm previous results survive a cancelled or failed run.
-During saving, verify Cancel is disabled. Repeat closing the window during testing and saving.
-These interactive behaviours require a desktop check; headless tests cover the shared
-controller and option contract. The shell launchers should also be run with a Linux/macOS JDK.
-
-Diagnostic GUI acceptance: open a newly saved run and inspect compiler stderr, timeout output,
-automatic fixes and the student/stage/resolution filters. Open a legacy run and confirm coverage
-is unavailable. Cancel a batch or use invalid settings, then view its partial report while the
-previous grades remain selected. Check that report loading stays responsive and corrupt evidence
-shows an error. These window interactions remain manual acceptance checks.
-Sort the record table, apply filters and confirm the selected row's details still match.
-Close during report loading and confirm the window waits for the operation to finish.
 
 ## AI use for course scoresheet export
 
 OpenAI Codex assisted with this feature's design, code, tests and documentation. Major prompts
 asked it to plan course-format export in small/medium commits, preserve existing grading/storage
 behaviour, and then implement the approved sequence. The resulting design separates raw CSV
-handling, template validation, immutable reconciliation previews and file writing; both UIs
+handling, template validation, immutable reconciliation previews and file writing; the interfaces
 consume the same exporter. Saved numeric precision was corrected to keep reopened exports
-consistent. Substantive methods carry AI-assistance comments. Team members should review these
+consistent. AI assistance is recorded here and in commit history. Team members should review these
 decisions and explain them in the presentation's AI Use appendix.
 
 ## AI use for main-controller consolidation
@@ -590,7 +543,7 @@ and remaining manual acceptance to the presentation's AI Use appendix.
 OpenAI Codex assisted with the approved nine-commit plan, implementation, tests and documentation
 for "Save a complete anomaly/error report with every run". The design uses immutable structured
 records, bounded compiler/tester evidence, atomic publication with grades, separate failed/cancelled
-attempt reports and shared read-only CLI/GUI presentation. Existing scoring and course-template
+attempt reports and read-only CLI presentation. Existing scoring and course-template
 rules remain unchanged. Review found and corrected attempt-directory aliases, listener polling
 failures and damaged bundles being mistaken for legacy runs. Team members should review the
 commits and include the prompts, adopted design choices, test evidence and remaining manual checks
@@ -599,13 +552,13 @@ in the presentation's AI Use appendix.
 ## AI use for access control and web dashboard
 
 AI coding agents assisted with the design, code, tests and documentation of sign-in, roles and
-section-scoped access (`auth`, `rbac`), the GUI sign-in, the `serve` command and the web
+section-scoped access (`auth`, `rbac`), the `serve` command and the web
 dashboard (`ui.web`, `app/web`). Design decisions include a single server-side `AccessPolicy`
-used by both interfaces, per-request user lookup so role changes apply at once, PBKDF2 hashes
+used by the dashboard, per-request user lookup so role changes apply at once, PBKDF2 hashes
 with lockout, cookie sessions with CSRF tokens bound to loopback by default, scoped JSON views
 that never send students the answer key, and one grading job at a time on its own thread.
 Team members should review these decisions and add the prompts, verification and remaining
-manual checks (the GUI sign-in dialog) to the presentation's AI Use appendix.
+manual checks to the presentation's AI Use appendix.
 
 ## Layout
 
@@ -620,13 +573,12 @@ app/backend/src/
   grading/      grading engine and result storage
   analytics/    class analytics
   ai/           optional evidence-based assistance, provider boundary and separate report storage
-  pipeline/     GradingPipeline controller
+  grader/       GradingPipeline controller
   csv/          raw CSV syntax (grading adds its own spreadsheet guards)
   report/       arrangement report, run diagnostics and course scoresheet export
   auth/         password hashing, sessions, sign-in and lockout
   rbac/         roles, permissions, users, sections, access policy and audit log
   ui/cli/       command line
-  ui/gui/       Swing GUI
   ui/web/       web dashboard server and JSON API
 app/web/        dashboard browser app (index.html, css/, js/) and API.md
 app/backend/test/grading/GradingSelfTest.java

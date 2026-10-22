@@ -312,7 +312,7 @@ final class RunEndpoints {
     /**
      * What a course scoresheet export of this run would do: the template rows it matches, the
      * blank marks it would fill in, and its warnings and conflicts (the same reconciliation as
-     * the download, the CLI's --check and the GUI's Preview). A missing or unreadable template is
+     * the download and the CLI's --check). A missing or unreadable template is
      * described in {@code problem} rather than refused, so the dashboard can explain how to fix it.
      */
     private Reply scoresheetPreview(ApiRequest request) throws IOException {

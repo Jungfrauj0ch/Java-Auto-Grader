@@ -22,7 +22,7 @@ public class Q1bTester extends Q1b {
                 inputs = new ArrayList<>();
                 inputs.add(2);
                 inputs.add(4);
-               
+
                 System.out.printf("Test %d: getSumOfEvenIntegers(%s)%n", tcNum++, inputs);
                 int expected = 6;
                 int result = getSumOfEvenIntegers(inputs);
@@ -48,7 +48,7 @@ public class Q1bTester extends Q1b {
                 inputs.add(false);
                 inputs.add(4.0);
                 inputs.add("two");
-                
+
                 System.out.printf("Test %d: getSumOfEvenIntegers(%s)%n", tcNum++, inputs);
                 int expected = 2;
                 int result = getSumOfEvenIntegers(inputs);
@@ -76,7 +76,7 @@ public class Q1bTester extends Q1b {
                 inputs.add(3);
                 inputs.add(5);
                 inputs.add(8);
-                
+
                 System.out.printf("Test %d: getSumOfEvenIntegers(%s)%n", tcNum++, inputs);
                 int expected = 20;
                 int result = getSumOfEvenIntegers(inputs);

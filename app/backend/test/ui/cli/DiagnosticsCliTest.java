@@ -1,30 +1,13 @@
 package ui.cli;
 
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.ResultStore;
-import grading.StudentResult;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.PrintStream;
+import java.util.*;
+import grading.*;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 import java.security.MessageDigest;
-import java.time.Instant;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import report.diagnostics.DiagnosticEntry;
-import report.diagnostics.DiagnosticsIO;
-import report.diagnostics.RunDiagnostics;
+import java.time.*;
+import report.diagnostics.*;
 
 /** AI-assisted with Codex: real saved bundles are inspected without invoking grading or changing artifacts. */
 public final class DiagnosticsCliTest {
@@ -125,7 +108,7 @@ public final class DiagnosticsCliTest {
                 new String[]{"--attempt", attempt.toString(), "diagnostics"}), "launcher preserves direct-attempt command");
         var originalIn = System.in;
         try {
-            System.setIn(new ByteArrayInputStream("11\n\n0\n".getBytes(StandardCharsets.UTF_8)));
+            System.setIn(new ByteArrayInputStream("10\n\n0\n".getBytes(StandardCharsets.UTF_8)));
             Result menu = invoke(config, "menu");
             check(menu.code() == 0 && menu.out().contains("View saved diagnostics") && menu.out().contains("TESTER_FAILED"),
                     "interactive menu opens the saved report");

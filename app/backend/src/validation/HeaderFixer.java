@@ -1,18 +1,12 @@
 package validation;
 
-import model.AnomalyType;
-import model.Submission;
+import java.util.*;
+import model.*;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.nio.file.*;
+import java.util.regex.*;
 import java.util.stream.Collectors;
 
 public class HeaderFixer {

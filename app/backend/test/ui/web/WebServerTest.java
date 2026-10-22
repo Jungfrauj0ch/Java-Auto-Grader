@@ -34,7 +34,7 @@ import grading.Roster;
 import grading.StudentResult;
 import grading.TestCaseResult;
 import grading.TestOutcome;
-import pipeline.PipelineStage;
+import grader.PipelineStage;
 import rbac.Permission;
 import rbac.SectionDirectory;
 import rbac.UserDirectory;

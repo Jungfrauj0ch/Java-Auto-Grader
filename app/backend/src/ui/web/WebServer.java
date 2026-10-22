@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.sun.net.httpserver.HttpServer;
 
 import config.AppConfig;
-import pipeline.GraderSettings;
-import pipeline.GradingPipeline;
+import grader.GraderSettings;
+import grader.GradingPipeline;
 import rbac.AccessSettings;
 import rbac.SectionDirectory;
 import rbac.UserDirectory;
@@ -33,7 +33,7 @@ import ui.LaunchOptions;
  * {@code app/web/API.md}, served by the JDK's built-in HTTP server. No Swing or AWT, so it runs
  * headless.
  *
- * <p>Startup reads the same config as the CLI and GUI (results folder, roster, users, sections),
+ * <p>Startup reads the same config as the CLI (results folder, roster, users, sections),
  * fails fast when the users or sections file is missing, binds the port (keeping any
  * {@link BindException} in the cause chain), and prints the absolute paths it resolved, because
  * every configured path is relative to the working directory. It does not print its own address;

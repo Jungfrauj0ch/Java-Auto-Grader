@@ -1,6 +1,7 @@
 package model;
 
-import java.util.List;
+import java.util.*;
+
 
 /**
  * Everything the grading engine needs to know about one tester run against one

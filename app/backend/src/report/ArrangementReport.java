@@ -1,16 +1,10 @@
 package report;
 
-import model.Anomaly;
-import model.AnomalyType;
-import model.Submission;
+import java.util.*;
+import model.*;
 
 import java.io.*;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.List;
-import java.util.Map;
+import java.nio.file.*;
 
 public class ArrangementReport {
 

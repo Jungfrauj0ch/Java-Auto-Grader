@@ -16,7 +16,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Scanner;
 import java.util.concurrent.CancellationException;
-import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import analytics.ClassAnalytics;
@@ -29,9 +28,9 @@ import config.AppConfig;
 import grading.GradingRun;
 import grading.ResultStore;
 import grading.StudentResult;
-import pipeline.GraderSettings;
-import pipeline.GradingPipeline;
-import pipeline.PipelineListener;
+import grader.GraderSettings;
+import grader.GradingPipeline;
+import grader.PipelineListener;
 import report.scoresheet.ExportPreview;
 import report.scoresheet.ScoresheetExporter;
 import report.scoresheet.ScoresheetTemplate;
@@ -39,7 +38,6 @@ import report.diagnostics.DiagnosticEntry;
 import report.diagnostics.DiagnosticsFormatter;
 import report.diagnostics.DiagnosticsIO;
 import report.diagnostics.RunDiagnostics;
-import ui.gui.GraderGui;
 import ui.web.WebServer;
 import ui.LaunchOptions;
 
@@ -47,7 +45,7 @@ import ui.LaunchOptions;
  * Command-line front end for the grading engine.
  *
  * <p>With no arguments it opens an interactive menu; with a command it runs once
- * and exits, which suits scripts ({@code gui} and {@code serve} keep running until closed).
+ * and exits, which suits scripts ({@code serve} keeps running until closed).
  * Run {@code grade help} for usage.
  */
 public final class GraderCli {
@@ -70,7 +68,6 @@ public final class GraderCli {
             "  ai-report <file.txt> Reopen a saved AI report after verifying its stored integrity",
             "  export <file.csv>    Write a run's marks sheet to a CSV file",
             "  export-scoresheet <file.csv>  Fill a course scoresheet template from a saved run",
-            "  gui                  Open the graphical interface",
             "  serve                Start the local web dashboard (sign in from a browser)",
             "  help                 Show this message",
             "",
@@ -119,7 +116,6 @@ public final class GraderCli {
     private final PrintStream out;
     private final PrintStream err;
     private final ConsoleReport report;
-    private final Consumer<LaunchOptions> guiLauncher;
     private final ServerStarter serverStarter;
 
     private Path configPath = Path.of(DEFAULT_CONFIG);
@@ -129,7 +125,6 @@ public final class GraderCli {
     private String runId;
     private String section;
     private boolean verbose;
-    private boolean guiOpened;
     private String scoresheetTemplate;
     private boolean scoresheetCheck;
     private boolean scoresheetOverwrite;
@@ -154,19 +149,13 @@ public final class GraderCli {
     }
 
     GraderCli(PrintStream out, PrintStream err) {
-        this(out, err, GraderGui::launch);
+        this(out, err, webServerStarter(out, err));
     }
 
-    // AI-assisted with Codex: the GUI boundary is injectable so option forwarding can be tested headlessly.
-    GraderCli(PrintStream out, PrintStream err, Consumer<LaunchOptions> guiLauncher) {
-        this(out, err, guiLauncher, webServerStarter(out, err));
-    }
-
-    GraderCli(PrintStream out, PrintStream err, Consumer<LaunchOptions> guiLauncher, ServerStarter serverStarter) {
+    GraderCli(PrintStream out, PrintStream err, ServerStarter serverStarter) {
         this.out = out;
         this.err = err;
         this.report = new ConsoleReport(out);
-        this.guiLauncher = guiLauncher;
         this.serverStarter = Objects.requireNonNull(serverStarter, "serverStarter");
     }
 
@@ -176,12 +165,12 @@ public final class GraderCli {
         if (code != 0 || !cli.keepsJvmAlive()) {
             System.exit(code);
         }
-        // otherwise the Swing window or the web server's dispatcher thread keeps the JVM alive
+        // otherwise the web server's dispatcher thread keeps the JVM alive
     }
 
-    /** True once a GUI window or the web dashboard was started, so main must not call System.exit. */
+    /** True once the web dashboard was started, so main must not call System.exit. */
     boolean keepsJvmAlive() {
-        return guiOpened || serverStarted;
+        return serverStarted;
     }
 
     /** Runs one invocation and returns the process exit code: 0 ok, 1 failure, 2 bad usage. */
@@ -322,10 +311,6 @@ public final class GraderCli {
                 }
                 return exportScoresheet(Path.of(rest.get(0)), scoresheetTemplate,
                         scoresheetCheck, scoresheetOverwrite);
-            case "gui":
-                if (!rest.isEmpty()) { throw new UsageException("gui accepts named options; use --config <file>"); }
-                openGui();
-                return 0;
             case "serve":
                 if (!rest.isEmpty()) {
                     throw new UsageException("serve accepts named options; use --port <n>");
@@ -350,7 +335,7 @@ public final class GraderCli {
         report.questions(completedAnalytics);
         out.println();
         out.println("Saved to " + result.savedTo().toAbsolutePath());
-        out.println("Next: 'grade student <username>' for a breakdown, 'grade ranking', or 'grade gui'.");
+        out.println("Next: 'grade student <username>' for a breakdown, or 'grade ranking'.");
     }
 
     private void showReport(GradingRun run) throws IOException {
@@ -473,11 +458,6 @@ public final class GraderCli {
                 .filter(st -> st.student().username().equals(name)).findFirst();
         report.student(student.get(), standing, all.size());
         return true;
-    }
-
-    private void openGui() {
-        guiLauncher.accept(launchOptions());
-        guiOpened = true;
     }
 
     /** Starts the web dashboard once; the server (not this class) reads the config and binds the port. */
@@ -734,10 +714,9 @@ public final class GraderCli {
                 out.println("  6) Filter by section" + (section == null ? "" : " (now: " + section + ")"));
                 out.println("  7) Change submissions / testers folder");
                 out.println("  8) Export marks sheet (CSV)");
-                out.println("  9) Open the GUI");
-                out.println(" 10) Export course scoresheet (CSV)");
-                out.println(" 11) View saved diagnostics");
-                out.println(" 12) Start the web dashboard" + (serverStarted ? " (running)" : ""));
+                out.println("  9) Export course scoresheet (CSV)");
+                out.println(" 10) View saved diagnostics");
+                out.println(" 11) Start the web dashboard" + (serverStarted ? " (running)" : ""));
                 out.println("  0) Exit");
                 String choice = ask("Choose", "1");
                 if (choice == null || choice.equals("0") || choice.equalsIgnoreCase("q")) {
@@ -766,20 +745,16 @@ public final class GraderCli {
                                 export(loadRun(), Path.of(file));
                             }
                         }
-                        case "9" -> {
-                            openGui();
-                            out.println("GUI opened in a new window. It stays open after you exit the menu.");
-                        }
-                        case "10" -> exportCourseScoresheet();
-                        case "11" -> showDiagnostics();
-                        case "12" -> {
+                        case "9" -> exportCourseScoresheet();
+                        case "10" -> showDiagnostics();
+                        case "11" -> {
                             boolean wasRunning = serverStarted;
                             startServer();
                             if (!wasRunning) {
                                 out.println("It keeps running after you exit the menu.");
                             }
                         }
-                        default -> err.println("Please enter a number from 0 to 12.");
+                        default -> err.println("Please enter a number from 0 to 11.");
                     }
                 } catch (IOException | IllegalStateException | IllegalArgumentException e) {
                     err.println("Error: " + e.getMessage());

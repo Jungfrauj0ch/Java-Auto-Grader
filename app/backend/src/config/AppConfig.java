@@ -1,13 +1,8 @@
 package config;
 
+import java.util.*;
 import java.io.*;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Properties;
+import java.nio.file.*;
 import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
@@ -118,7 +113,7 @@ public final class AppConfig {
         return value == null || value.isBlank() ? defaultValue : value.trim();
     }
 
-    /** A copy of this config with one key replaced, used for command-line and GUI overrides. */
+    /** A copy of this config with one key replaced, used for command-line overrides. */
     public AppConfig with(String key, String value) {
         Properties copy = new Properties();
         copy.putAll(props);

@@ -1,7 +1,7 @@
 package report.scoresheet;
 
+import java.util.*;
 import java.nio.file.Path;
-import java.util.List;
 
 /** Immutable reconciliation result. Only the exporter can construct a validated preview. */
 public final class ExportPreview {

@@ -1,14 +1,7 @@
 package report.diagnostics;
 
+import java.util.*;
 import java.time.Instant;
-import java.util.Collections;
-import java.util.EnumMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
 
 /** Captured evidence for one attempt; coverage describes evidence availability, not whether grading passed. */
 // AI-assisted with Codex: immutable sorted snapshots have stable reports and explicit legacy limitations.

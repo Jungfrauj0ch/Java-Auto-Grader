@@ -1,21 +1,10 @@
 package report.scoresheet;
 
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.MarkMath;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.StudentResult;
+import java.util.*;
+import grading.*;
 import java.io.IOException;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.math.*;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /** Course-template export consumes graded results; it never executes or regrades submissions. */
 public final class ScoresheetExporter {
@@ -25,7 +14,7 @@ public final class ScoresheetExporter {
     private static final String UNKNOWN_MAX = "Review: maximum marks unknown;";
 
     /** Writes exactly the validated preview; protected directories contain saved grading runs. */
-    // AI-assisted with Codex: expose one shared write operation to CLI and GUI callers.
+    // AI-assisted with Codex: expose one shared write operation to CLI callers.
     public void write(ExportPreview preview, Path destination, List<Path> protectedDirectories,
             boolean replaceExisting) throws IOException {
         ScoresheetWriter.write(preview, destination, List.copyOf(protectedDirectories), replaceExisting);

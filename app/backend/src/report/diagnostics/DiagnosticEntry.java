@@ -1,10 +1,7 @@
 package report.diagnostics;
 
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.Map;
-import java.util.Objects;
-import java.util.TreeMap;
+import java.util.*;
+
 
 /**
  * An immutable diagnostic. Null optional values mean unavailable, never a

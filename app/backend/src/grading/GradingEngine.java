@@ -1,15 +1,8 @@
 package grading;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
-import model.Anomaly;
-import model.ExecutionResult;
-import model.ExecutionStatus;
+import java.util.*;
+import model.*;
 
 /**
  * Converts tester runs into marks for one student.
@@ -55,25 +48,20 @@ public final class GradingEngine {
     public StudentResult grade(String username, String section, Collection<ExecutionResult> executions,
             List<Anomaly> anomalies) {
 
-        Map<String, ExecutionResult> byTester = executions.stream()
-                .collect(Collectors.toMap(ExecutionResult::testerName, Function.identity(), (a, b) -> b));
+        Map<String, ExecutionResult> byTester = new HashMap<>();
+        for (ExecutionResult execution : executions) {
+            byTester.put(execution.testerName(), execution);
+        }
 
         List<QuestionResult> questions = new ArrayList<>();
         List<String> flags = new ArrayList<>();
 
         for (String question : scheme.questions()) {
             List<PartResult> parts = new ArrayList<>();
-            for (TesterSpec spec : scheme.partsOf(question)) {
+            for (TesterInfo spec : scheme.partsOf(question)) {
                 PartResult part = gradePart(spec, byTester.get(spec.testerName()));
                 parts.add(part);
-                if (part.status().isProblem()) {
-                    flags.add(part.part() + ": " + part.status().label()
-                            + (part.remarks().isEmpty() ? "" : " - " + part.remarks().get(0)));
-                } else {
-                    part.remarks().stream()
-                            .filter(r -> r.startsWith(REVIEW_PREFIX))
-                            .forEach(r -> flags.add(part.part() + ": " + r.substring(REVIEW_PREFIX.length())));
-                }
+                addReviewFlags(part, flags);
             }
             questions.add(new QuestionResult(question, scheme.weight(question), parts));
         }
@@ -96,8 +84,21 @@ public final class GradingEngine {
         return new StudentResult(username, section, questions, MarkMath.round(penalty), penaltyReasons, flags);
     }
 
+    private static void addReviewFlags(PartResult part, List<String> flags) {
+        if (part.status().isProblem()) {
+            String detail = part.remarks().isEmpty() ? "" : " - " + part.remarks().get(0);
+            flags.add(part.part() + ": " + part.status().label() + detail);
+            return;
+        }
+        for (String remark : part.remarks()) {
+            if (remark.startsWith(REVIEW_PREFIX)) {
+                flags.add(part.part() + ": " + remark.substring(REVIEW_PREFIX.length()));
+            }
+        }
+    }
+
     /** Grades one tester run. Package-private so the self-test can exercise each rule directly. */
-    PartResult gradePart(TesterSpec spec, ExecutionResult execution) {
+    PartResult gradePart(TesterInfo spec, ExecutionResult execution) {
         double max = MarkingScheme.safeMax(spec);
         List<String> remarks = new ArrayList<>();
         if (Double.isNaN(spec.maxMarks())) {
@@ -127,7 +128,7 @@ public final class GradingEngine {
         }
     }
 
-    private PartResult gradeRun(TesterSpec spec, double max, ExecutionResult execution, List<String> remarks) {
+    private PartResult gradeRun(TesterInfo spec, double max, ExecutionResult execution, List<String> remarks) {
         TesterOutput output = parser.parse(execution.stdout());
         int expectedTestCount = spec.testCount() > 0 ? spec.testCount() : output.testCases().size();
         List<TestCaseResult> cases = withUnreachedTests(output.testCases(), expectedTestCount);
@@ -192,7 +193,7 @@ public final class GradingEngine {
         return " - " + firstLine(execution.stderr(), "tester process could not start");
     }
 
-    private static PartResult result(TesterSpec spec, double max, double awarded, GradeStatus status,
+    private static PartResult result(TesterInfo spec, double max, double awarded, GradeStatus status,
             List<TestCaseResult> cases, List<String> remarks, String raw) {
         return new PartResult(spec.part(), spec.question(), spec.testerName(), max, awarded, status, cases,
                 remarks, truncate(raw));
@@ -208,7 +209,7 @@ public final class GradingEngine {
         return all;
     }
 
-    private static List<TestCaseResult> placeholders(TesterSpec spec, String reason) {
+    private static List<TestCaseResult> placeholders(TesterInfo spec, String reason) {
         List<TestCaseResult> cases = new ArrayList<>();
         for (int i = 1; i <= spec.testCount(); i++) {
             cases.add(TestCaseResult.notRun(i, reason));

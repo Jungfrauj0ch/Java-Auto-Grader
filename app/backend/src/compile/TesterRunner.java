@@ -1,21 +1,15 @@
 package compile;
 
+import java.util.*;
 import config.AppConfig;
-import execution.ExecutionResult;
-import execution.ProcessRunner;
+import execution.*;
 import filesystem.FileTree;
 import grading.ScoreParser;
-import grading.ScoreResult;
+import grading.ScoreParser.ScoreResult;
 
-import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
+import java.io.*;
+import java.nio.file.*;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Copies each tester into a student's question folder, compiles it, and runs

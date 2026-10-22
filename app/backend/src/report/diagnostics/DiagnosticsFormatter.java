@@ -1,7 +1,7 @@
 package report.diagnostics;
 
+import java.util.*;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 import java.util.function.Predicate;
 
 /** Human-readable presentation of the same immutable evidence used by CSV and saved-run readers. */
@@ -84,7 +84,7 @@ public final class DiagnosticsFormatter {
         return out.toString();
     }
 
-    /** Full selected-record view for CLI/GUI inspection, including every captured evidence channel. */
+    /** Full selected-record view for CLI inspection, including every captured evidence channel. */
     public static String entryDetails(DiagnosticEntry entry) {
         StringBuilder out = new StringBuilder();
         field(out, "Severity", entry.severity().name());

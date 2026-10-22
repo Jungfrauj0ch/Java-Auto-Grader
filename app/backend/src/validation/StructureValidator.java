@@ -1,12 +1,9 @@
 package validation;
 
-import model.AnomalyType;
-import model.Submission;
+import java.util.*;
+import model.*;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
+import java.nio.file.*;
 import java.util.stream.Stream;
 
 public class StructureValidator {

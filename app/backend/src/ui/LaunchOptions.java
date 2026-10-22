@@ -7,7 +7,7 @@ import java.util.Objects;
 
 import config.AppConfig;
 
-/** Immutable command-line selections carried into a GUI session without rereading mutable CLI state. */
+/** Immutable command-line selections carried into a web dashboard session without rereading mutable CLI state. */
 public record LaunchOptions(Path configPath, Path submissions, Path testers, Path results,
         String runId, String section) {
     public static final String DEFAULT_CONFIG = "app/backend/config/app.properties";
@@ -20,7 +20,7 @@ public record LaunchOptions(Path configPath, Path submissions, Path testers, Pat
         this(configPath, null, null, null, null, null);
     }
 
-    // AI-assisted with Codex: named overrides have the same precedence in CLI and GUI actions.
+    // AI-assisted with Codex: named overrides have the same precedence in CLI and web dashboard actions.
     public AppConfig loadConfig() throws IOException {
         return loadConfig(configPath);
     }

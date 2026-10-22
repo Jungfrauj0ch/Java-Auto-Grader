@@ -1,21 +1,13 @@
 package validation;
 
+import java.util.*;
 import config.AppConfig;
-import model.Anomaly;
-import model.AnomalyType;
-import model.Submission;
+import model.*;
 
-import java.io.IOException;
-import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.io.*;
+import java.nio.file.*;
 import java.util.stream.Collectors;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
+import java.util.zip.*;
 
 /**
  * Dummy submissions are built from the question folders/files in app/backend/config/app.properties,

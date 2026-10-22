@@ -17,10 +17,10 @@ import java.util.function.Consumer;
 
 import grading.MarkMath;
 import grading.StudentResult;
-import pipeline.PipelineException;
-import pipeline.PipelineListener;
-import pipeline.PipelineStage;
-import pipeline.RunControl;
+import grader.PipelineException;
+import grader.PipelineListener;
+import grader.PipelineStage;
+import grader.RunControl;
 
 /**
  * Grading runs started from the browser.

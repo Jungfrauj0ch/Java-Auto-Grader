@@ -1,24 +1,12 @@
 package ui.cli;
 
+import java.util.*;
 import csv.CsvCodec;
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.ResultStore;
-import grading.StudentResult;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.PrintStream;
+import grading.*;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
 import report.scoresheet.ScoresheetTemplate;
 
 /** AI-assisted with Codex: CLI integration checks use synthetic saved runs and roster identities. */
@@ -155,7 +143,7 @@ public final class ScoresheetCliTest {
         Path output = root.resolve("menu-cancelled.csv");
         InputStream original = System.in;
         try {
-            System.setIn(new ByteArrayInputStream(("10\n" + template + "\n" + output + "\nno\n\n0\n")
+            System.setIn(new ByteArrayInputStream(("9\n" + template + "\n" + output + "\nno\n\n0\n")
                     .getBytes(StandardCharsets.UTF_8)));
             Result result = invoke(config, "menu");
             check(result.code() == 0 && result.out().contains("Course scoresheet preview for run")

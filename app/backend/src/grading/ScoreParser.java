@@ -1,15 +1,16 @@
 package grading;
 
+import java.util.*;
 import execution.ExecutionResult;
 
-import java.util.List;
-import java.util.OptionalDouble;
 
 /**
  * Reads a score from tester output.
  * Testers print one "Passed" line per passing case and the total score as their last line.
  */
 public class ScoreParser {
+
+    public record ScoreResult(double score, boolean complete) { }
 
     private static final String PASSED_LINE = "Passed";
 
@@ -28,7 +29,14 @@ public class ScoreParser {
 
     /** Splits output into trimmed lines and drops blank ones. */
     private static List<String> nonBlankLines(String output) {
-        return output.lines().map(String::trim).filter(line -> !line.isEmpty()).toList();
+        List<String> result = new ArrayList<>();
+        for (String line : output.lines().toList()) {
+            String trimmed = line.trim();
+            if (!trimmed.isEmpty()) {
+                result.add(trimmed);
+            }
+        }
+        return result;
     }
 
     /** The total printed on the last line, or empty if the tester crashed before printing it. */
@@ -43,7 +51,7 @@ public class ScoreParser {
         }
     }
 
-    /** Counts lines that are exactly "Passed"; "Failed" and "Failed -> exception" lines are not counted. */
+    /** Counts lines that are exactly "Passed"; failure lines are not counted. */
     private static long countPassed(List<String> lines) {
         return lines.stream().filter(PASSED_LINE::equals).count();
     }

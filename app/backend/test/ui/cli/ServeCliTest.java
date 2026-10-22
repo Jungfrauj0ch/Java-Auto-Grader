@@ -212,21 +212,21 @@ public final class ServeCliTest {
 
     private static void menu(Path config) {
         Recorder starter = new Recorder();
-        Result menu = withInput("13\n\n12\n\n12\n\n0\n", () -> invoke(starter, "--config", config.toString(), "menu"));
+        Result menu = withInput("12\n\n11\n\n11\n\n0\n", () -> invoke(starter, "--config", config.toString(), "menu"));
         check(menu.code() == 0, "menu exits normally");
-        check(menu.out().contains("  9) Open the GUI") && menu.out().contains(" 10) Export course scoresheet (CSV)")
-                && menu.out().contains(" 11) View saved diagnostics") && menu.out().contains(" 12) Start the web dashboard"),
-                "item 12 is appended without renumbering items 1 to 11");
-        check(menu.err().contains("Please enter a number from 0 to 12."), "invalid choice names the new range");
+        check(menu.out().contains("  9) Export course scoresheet (CSV)")
+                && menu.out().contains(" 10) View saved diagnostics") && menu.out().contains(" 11) Start the web dashboard")
+                && !menu.out().contains("Open the GUI"), "menu retains CSV, diagnostics and web after removing Swing");
+        check(menu.err().contains("Please enter a number from 0 to 11."), "invalid choice names the new range");
         check(starter.calls.size() == 1 && starter.calls.get(0).host() == null && starter.calls.get(0).port() == null
                 && starter.calls.get(0).options().configPath().equals(config), "menu starts the configured server once");
         check(menu.out().contains("keeps running after you exit the menu") && menu.out().contains("already running")
-                && menu.out().contains("12) Start the web dashboard (running)"), "menu reports the running server");
+                && menu.out().contains("11) Start the web dashboard (running)"), "menu reports the running server");
         check(menu.out().contains("still running") && menu.keepsAlive(), "leaving the menu keeps the server alive");
 
         Recorder busy = new Recorder();
         busy.failure = new BindException("Address already in use: bind");
-        Result failed = withInput("12\n\n0\n", () -> invoke(busy, "--config", config.toString(), "menu"));
+        Result failed = withInput("11\n\n0\n", () -> invoke(busy, "--config", config.toString(), "menu"));
         check(failed.code() == 0 && failed.err().contains("--port") && !failed.keepsAlive()
                 && !failed.out().contains("still running"), "a failed menu start is reported and nothing keeps running");
     }
@@ -282,9 +282,7 @@ public final class ServeCliTest {
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         try (PrintStream out = new PrintStream(stdout, true, StandardCharsets.UTF_8);
                 PrintStream err = new PrintStream(stderr, true, StandardCharsets.UTF_8)) {
-            GraderCli cli = new GraderCli(out, err, options -> {
-                throw new AssertionError("serve must never open the GUI");
-            }, starter);
+            GraderCli cli = new GraderCli(out, err, starter);
             int code = cli.execute(args);
             return new Result(code, stdout.toString(StandardCharsets.UTF_8), stderr.toString(StandardCharsets.UTF_8),
                     cli.keepsJvmAlive());

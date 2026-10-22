@@ -1,12 +1,8 @@
 package grading;
 
+import java.util.*;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.nio.file.*;
 
 /**
  * Maps usernames to tutorial sections so analytics can be filtered by section.
@@ -56,11 +52,14 @@ public final class Roster {
         if (exact != null) {
             return exact;
         }
-        return sections.entrySet().stream()
-                .filter(e -> key.endsWith("-" + e.getKey()))
-                .map(Map.Entry::getValue)
-                .findFirst()
-                .orElse(UNASSIGNED);
+        String match = null;
+        for (Map.Entry<String, String> entry : sections.entrySet()) {
+            if (key.endsWith("-" + entry.getKey())) {
+                match = entry.getValue();
+                break;
+            }
+        }
+        return match == null ? UNASSIGNED : match;
     }
 
     public int size() {

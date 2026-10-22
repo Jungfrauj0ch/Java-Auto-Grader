@@ -1,12 +1,9 @@
 package csv;
 
+import java.util.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
+import java.nio.file.*;
 
 /**
  * Raw CSV encoding and decoding. Cell values, including apostrophes and text
@@ -40,7 +37,8 @@ public final class CsvCodec {
      * Empty input has no records; a blank line is one empty cell.
      *
      * @throws IllegalArgumentException if a quote occurs within an unquoted
-     *         field, text follows a closing quote, or a quoted field is unfinished
+     *                                  field, text follows a closing quote, or a
+     *                                  quoted field is unfinished
      */
     // AI-assisted with Codex: strict CSV parsing while preserving raw cell values.
     public static List<List<String>> parse(String text) {

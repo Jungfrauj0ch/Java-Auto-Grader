@@ -1,17 +1,15 @@
 package validation;
 
+import java.util.*;
 import config.AppConfig;
 import filesystem.FileTree;
-import model.AnomalyType;
-import model.Submission;
+import model.*;
 import loader.ZipExtractor;
 
 import java.io.IOException;
-import java.nio.file.Path;
-import java.util.Locale;
+import java.nio.file.*;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import java.util.stream.*;
 import java.util.zip.ZipException;
 
 public class ArrangementPipeline {
@@ -42,13 +40,15 @@ public class ArrangementPipeline {
                 config.headerScanLines());
     }
 
-    public Submission process(Path archive) {
-        String fileName = archive.getFileName().toString();
-        String username = fileName.replaceFirst("(?i)\\.zip$", "");
+    public Submission process(Path input) {
+        String fileName = input.getFileName().toString();
+        String username = Files.isRegularFile(input)
+                ? fileName.replaceFirst("(?i)\\.zip$", "")
+                : fileName;
 
-        Submission submission = new Submission(username, archive);
+        Submission submission = new Submission(username, input);
 
-        if (!fileName.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+        if (!Files.isDirectory(input) && !fileName.toLowerCase(Locale.ROOT).endsWith(".zip")) {
             submission.addAnomaly(AnomalyType.UNSUPPORTED_ARCHIVE, fileName, false);
             return submission;
         }
@@ -61,11 +61,11 @@ public class ArrangementPipeline {
         if (!usernamePattern.matcher(username).matches()) {
             submission.addAnomaly(AnomalyType.INVALID_USERNAME, username, false);
         }
-        arrangeSubmission(archive, username, submission);
+        arrangeSubmission(input, username, submission);
         return submission;
     }
 
-    private void arrangeSubmission(Path archive, String username, Submission submission) {
+    private void arrangeSubmission(Path input, String username, Submission submission) {
 
         Path extracted = workDir.resolve(username);
         Path arranged = arrangedDir.resolve(username);
@@ -74,8 +74,14 @@ public class ArrangementPipeline {
             FileTree.deleteRecursively(extracted);
             FileTree.deleteRecursively(arranged);
 
-            extractor.extract(archive, extracted);
-            arranger.arrange(extracted, arranged, submission);
+            Path source = input;
+            if (Files.isRegularFile(input)) {
+                extractor.extract(input, extracted);
+                source = extracted;
+            } else if (!Files.isDirectory(input)) {
+                throw new IOException("Submission is neither a ZIP nor a folder: " + input);
+            }
+            arranger.arrange(source, arranged, submission);
             validator.validate(arranged, submission);
             headerFixer.fix(arranged, submission);
 

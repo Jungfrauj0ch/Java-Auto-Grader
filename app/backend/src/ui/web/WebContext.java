@@ -9,7 +9,7 @@ import auth.AuthService;
 import auth.SessionManager;
 import config.AppConfig;
 import grading.ResultStore;
-import pipeline.GraderSettings;
+import grader.GraderSettings;
 import rbac.AccessPolicy;
 import rbac.AccessSettings;
 import rbac.AuditLog;

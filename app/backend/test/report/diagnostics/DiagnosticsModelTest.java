@@ -1,10 +1,7 @@
 package report.diagnostics;
 
+import java.util.*;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 
 /** AI-assisted with Codex: exercise snapshot isolation, ordering and unavailable-value semantics. */
 public final class DiagnosticsModelTest {
