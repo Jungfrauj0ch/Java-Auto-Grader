@@ -1,5 +1,7 @@
 package grader;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import java.nio.file.*;
 import java.util.concurrent.*;
@@ -64,8 +66,14 @@ public final class PipelineCancellationTest {
                 catch (ExecutionException expected) { check(expected.getCause() instanceof CancellationException, "wrong cancellation outcome"); }
                 check(running.get() == 0, "cancel reported before worker stopped");
                 check(!Files.exists(questionPath.get()), "cancelled workspace not cleaned");
+                long terminalStages = 0;
+                for (var stage : stages) {
+                    if (stage.terminal()) {
+                        terminalStages++;
+                    }
+                }
                 check(stages.get(stages.size() - 1) == PipelineStage.CANCELLED
-                        && stages.stream().filter(PipelineStage::terminal).count() == 1, "cancel terminal event wrong");
+                        && terminalStages == 1, "cancel terminal event wrong");
             } finally { owner.shutdownNow(); owner.awaitTermination(5, TimeUnit.SECONDS); }
             check(saves.get() == 0, "active cancellation saved a run");
 
@@ -131,7 +139,7 @@ public final class PipelineCancellationTest {
                 owner.shutdownNow(); owner.awaitTermination(5, TimeUnit.SECONDS);
             }
         } finally {
-            if (testerScratch != null) { PreparedInputs.deleteOwnedTree(testerScratch); }
+            if (testerScratch != null) { FileTree.deleteRecursively(testerScratch); }
         }
     }
 

@@ -55,8 +55,14 @@ public final class PipelineLifecycleTest {
                 } catch (PipelineException expected) {
                     PipelineFixture.require(expected.stage() == (saving ? PipelineStage.SAVING : PipelineStage.TESTING), "wrong failed stage"); checks++;
                     PipelineFixture.require(expected.getCause() != null && expected.getMessage().contains("failed"), "missing failure cause"); checks++;
+                    long terminalStages = 0;
+                    for (var stage : stages) {
+                        if (stage.terminal()) {
+                            terminalStages++;
+                        }
+                    }
                     PipelineFixture.require(stages.get(stages.size() - 1) == PipelineStage.FAILED
-                            && stages.stream().filter(PipelineStage::terminal).count() == 1, "wrong terminal outcome"); checks++;
+                            && terminalStages == 1, "wrong terminal outcome"); checks++;
                 }
             }
         }

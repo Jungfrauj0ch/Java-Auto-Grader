@@ -27,9 +27,12 @@ public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Co
             throw new IllegalArgumentException("Diagnostic finish time precedes its start");
         }
         source = source == null ? "" : source;
-        entries = Objects.requireNonNull(entries, "entries").stream()
-                .map(e -> Objects.requireNonNull(e, "diagnostic entry"))
-                .sorted(DiagnosticEntry.ordering()).toList();
+        List<DiagnosticEntry> sorted = new ArrayList<>();
+        for (DiagnosticEntry entry : Objects.requireNonNull(entries, "entries")) {
+            sorted.add(Objects.requireNonNull(entry, "diagnostic entry"));
+        }
+        sorted.sort(DiagnosticEntry.ordering());
+        entries = List.copyOf(sorted);
     }
 
     /** Old saved runs do not reveal attempt identity or exact instants; do not manufacture them. */
@@ -65,7 +68,11 @@ public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Co
     /** Distinct nonblank student identities mentioned in this report; excludes batch-only messages. */
     public Set<String> affectedStudents() {
         Set<String> students = new TreeSet<>();
-        entries.stream().map(DiagnosticEntry::student).filter(s -> !s.isBlank()).forEach(students::add);
+        for (DiagnosticEntry entry : entries) {
+            if (!entry.student().isBlank()) {
+                students.add(entry.student());
+            }
+        }
         return Collections.unmodifiableSet(students);
     }
 }

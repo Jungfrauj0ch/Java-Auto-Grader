@@ -3,7 +3,6 @@ package config;
 import java.util.*;
 import java.io.*;
 import java.nio.file.*;
-import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 public final class AppConfig {
@@ -92,10 +91,13 @@ public final class AppConfig {
         for (String question : required("questions").split(",")) {
             String name = question.trim();
             if (!name.isEmpty()) {
-                List<String> files = Arrays.stream(required("question." + name).split(","))
-                        .map(String::trim)
-                        .filter(file -> !file.isEmpty())
-                        .collect(Collectors.toList());
+                List<String> files = new ArrayList<>();
+                for (String file : required("question." + name).split(",")) {
+                    String trimmed = file.trim();
+                    if (!trimmed.isEmpty()) {
+                        files.add(trimmed);
+                    }
+                }
                 filesByQuestion.put(name, files);
             }
         }

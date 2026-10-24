@@ -1,5 +1,7 @@
 package report.diagnostics;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import csv.CsvCodec;
 import java.io.*;
@@ -24,8 +26,10 @@ public final class DiagnosticsIOTest {
             writingFailures(root.resolve("failure"));
             System.out.println("DiagnosticsIOTest: " + checks + " checks passed.");
         } finally {
-            try (var files = Files.walk(root)) {
-                for (Path file : files.sorted(Comparator.reverseOrder()).toList()) { Files.deleteIfExists(file); }
+            {
+                var files = FileTree.walk(root);
+                files.sort(Comparator.reverseOrder());
+                for (Path file : files) { Files.deleteIfExists(file); }
             }
         }
     }
@@ -63,8 +67,16 @@ public final class DiagnosticsIOTest {
         check(csv.get(2).get(9).startsWith("''literal"), "original apostrophe gets a reversible guard");
         check(csv.get(1).get(9).startsWith("'  \t="), "leading whitespace formula is guarded");
         check(csv.get(3).get(13).equals("'-1"), "numeric-looking negative field remains reversibly encoded");
-        try (var evidence = Files.list(dir.resolve("evidence"))) {
-            check(evidence.allMatch(p -> p.getFileName().toString().matches("[0-9]{6}-[0-9]{6}\\.txt")), "student names never form evidence paths");
+        {
+            var evidence = FileTree.list(dir.resolve("evidence"));
+            boolean numberedEvidenceFiles = true;
+            for (Path path : evidence) {
+                if (!path.getFileName().toString().matches("[0-9]{6}-[0-9]{6}\\.txt")) {
+                    numberedEvidenceFiles = false;
+                    break;
+                }
+            }
+            check(numberedEvidenceFiles, "student names never form evidence paths");
         }
         String summary = Files.readString(dir.resolve(DiagnosticsIO.TEXT_FILE));
         check(summary.contains("3 diagnostic records: 1 error, 1 warning, 1 informational; 1 students referenced"), "counts refer to records and distinct student identities");
@@ -91,8 +103,10 @@ public final class DiagnosticsIOTest {
         Path first = root.resolve("one"), second = root.resolve("two");
         DiagnosticsIO.write(one, first);
         DiagnosticsIO.write(two, second);
-        try (var paths = Files.walk(first)) {
-            for (Path file : paths.filter(Files::isRegularFile).toList()) {
+        {
+            var paths = FileTree.walk(first);
+            for (Path file : paths) {
+                if (!Files.isRegularFile(file)) { continue; }
                 check(Files.mismatch(file, second.resolve(first.relativize(file))) == -1, "stable bytes across worker order: " + file.getFileName());
             }
         }
@@ -197,7 +211,11 @@ public final class DiagnosticsIOTest {
         List<List<String>> rows = new ArrayList<>();
         CsvCodec.read(directory.resolve(DiagnosticsIO.CSV_FILE)).forEach(row -> rows.add(new ArrayList<>(row)));
         edit.accept(rows);
-        Files.writeString(directory.resolve(DiagnosticsIO.CSV_FILE), String.join("\r\n", rows.stream().map(CsvCodec::row).toList()) + "\r\n");
+        List<String> csvRows = new ArrayList<>();
+        for (List<String> row : rows) {
+            csvRows.add(CsvCodec.row(row));
+        }
+        Files.writeString(directory.resolve(DiagnosticsIO.CSV_FILE), String.join("\r\n", csvRows) + "\r\n");
         rehash(directory, DiagnosticsIO.CSV_FILE);
     }
 

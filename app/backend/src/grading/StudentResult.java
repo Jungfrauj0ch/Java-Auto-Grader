@@ -2,16 +2,17 @@ package grading;
 
 import java.util.*;
 
-
 /**
  * Final marks for one student.
  *
  * @param username       student username
- * @param section        tutorial section from the roster, or {@link Roster#UNASSIGNED}
+ * @param section        tutorial section from the roster, or
+ *                       {@link Roster#UNASSIGNED}
  * @param questions      per-question results in marking-scheme order
  * @param penalty        marks deducted for structural problems (never negative)
  * @param penaltyReasons one line per deduction
- * @param flags          reasons a marker should review this student, empty if none
+ * @param flags          reasons a marker should review this student, empty if
+ *                       none
  */
 public record StudentResult(
         String username,
@@ -29,12 +30,19 @@ public record StudentResult(
 
     /** Sum of question marks minus penalties, never below zero. */
     public double total() {
-        double raw = questions.stream().mapToDouble(QuestionResult::awarded).sum();
-        return MarkMath.round(Math.max(0, raw - penalty));
+        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
+        for (QuestionResult question : questions) {
+            marks.accept(question.awarded());
+        }
+        return MarkMath.round(Math.max(0, marks.getSum() - penalty));
     }
 
     public double maxTotal() {
-        return MarkMath.round(questions.stream().mapToDouble(QuestionResult::maxMarks).sum());
+        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
+        for (QuestionResult question : questions) {
+            marks.accept(question.maxMarks());
+        }
+        return MarkMath.round(marks.getSum());
     }
 
     /** Total as a percentage of the maximum, 0..100. */

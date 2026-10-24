@@ -33,12 +33,7 @@ public class TesterRunner {
     public void testStudent(String studentPath, String testerPath) {
         Path studentFolder = Paths.get(studentPath);
         Path testerFolder = Paths.get(testerPath);
-        File[] testers = testerFolder.toFile().listFiles(
-                file -> file.getName().endsWith(testerSuffix));
-
-        if (testers == null) {
-            return;
-        }
+        List<File> testers = filesWithSuffix(testerFolder, testerSuffix);
 
         for (File tester : testers) {
             Path questionFolder = studentFolder.resolve(questionName(tester));
@@ -57,7 +52,7 @@ public class TesterRunner {
             Files.copy(tester, copiedTester, StandardCopyOption.REPLACE_EXISTING);
             copyDependencies(questionFolder, temporaryClasses);
 
-            List<File> javaFiles = javaFiles(questionFolder);
+            List<File> javaFiles = filesWithSuffix(questionFolder, ".java");
             if (javaFiles.isEmpty()) {
                 System.out.println("SKIPPED: no student Java files in " + questionFolder.getFileName());
                 return;
@@ -82,7 +77,9 @@ public class TesterRunner {
     private boolean compile(Path questionFolder, List<File> javaFiles, Path classes) {
         List<String> command = new ArrayList<>(List.of(
                 "javac", "-cp", classes.toString(), "-d", classes.toString()));
-        javaFiles.stream().map(File::getName).forEach(command::add);
+        for (File file : javaFiles) {
+            command.add(file.getName());
+        }
 
         ExecutionResult result = compileRunner.run(command, questionFolder);
         if (result.succeeded()) {
@@ -119,14 +116,23 @@ public class TesterRunner {
     }
 
     private static String questionName(File tester) {
-        // Q1aTester.java -> Q1
+        // The tester Q1aTester.java belongs to question Q1.
         return tester.getName().substring(0, 2);
     }
 
-    private static List<File> javaFiles(Path questionFolder) {
-        File[] files = questionFolder.toFile().listFiles(
-                file -> file.getName().endsWith(".java"));
-        return files == null ? List.of() : List.of(files);
+    private static List<File> filesWithSuffix(Path folder, String suffix) {
+        File[] files = folder.toFile().listFiles();
+        if (files == null) {
+            return List.of();
+        }
+
+        List<File> matchingFiles = new ArrayList<>();
+        for (File file : files) {
+            if (file.getName().endsWith(suffix)) {
+                matchingFiles.add(file);
+            }
+        }
+        return List.copyOf(matchingFiles);
     }
 
     private static void copyDependencies(Path questionFolder, Path classes) throws IOException {

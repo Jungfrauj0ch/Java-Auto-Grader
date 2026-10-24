@@ -1,5 +1,7 @@
 package grader;
 
+import report.diagnostics.DiagnosticEntry;
+
 import java.util.*;
 import java.nio.file.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -27,24 +29,77 @@ public final class PipelineDiagnosticsCaptureTest {
             check(diagnostics.outcome() == RunDiagnostics.Outcome.COMPLETED, "batch completed despite student errors");
             check(diagnostics.runId().equals(result.run().runId()), "allocated run identity propagated");
             check(calls.get() == 12 && result.run().students().size() == 13, "unsupported file still represented");
-            check(diagnostics.entries().stream().filter(e -> e.code().equals("EXECUTION_RESULT")).count() == 13,
+            long executionResults = 0;
+            for (var e : diagnostics.entries()) {
+                if (e.code().equals("EXECUTION_RESULT")) {
+                    executionResults++;
+                }
+            }
+            check(executionResults == 13,
                     "parallel result capture lost or duplicated records");
-            check(diagnostics.entries().stream().filter(e -> e.code().equals("ROSTER_UNAVAILABLE")).count() == 1,
+            long rosterWarnings = 0;
+            for (var e : diagnostics.entries()) {
+                if (e.code().equals("ROSTER_UNAVAILABLE")) {
+                    rosterWarnings++;
+                }
+            }
+            check(rosterWarnings == 1,
                     "typed roster warning retained once");
-            check(diagnostics.entries().stream().filter(e -> e.code().equals("IDENTICAL_TESTER_COPY")).count() == 1,
+            long duplicateTesterWarnings = 0;
+            for (var e : diagnostics.entries()) {
+                if (e.code().equals("IDENTICAL_TESTER_COPY")) {
+                    duplicateTesterWarnings++;
+                }
+            }
+            check(duplicateTesterWarnings == 1,
                     "typed duplicate-tester warning retained once");
-            check(diagnostics.entries().stream().anyMatch(e -> e.code().equals("UNSUPPORTED_ARCHIVE")), "unsupported anomaly");
-            check(diagnostics.entries().stream().anyMatch(e -> Boolean.TRUE.equals(e.autoFixed())), "automatic corrections retained");
-            var entry = diagnostics.entries().stream().filter(e -> e.student().equals("student0")
-                    && e.code().equals("EXECUTION_RESULT")).findFirst().orElseThrow();
+            boolean hasUnsupportedArchive = false;
+            for (var e : diagnostics.entries()) {
+                if (e.code().equals("UNSUPPORTED_ARCHIVE")) {
+                    hasUnsupportedArchive = true;
+                    break;
+                }
+            }
+            check(hasUnsupportedArchive, "unsupported anomaly");
+            boolean hasAutomaticFix = false;
+            for (var e : diagnostics.entries()) {
+                if (Boolean.TRUE.equals(e.autoFixed())) {
+                    hasAutomaticFix = true;
+                    break;
+                }
+            }
+            check(hasAutomaticFix, "automatic corrections retained");
+            Optional<DiagnosticEntry> executionEntry = Optional.empty();
+            for (var e : diagnostics.entries()) {
+                if (e.student().equals("student0")
+                    && e.code().equals("EXECUTION_RESULT")) {
+                    executionEntry = Optional.of(e);
+                    break;
+                }
+            }
+            var entry = executionEntry.orElseThrow();
             check(entry.evidence().get("stdout").equals(stdout), "stdout bypasses grading display truncation");
             check(entry.evidence().get("stderr").equals(stderr), "stderr remains independently readable");
             check(entry.exitCode() == 37 && entry.durationMillis() == 1234 && entry.outputTruncated(), "execution metadata");
             check(entry.executionStatus().equals("RUNTIME_ERROR"), "execution status retained");
-            check(diagnostics.entries().stream().anyMatch(e -> e.student().equals("student0")
-                    && e.gradeStatus().equals("RUNTIME_ERROR")), "grading status retained separately");
+            boolean hasRuntimeGrade = false;
+            for (var e : diagnostics.entries()) {
+                if (e.student().equals("student0")
+                    && e.gradeStatus().equals("RUNTIME_ERROR")) {
+                    hasRuntimeGrade = true;
+                    break;
+                }
+            }
+            check(hasRuntimeGrade, "grading status retained separately");
             check(result.run().student("student0").orElseThrow().total() == 1, "existing partial credit unchanged");
-            check(diagnostics.entries().stream().anyMatch(e -> e.code().equals("GRADING_REVIEW")), "grading review notes retained");
+            boolean hasGradingReview = false;
+            for (var e : diagnostics.entries()) {
+                if (e.code().equals("GRADING_REVIEW")) {
+                    hasGradingReview = true;
+                    break;
+                }
+            }
+            check(hasGradingReview, "grading review notes retained");
         }
         System.out.println("PipelineDiagnosticsCaptureTest: " + checks + " checks passed.");
     }

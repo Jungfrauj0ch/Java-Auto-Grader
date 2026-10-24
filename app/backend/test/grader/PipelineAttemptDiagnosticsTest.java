@@ -1,5 +1,7 @@
 package grader;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import execution.TestExecutor;
 import grading.*;
@@ -50,11 +52,18 @@ public final class PipelineAttemptDiagnosticsTest {
                         check(reportFolder.startsWith(f.root.resolve("results/.attempts")), "validated attempts use separate storage");
                     }
                     if (scenario.equals("execution")) {
-                        check(report.entries().stream().anyMatch(e -> e.student().equals("student")
-                                && e.tester().equals("Q1aTester") && e.detail().contains("fixture infrastructure failure")),
+                        boolean hasWorkerContext = false;
+                        for (var e : report.entries()) {
+                            if (e.student().equals("student")
+                                && e.tester().equals("Q1aTester") && e.detail().contains("fixture infrastructure failure")) {
+                                hasWorkerContext = true;
+                                break;
+                            }
+                        }
+                        check(hasWorkerContext,
                                 "failed worker context retained");
                     }
-                } finally { if (!reportFolder.startsWith(f.root)) { PreparedInputs.deleteOwnedTree(reportFolder); } }
+                } finally { if (!reportFolder.startsWith(f.root)) { FileTree.deleteRecursively(reportFolder); } }
             }
         }
         cancelledProcessEvidence();
@@ -80,8 +89,10 @@ public final class PipelineAttemptDiagnosticsTest {
                     @Override public Path save(GradingRun run, Path arrangement, RunDiagnostics diagnostics,
                             Consumer<IOException> warning) throws IOException {
                         Path saved = store.save(run, arrangement, diagnostics);
-                        try (var files = Files.walk(saved)) {
-                            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                        {
+                            var files = FileTree.walk(saved);
+                            for (Path file : files) {
+                if (!Files.isRegularFile(file)) { continue; }
                                 publishedBytes.put(file, Files.readAllBytes(file));
                             }
                         }
@@ -101,16 +112,36 @@ public final class PipelineAttemptDiagnosticsTest {
                 check(store.load(result.savedTo()).equals(result.run()), "late storage warning preserves successful grading");
                 check(store.listRuns().equals(java.util.List.of(result.savedTo())), "late warning does not create a second graded run");
                 check(store.loadDiagnostics(result.savedTo()).equals(result.diagnostics()), "returned and published diagnostic snapshots stay identical");
-                check(result.diagnostics().entries().stream().noneMatch(e -> e.code().equals("PUBLICATION_CLEANUP_WARNING")),
+                boolean hasNoLateWarning = true;
+                for (var e : result.diagnostics().entries()) {
+                    if (e.code().equals("PUBLICATION_CLEANUP_WARNING")) {
+                        hasNoLateWarning = false;
+                        break;
+                    }
+                }
+                check(hasNoLateWarning,
                         "late warning cannot be inserted into already-published snapshot");
                 check(operationalReport.get().startsWith(store.root().resolve(".attempts")), "late warning saved outside graded run directory");
                 var linked = DiagnosticsIO.read(operationalReport.get());
                 check(linked.outcome() == RunDiagnostics.Outcome.COMPLETED && linked.runId().equals(result.run().runId()),
                         "operational report retains committed outcome and saved-run identity");
                 check(linked.attemptId().equals(result.diagnostics().attemptId()), "operational report retains the same attempt identity");
-                check(linked.entries().stream().filter(e -> e.code().equals("PUBLICATION_CLEANUP_WARNING")
-                        && e.detail().contains(cleanupWarning.toString())).count() == 1, "actual publication warning recorded once");
-                check(linked.entries().stream().anyMatch(e -> e.code().equals("LISTENER_FAILURE")) == failingListener,
+                long publicationWarnings = 0;
+                for (var e : linked.entries()) {
+                    if (e.code().equals("PUBLICATION_CLEANUP_WARNING")
+                        && e.detail().contains(cleanupWarning.toString())) {
+                        publicationWarnings++;
+                    }
+                }
+                check(publicationWarnings == 1, "actual publication warning recorded once");
+                boolean hasListenerFailure = false;
+                for (var e : linked.entries()) {
+                    if (e.code().equals("LISTENER_FAILURE")) {
+                        hasListenerFailure = true;
+                        break;
+                    }
+                }
+                check(hasListenerFailure == failingListener,
                         "a broken warning UI is also retained without failing grading");
                 for (var before : publishedBytes.entrySet()) {
                     check(Arrays.equals(before.getValue(), Files.readAllBytes(before.getKey())),
@@ -157,8 +188,14 @@ public final class PipelineAttemptDiagnosticsTest {
                 } finally { Thread.interrupted(); }
                 check(polls.get() == 1, "failing cancellation callback is never invoked again");
                 var diagnostics = DiagnosticsIO.read(folder.get());
-                check(diagnostics.entries().stream().filter(e -> e.code().equals("LISTENER_FAILURE")
-                        && e.detail().contains("cancellation polling")).count() == 1, "exactly one polling failure is retained");
+                long pollingFailures = 0;
+                for (var e : diagnostics.entries()) {
+                    if (e.code().equals("LISTENER_FAILURE")
+                        && e.detail().contains("cancellation polling")) {
+                        pollingFailures++;
+                    }
+                }
+                check(pollingFailures == 1, "exactly one polling failure is retained");
                 check(diagnostics.outcome() == (scenario.equals("success") ? RunDiagnostics.Outcome.COMPLETED
                         : scenario.equals("token-cancel") ? RunDiagnostics.Outcome.CANCELLED : RunDiagnostics.Outcome.FAILED),
                         "attempt outcome reflects grading rather than listener failure");
@@ -198,7 +235,14 @@ public final class PipelineAttemptDiagnosticsTest {
                 try { future.get(10, TimeUnit.SECONDS); throw new AssertionError("cancelled attempt succeeded"); }
                 catch (ExecutionException expected) { check(expected.getCause() instanceof CancellationException, "cancel exception preserved"); }
                 var report = DiagnosticsIO.read(folder.get());
-                var evidence = report.entries().stream().filter(e -> e.code().equals("EXECUTION_CANCELLED")).findFirst().orElseThrow();
+                Optional<DiagnosticEntry> cancelledEntry = Optional.empty();
+                for (var e : report.entries()) {
+                    if (e.code().equals("EXECUTION_CANCELLED")) {
+                        cancelledEntry = Optional.of(e);
+                        break;
+                    }
+                }
+                var evidence = cancelledEntry.orElseThrow();
                 check(evidence.evidence().get("stderr").equals("partial stderr"), "interrupted process evidence survived");
                 check(report.outcome() == RunDiagnostics.Outcome.CANCELLED, "report finalized after interrupted worker stopped");
             } finally { owner.shutdownNow(); owner.awaitTermination(5, TimeUnit.SECONDS); }
@@ -222,7 +266,14 @@ public final class PipelineAttemptDiagnosticsTest {
             var report = DiagnosticsIO.read(operationalReport.get());
             check(report.runId().equals(result.run().runId()) && report.outcome() == RunDiagnostics.Outcome.COMPLETED,
                     "late warning retains committed outcome and link");
-            check(report.entries().stream().anyMatch(e -> e.code().equals("LISTENER_FAILURE")), "late callback error recorded");
+            boolean hasLateCallbackError = false;
+            for (var e : report.entries()) {
+                if (e.code().equals("LISTENER_FAILURE")) {
+                    hasLateCallbackError = true;
+                    break;
+                }
+            }
+            check(hasLateCallbackError, "late callback error recorded");
         }
     }
 

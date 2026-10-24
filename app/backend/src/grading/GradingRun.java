@@ -38,20 +38,32 @@ public record GradingRun(String runId, LocalDateTime createdAt, String source, L
 
     /** Sections present in this run, sorted by name. */
     public List<String> sections() {
-        Set<String> sections = new LinkedHashSet<>();
-        students.stream().map(StudentResult::section).sorted().forEach(sections::add);
+        Set<String> sections = new TreeSet<>();
+        for (StudentResult student : students) {
+            sections.add(student.section());
+        }
         return List.copyOf(sections);
     }
 
     /** Question names in marking order, taken from the first student. */
     public List<String> questions() {
-        return students.isEmpty() ? List.of()
-                : students.get(0).questions().stream().map(QuestionResult::question).toList();
+        List<String> names = new ArrayList<>();
+        if (!students.isEmpty()) {
+            for (QuestionResult question : students.get(0).questions()) {
+                names.add(question.question());
+            }
+        }
+        return List.copyOf(names);
     }
 
     /** Part names in marking order, taken from the first student. */
     public List<String> parts() {
-        return students.isEmpty() ? List.of()
-                : students.get(0).parts().stream().map(PartResult::part).toList();
+        List<String> names = new ArrayList<>();
+        if (!students.isEmpty()) {
+            for (PartResult part : students.get(0).parts()) {
+                names.add(part.part());
+            }
+        }
+        return List.copyOf(names);
     }
 }

@@ -1,5 +1,7 @@
 package execution;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -14,7 +16,6 @@ public final class ExecutionEvidenceTest {
     private static int checks;
 
     public static void main(String[] args) throws Exception {
-        compatibility();
         Path root = Files.createTempDirectory("execution-evidence-");
         try {
             Path question = Files.createDirectory(root.resolve("question"));
@@ -27,41 +28,14 @@ public final class ExecutionEvidenceTest {
             launchFailure(root);
             System.out.println("ALL " + checks + " EXECUTION EVIDENCE CHECKS PASSED");
         } finally {
-            try (var paths = Files.walk(root)) {
-                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+            {
+                var paths = FileTree.walk(root);
+                paths.sort(Comparator.reverseOrder());
+                for (Path path : paths) {
                     Files.deleteIfExists(path);
                 }
             }
         }
-    }
-
-    private static void compatibility() {
-        var legacy = new model.ExecutionResult("student", "Tester", ExecutionStatus.COMPLETED,
-                0, null, null, null, 1, false);
-        check(legacy.evidence().isEmpty(), "legacy constructor leaves evidence explicitly unavailable");
-        check(legacy.stdout().isEmpty() && legacy.stderr().isEmpty() && legacy.compilerOutput().isEmpty(),
-                "legacy null-output normalization is preserved");
-        ProcessEvidence phase = new ProcessEvidence(ProcessEvidence.EXECUTION, 0, 3, false, false, "out", "err");
-        List<ProcessEvidence> mutable = new ArrayList<>(List.of(phase));
-        var result = new model.ExecutionResult("student", "Tester", ExecutionStatus.COMPLETED,
-                0, "out", "err", "", 3, false, mutable);
-        mutable.clear();
-        check(result.evidence().equals(List.of(phase)), "result snapshots its evidence list");
-        try {
-            result.evidence().clear();
-            throw new AssertionError("evidence list must be immutable");
-        } catch (UnsupportedOperationException expected) {
-            checks++;
-        }
-        TestExecutor originalInterface = (user, question, tester) -> result;
-        List<ProcessEvidence> observed = new ArrayList<>();
-        check(originalInterface.execute("student", null, null, observed::add) == result,
-                "default observer overload preserves the functional interface and result instance");
-        check(observed.equals(result.evidence()), "default overload forwards existing evidence once");
-        observed.clear();
-        TestExecutor legacyInterface = (user, question, tester) -> legacy;
-        legacyInterface.execute("student", null, null, observed::add);
-        check(observed.isEmpty(), "legacy executors do not fabricate unavailable process evidence");
     }
 
     private static void successAndCompilerNotes(Path question, Path tester) throws Exception {

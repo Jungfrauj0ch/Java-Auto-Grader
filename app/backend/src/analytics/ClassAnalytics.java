@@ -39,9 +39,15 @@ public final class ClassAnalytics {
         this.section = section;
         this.settings = settings;
         this.students = List.copyOf(students);
-        this.totals = Statistics.of(students.stream().mapToDouble(StudentResult::total).toArray());
-        this.percents = Statistics.of(students.stream().mapToDouble(StudentResult::percent).toArray());
-        this.histogram = Histogram.of(students.stream().mapToDouble(StudentResult::percent).toArray(),
+        double[] totalMarks = new double[students.size()];
+        double[] percentages = new double[students.size()];
+        for (int i = 0; i < students.size(); i++) {
+            totalMarks[i] = students.get(i).total();
+            percentages[i] = students.get(i).percent();
+        }
+        this.totals = Statistics.of(totalMarks);
+        this.percents = Statistics.of(percentages);
+        this.histogram = Histogram.of(percentages,
                 0, 100, settings.histogramBins());
         this.parts = partItems(students);
         this.questions = questionItems(students, parts);
@@ -55,9 +61,12 @@ public final class ClassAnalytics {
      */
     public static ClassAnalytics compute(List<StudentResult> all, String section, Settings settings) {
         String filter = section == null || section.isBlank() ? null : section;
-        List<StudentResult> selected = all.stream()
-                .filter(s -> filter == null || s.section().equalsIgnoreCase(filter))
-                .toList();
+        List<StudentResult> selected = new ArrayList<>();
+        for (StudentResult student : all) {
+            if (filter == null || student.section().equalsIgnoreCase(filter)) {
+                selected.add(student);
+            }
+        }
 
         Map<String, List<Double>> bySection = new TreeMap<>();
         all.forEach(s -> bySection.computeIfAbsent(s.section(), k -> new ArrayList<>()).add(s.percent()));
@@ -89,7 +98,11 @@ public final class ClassAnalytics {
     }
 
     public double maxTotal() {
-        return students.stream().mapToDouble(StudentResult::maxTotal).max().orElse(0);
+        double maximum = students.isEmpty() ? 0 : students.get(0).maxTotal();
+        for (StudentResult student : students) {
+            maximum = Math.max(maximum, student.maxTotal());
+        }
+        return maximum;
     }
 
     /** Statistics of total marks. */
@@ -129,45 +142,86 @@ public final class ClassAnalytics {
         if (students.isEmpty()) {
             return Double.NaN;
         }
-        return (double) students.stream().filter(s -> s.percent() >= settings.passPercent()).count() / size();
+        int passed = 0;
+        for (StudentResult student : students) {
+            if (student.percent() >= settings.passPercent()) {
+                passed++;
+            }
+        }
+        return (double) passed / size();
     }
 
     /** Students below the pass percentage, weakest first. */
     public List<StudentStanding> atRisk() {
-        return standings.stream()
-                .filter(s -> s.student().percent() < settings.passPercent())
-                .sorted(Comparator.comparingDouble((StudentStanding s) -> s.student().percent()))
-                .toList();
+        List<StudentStanding> selected = new ArrayList<>();
+        for (StudentStanding standing : standings) {
+            if (standing.student().percent() < settings.passPercent()) {
+                selected.add(standing);
+            }
+        }
+        selected.sort(Comparator.comparingDouble(s -> s.student().percent()));
+        return List.copyOf(selected);
     }
 
     /** Students more than two standard deviations from the mean. */
     public List<StudentStanding> outliers() {
-        return standings.stream().filter(s -> Math.abs(s.zScore()) > 2).toList();
+        List<StudentStanding> selected = new ArrayList<>();
+        for (StudentStanding standing : standings) {
+            if (Math.abs(standing.zScore()) > 2) {
+                selected.add(standing);
+            }
+        }
+        return List.copyOf(selected);
     }
 
     public List<StudentResult> needingReview() {
-        return students.stream().filter(StudentResult::needsReview).toList();
+        List<StudentResult> selected = new ArrayList<>();
+        for (StudentResult student : students) {
+            if (student.needsReview()) {
+                selected.add(student);
+            }
+        }
+        return List.copyOf(selected);
     }
 
     /** Question with the lowest facility, i.e. the one the class found hardest. */
     public Optional<ItemAnalytics> hardestQuestion() {
-        return questions.stream().filter(q -> !Double.isNaN(q.facility()))
-                .min(Comparator.comparingDouble(ItemAnalytics::facility));
+        ItemAnalytics selected = null;
+        for (ItemAnalytics question : questions) {
+            if (!Double.isNaN(question.facility())
+                    && (selected == null || Double.compare(question.facility(), selected.facility()) < 0)) {
+                selected = question;
+            }
+        }
+        return Optional.ofNullable(selected);
     }
 
     public Optional<ItemAnalytics> easiestQuestion() {
-        return questions.stream().filter(q -> !Double.isNaN(q.facility()))
-                .max(Comparator.comparingDouble(ItemAnalytics::facility));
+        ItemAnalytics selected = null;
+        for (ItemAnalytics question : questions) {
+            if (!Double.isNaN(question.facility())
+                    && (selected == null || Double.compare(question.facility(), selected.facility()) > 0)) {
+                selected = question;
+            }
+        }
+        return Optional.ofNullable(selected);
     }
 
     /** Test cases with the lowest pass rate, hardest first. */
     public List<TestCaseStat> hardestTestCases(int limit) {
-        return parts.stream()
-                .flatMap(p -> p.testCases().stream())
-                .filter(t -> t.attempts() > 0)
-                .sorted(Comparator.comparingDouble(TestCaseStat::passRate).thenComparing(TestCaseStat::label))
-                .limit(limit)
-                .toList();
+        if (limit < 0) {
+            throw new IllegalArgumentException("limit must not be negative: " + limit);
+        }
+        List<TestCaseStat> tests = new ArrayList<>();
+        for (ItemAnalytics part : parts) {
+            for (TestCaseStat test : part.testCases()) {
+                if (test.attempts() > 0) {
+                    tests.add(test);
+                }
+            }
+        }
+        tests.sort(Comparator.comparingDouble(TestCaseStat::passRate).thenComparing(TestCaseStat::label));
+        return List.copyOf(tests.subList(0, Math.min(limit, tests.size())));
     }
 
     /** Count of each grade status over every part of every student. */
@@ -194,14 +248,24 @@ public final class ClassAnalytics {
 
     private static Map<GradeStatus, Integer> pooledStatuses(List<ItemAnalytics> parts, String question) {
         Map<GradeStatus, Integer> pooled = new EnumMap<>(GradeStatus.class);
-        parts.stream().filter(p -> p.question().equals(question))
-                .forEach(p -> p.statusCounts().forEach((status, n) -> pooled.merge(status, n, Integer::sum)));
+        for (ItemAnalytics part : parts) {
+            if (part.question().equals(question)) {
+                for (var entry : part.statusCounts().entrySet()) {
+                    pooled.merge(entry.getKey(), entry.getValue(), Integer::sum);
+                }
+            }
+        }
         return pooled;
     }
 
     private static List<TestCaseStat> pooledTests(List<ItemAnalytics> parts, String question) {
-        return parts.stream().filter(p -> p.question().equals(question))
-                .flatMap(p -> p.testCases().stream()).toList();
+        List<TestCaseStat> tests = new ArrayList<>();
+        for (ItemAnalytics part : parts) {
+            if (part.question().equals(question)) {
+                tests.addAll(part.testCases());
+            }
+        }
+        return List.copyOf(tests);
     }
 
     private static List<ItemAnalytics> partItems(List<StudentResult> students) {
@@ -247,7 +311,10 @@ public final class ClassAnalytics {
             List<StudentResult> students, ToDoubleFunction<StudentResult> score,
             Map<GradeStatus, Integer> statuses, List<TestCaseStat> tests) {
 
-        double[] awarded = students.stream().mapToDouble(score).toArray();
+        double[] awarded = new double[students.size()];
+        for (int i = 0; i < students.size(); i++) {
+            awarded[i] = score.applyAsDouble(students.get(i));
+        }
         Statistics stats = Statistics.of(awarded);
         double facility = max > 0 ? stats.mean() / max : Double.NaN;
         double full = max > 0 ? fraction(awarded, v -> v >= max - 1e-6) : Double.NaN;
@@ -266,10 +333,13 @@ public final class ClassAnalytics {
                 .thenComparing(StudentResult::username));
         int group = Math.max(1, (int) Math.round(ranked.size() * EXTREME_GROUP));
         group = Math.min(group, ranked.size() / 2);
-        double upper = ranked.subList(0, group).stream().mapToDouble(score).average().orElse(0);
-        double lower = ranked.subList(ranked.size() - group, ranked.size()).stream().mapToDouble(score).average()
-                .orElse(0);
-        return (upper - lower) / max;
+        DoubleSummaryStatistics upper = new DoubleSummaryStatistics();
+        DoubleSummaryStatistics lower = new DoubleSummaryStatistics();
+        for (int i = 0; i < group; i++) {
+            upper.accept(score.applyAsDouble(ranked.get(i)));
+            lower.accept(score.applyAsDouble(ranked.get(ranked.size() - group + i)));
+        }
+        return (upper.getAverage() - lower.getAverage()) / max;
     }
 
     private static List<StudentStanding> standings(List<StudentResult> students, Statistics totals) {
@@ -281,9 +351,21 @@ public final class ClassAnalytics {
         for (int i = 0; i < n; i++) {
             StudentResult s = ranked.get(i);
             double total = s.total();
-            int rank = 1 + (int) ranked.stream().filter(o -> o.total() > total + 1e-9).count();
-            long below = ranked.stream().filter(o -> o.total() < total - 1e-9).count();
-            long ties = ranked.stream().filter(o -> Math.abs(o.total() - total) <= 1e-9).count();
+            int rank = 1;
+            long below = 0;
+            long ties = 0;
+            for (StudentResult other : ranked) {
+                double otherTotal = other.total();
+                if (otherTotal > total + 1e-9) {
+                    rank++;
+                }
+                if (otherTotal < total - 1e-9) {
+                    below++;
+                }
+                if (Math.abs(otherTotal - total) <= 1e-9) {
+                    ties++;
+                }
+            }
             double percentile = (below + 0.5 * ties) / n * 100.0;
             result.add(new StudentStanding(s, rank, percentile, totals.zScore(total)));
         }
@@ -294,6 +376,12 @@ public final class ClassAnalytics {
         if (values.length == 0) {
             return Double.NaN;
         }
-        return (double) Arrays.stream(values).filter(test).count() / values.length;
+        int matches = 0;
+        for (double value : values) {
+            if (test.test(value)) {
+                matches++;
+            }
+        }
+        return (double) matches / values.length;
     }
 }

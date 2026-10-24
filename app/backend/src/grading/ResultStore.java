@@ -8,7 +8,6 @@ import java.nio.file.*;
 import java.time.LocalDateTime;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import filesystem.FileTree;
 import report.diagnostics.*;
@@ -393,10 +392,8 @@ public final class ResultStore {
         if (!Files.isDirectory(root)) {
             return List.of();
         }
-        List<Path> runs = new ArrayList<>();
-        try (Stream<Path> dirs = Files.list(root)) {
-            dirs.forEach(runs::add);
-        }
+        List<Path> runs = FileTree.list(root);
+
         List<Path> publishedRuns = new ArrayList<>();
         for (Path path : runs) {
             if (Files.isDirectory(path)
@@ -410,7 +407,8 @@ public final class ResultStore {
     }
 
     public Optional<Path> latestRun() throws IOException {
-        return listRuns().stream().findFirst();
+        List<Path> runs = listRuns();
+        return runs.isEmpty() ? Optional.empty() : Optional.of(runs.get(0));
     }
 
     /** Resolves a run id (or a path to a run folder) to its folder. */
@@ -548,7 +546,10 @@ public final class ResultStore {
 
     private static void validateReferences(RunDiagnostics diagnostics, Map<String, List<DiagnosticSubject>> subjects)
             throws IOException {
-        List<DiagnosticSubject> all = subjects.values().stream().flatMap(List::stream).toList();
+        List<DiagnosticSubject> all = new ArrayList<>();
+        for (List<DiagnosticSubject> group : subjects.values()) {
+            all.addAll(group);
+        }
         for (var entry : diagnostics.entries()) {
             List<DiagnosticSubject> candidates = entry.student().isBlank() ? all : subjects.get(entry.student());
             if (candidates == null) {

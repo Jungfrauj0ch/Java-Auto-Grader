@@ -1,5 +1,7 @@
 package grader;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import java.io.IOException;
 import java.nio.file.*;
@@ -75,8 +77,9 @@ public final class PipelineWorkspaceTest {
                 throw new AssertionError("failed batch returned success");
             } catch (IOException expected) { checks++; }
             for (String folder : List.of("work", "arranged")) {
-                try (var children = Files.list(f.root.resolve(folder))) {
-                    PipelineFixture.require(children.findAny().isEmpty(), "failed batch workspace retained"); checks++;
+                {
+                    var children = FileTree.list(f.root.resolve(folder));
+                    PipelineFixture.require(children.isEmpty(), "failed batch workspace retained"); checks++;
                 }
             }
         }

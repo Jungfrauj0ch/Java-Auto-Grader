@@ -186,11 +186,25 @@ public final class GradingSelfTest {
         PartResult mismatch = engine.gradePart(Q1A, run("Q1aTester", ExecutionStatus.COMPLETED,
                 "Test 1: f()\nPassed\nTest 2: g()\nPassed\nTest 3: h()\nFailed\nTest 4: i()\nFailed\n1.0\n"));
         check(mismatch.awarded() == 1, "reported score wins over Passed count");
-        check(mismatch.remarks().stream().anyMatch(r -> r.contains("reported 1 but 2")), "mismatch flagged");
+        boolean hasMismatchRemark = false;
+        for (var r : mismatch.remarks()) {
+            if (r.contains("reported 1 but 2")) {
+                hasMismatchRemark = true;
+                break;
+            }
+        }
+        check(hasMismatchRemark, "mismatch flagged");
 
         PartResult tooHigh = engine.gradePart(Q1A, run("Q1aTester", ExecutionStatus.COMPLETED, output(4, 4, false)
                 + "9.0\n"));
-        check(tooHigh.awarded() == 4 && tooHigh.remarks().stream().anyMatch(r -> r.contains("clamped")),
+        boolean hasClampedRemark = false;
+        for (var r : tooHigh.remarks()) {
+            if (r.contains("clamped")) {
+                hasClampedRemark = true;
+                break;
+            }
+        }
+        check(tooHigh.awarded() == 4 && hasClampedRemark,
                 "score above max is clamped and flagged");
 
         PartResult timeout = engine.gradePart(Q2, run("Q2Tester", ExecutionStatus.TIMEOUT,
@@ -232,12 +246,26 @@ public final class GradingSelfTest {
 
         TesterInfo unknown = new TesterInfo("XTester", "X", "X", Path.of("XTester.java"), 2, Double.NaN);
         PartResult unknownMax = engine.gradePart(unknown, run("XTester", ExecutionStatus.COMPLETED, output(2, 2, true)));
-        check(unknownMax.maxMarks() == 0 && unknownMax.remarks().stream().anyMatch(r -> r.contains("grading.max.X")),
+        boolean hasUnknownMaximumRemark = false;
+        for (var r : unknownMax.remarks()) {
+            if (r.contains("grading.max.X")) {
+                hasUnknownMaximumRemark = true;
+                break;
+            }
+        }
+        check(unknownMax.maxMarks() == 0 && hasUnknownMaximumRemark,
                 "unknown max is flagged with the config key to set");
 
         PartResult truncated = engine.gradePart(Q1A, new ExecutionResult("amy", "Q1aTester",
                 ExecutionStatus.COMPLETED, 0, output(4, 4, true), "", "", 5, true));
-        check(truncated.remarks().stream().anyMatch(r -> r.contains("cut off")), "truncated output flagged");
+        boolean hasTruncationRemark = false;
+        for (var r : truncated.remarks()) {
+            if (r.contains("cut off")) {
+                hasTruncationRemark = true;
+                break;
+            }
+        }
+        check(hasTruncationRemark, "truncated output flagged");
     }
 
     private static void studentTotals() {
@@ -263,9 +291,23 @@ public final class GradingSelfTest {
         check(s.penalty() == 1 && s.penaltyReasons().size() == 2, "penalty per occurrence");
         check(s.total() == 6 && s.maxTotal() == 9, "total = 5 + 2 - 1 of 9");
         check(approx(s.percent(), 600.0 / 9), "percentage");
-        check(s.flags().stream().anyMatch(f -> f.contains("Required Java file is missing")),
+        boolean hasMissingFileFlag = false;
+        for (var f : s.flags()) {
+            if (f.contains("Required Java file is missing")) {
+                hasMissingFileFlag = true;
+                break;
+            }
+        }
+        check(hasMissingFileFlag,
                 "unfixed submission problem flagged");
-        check(s.flags().stream().noneMatch(f -> f.contains("no name/email header")), "auto-fixed problem not flagged");
+        boolean hasNoHeaderFlag = true;
+        for (var f : s.flags()) {
+            if (f.contains("no name/email header")) {
+                hasNoHeaderFlag = false;
+                break;
+            }
+        }
+        check(hasNoHeaderFlag, "auto-fixed problem not flagged");
 
         StudentResult floor = new GradingEngine(MarkingScheme.of(List.of(Q1B), List.of(), Map.of(),
                 Map.of(AnomalyType.WRONG_FOLDER_NAME, 5.0), true)).grade("bob", Roster.UNASSIGNED,
@@ -274,7 +316,14 @@ public final class GradingSelfTest {
         check(floor.total() == 0, "total never below zero");
 
         StudentResult nothing = engine.grade("ghost", "G2", List.of(), List.of());
-        check(nothing.total() == 0 && nothing.parts().stream().allMatch(p -> p.status() == GradeStatus.NOT_GRADED),
+        boolean allPartsNotGraded = true;
+        for (var p : nothing.parts()) {
+            if (!(p.status() == GradeStatus.NOT_GRADED)) {
+                allPartsNotGraded = false;
+                break;
+            }
+        }
+        check(nothing.total() == 0 && allPartsNotGraded,
                 "no executions -> every part not graded");
     }
 
@@ -369,8 +418,13 @@ public final class GradingSelfTest {
 
         List<StudentStanding> st = a.standings();
         check(st.get(0).student().username().equals("a") && st.get(0).rank() == 1, "top student ranked 1");
-        check(st.stream().filter(x -> x.student().total() == 5).map(StudentStanding::rank).toList()
-                .equals(List.of(4, 4)), "tied totals share rank 4");
+        List<Integer> tiedRanks = new ArrayList<>();
+        for (StudentStanding standing : st) {
+            if (standing.student().total() == 5) {
+                tiedRanks.add(standing.rank());
+            }
+        }
+        check(tiedRanks.equals(List.of(4, 4)), "tied totals share rank 4");
         check(approx(a.passRate(), 5.0 / 6), "pass rate at 50%");
         check(a.atRisk().get(0).student().username().equals("e"), "weakest at-risk first");
 

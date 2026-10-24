@@ -1,5 +1,7 @@
 package report.diagnostics;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import csv.CsvCodec;
 import java.io.*;
@@ -139,7 +141,10 @@ public final class DiagnosticsIO {
         Set<String> referenced = new HashSet<>(List.of(CSV_FILE, TEXT_FILE));
         List<DiagnosticEntry> entries = new ArrayList<>();
         for (int row = 1; row < rows.size(); row++) {
-            List<String> cells = rows.get(row).stream().map(DiagnosticsIO::unguard).toList();
+            List<String> cells = new ArrayList<>();
+            for (String cell : rows.get(row)) {
+                cells.add(unguard(cell));
+            }
             if (cells.size() != HEADER.size() || !cells.get(0).equals(Integer.toString(row))) {
                 throw new IOException("Invalid diagnostic CSV record " + row);
             }
@@ -224,18 +229,22 @@ public final class DiagnosticsIO {
         }
         requireOwnedPath(root, EVIDENCE_DIRECTORY, false);
         Set<String> actual = new HashSet<>();
-        try (var files = Files.list(directory)) {
-            for (Path file : files.toList()) {
-                String relative = EVIDENCE_DIRECTORY + "/" + file.getFileName();
-                requireOwnedPath(root, relative, true);
-                actual.add(relative);
-            }
+        var files = FileTree.list(directory);
+        for (Path file : files) {
+            String relative = EVIDENCE_DIRECTORY + "/" + file.getFileName();
+            requireOwnedPath(root, relative, true);
+            actual.add(relative);
         }
+
         if (!actual.equals(expected)) { throw new IOException("Unexpected or missing diagnostic evidence files"); }
     }
 
     private static String guardedRow(List<String> cells) {
-        return CsvCodec.row(cells.stream().map(value -> needsGuard(value) ? "'" + value : value).toList());
+        List<String> guarded = new ArrayList<>();
+        for (String value : cells) {
+            guarded.add(needsGuard(value) ? "'" + value : value);
+        }
+        return CsvCodec.row(guarded);
     }
 
     private static boolean needsGuard(String value) {

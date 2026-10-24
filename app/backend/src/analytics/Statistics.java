@@ -37,7 +37,12 @@ public final class Statistics {
     }
 
     public static Statistics of(Collection<? extends Number> values) {
-        return new Statistics(values.stream().mapToDouble(Number::doubleValue).toArray());
+        double[] numbers = new double[values.size()];
+        int index = 0;
+        for (Number value : values) {
+            numbers[index++] = value.doubleValue();
+        }
+        return new Statistics(numbers);
     }
 
     public int count() {
@@ -128,14 +133,17 @@ public final class Statistics {
         for (double v : sorted) {
             counts.merge(Math.round(v * 100) / 100.0, 1, Integer::sum);
         }
-        int best = counts.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        int best = 0;
+        for (int count : counts.values()) {
+            best = Math.max(best, count);
+        }
         List<Double> modes = new ArrayList<>();
         if (best > 1) {
-            counts.forEach((value, n) -> {
-                if (n == best) {
-                    modes.add(value);
+            for (var entry : counts.entrySet()) {
+                if (entry.getValue() == best) {
+                    modes.add(entry.getKey());
                 }
-            });
+            }
         }
         return modes;
     }

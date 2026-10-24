@@ -1,5 +1,7 @@
 package execution;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -26,8 +28,10 @@ public final class ProcessExecutionTest {
             executor(root);
             System.out.println("ALL " + checks + " EXECUTION CHECKS PASSED");
         } finally {
-            try (var paths = Files.walk(root)) {
-                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+            {
+                var paths = FileTree.walk(root);
+                paths.sort(Comparator.reverseOrder());
+                for (Path path : paths) {
                     Files.deleteIfExists(path);
                 }
             }
@@ -190,9 +194,11 @@ public final class ProcessExecutionTest {
 
     private static List<String> command(String... args) {
         String executable = System.getProperty("os.name").toLowerCase().contains("win") ? "java.exe" : "java";
-        String classpath = String.join(File.pathSeparator, Arrays.stream(System.getProperty("java.class.path")
-                .split(java.util.regex.Pattern.quote(File.pathSeparator)))
-                .map(entry -> Path.of(entry).toAbsolutePath().toString()).toList());
+        List<String> entries = new ArrayList<>();
+        for (String entry : System.getProperty("java.class.path").split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+            entries.add(Path.of(entry).toAbsolutePath().toString());
+        }
+        String classpath = String.join(File.pathSeparator, entries);
         List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", executable).toString(),
                 "-cp", classpath, ProcessExecutionTest.class.getName(), "child"));
         command.addAll(List.of(args));

@@ -78,8 +78,11 @@ public final class ScoresheetExporter {
             }
             for (String flag : student.flags()) { warnings.add(context + ": review - " + flag); }
             if (student.flags().isEmpty()) {
-                student.parts().stream().filter(part -> part.status().isProblem())
-                        .forEach(part -> warnings.add(context + ": review - " + part.part() + " " + part.status().label()));
+                for (PartResult part : student.parts()) {
+                    if (part.status().isProblem()) {
+                        warnings.add(context + ": review - " + part.part() + " " + part.status().label());
+                    }
+                }
             }
         }
         results.forEach((key, student) -> {
@@ -112,8 +115,10 @@ public final class ScoresheetExporter {
                 }
                 if (part.status() == GradeStatus.NOT_GRADED) { return part.part() + " has not been graded"; }
                 // Existing runs store unknown maxima as zero plus this diagnostic, not a typed field.
-                if (part.remarks().stream().anyMatch(remark -> remark.startsWith(UNKNOWN_MAX))) {
-                    return part.part() + " has unknown maximum marks; configure its maximum and regrade";
+                for (String remark : part.remarks()) {
+                    if (remark.startsWith(UNKNOWN_MAX)) {
+                        return part.part() + " has unknown maximum marks; configure its maximum and regrade";
+                    }
                 }
                 if (!valid(part.awarded()) || !valid(part.maxMarks())
                         || part.awarded() > Math.max(part.maxMarks(), MarkMath.round(part.maxMarks())) + EPSILON) {

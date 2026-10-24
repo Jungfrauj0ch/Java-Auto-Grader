@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.regex.*;
-import java.util.stream.Collectors;
 
 public class HeaderFixer {
 
@@ -57,7 +56,19 @@ public class HeaderFixer {
     }
 
     private String firstLines(String content) {
-        return content.lines().limit(scanLines).collect(Collectors.joining("\n"));
+        if (scanLines < 0) {
+            throw new IllegalArgumentException("scanLines must not be negative");
+        }
+        String[] lines = content.split("\\r\\n|\\r|\\n", -1);
+        int count = lines.length;
+        if (lines[count - 1].isEmpty()) {
+            count--;
+        }
+        StringJoiner head = new StringJoiner("\n");
+        for (int i = 0; i < Math.min(scanLines, count); i++) {
+            head.add(lines[i]);
+        }
+        return head.toString();
     }
 
     private static boolean containsAllNameParts(String head, String username) {

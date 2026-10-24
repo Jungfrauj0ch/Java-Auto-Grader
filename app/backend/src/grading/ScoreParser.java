@@ -30,7 +30,7 @@ public class ScoreParser {
     /** Splits output into trimmed lines and drops blank ones. */
     private static List<String> nonBlankLines(String output) {
         List<String> result = new ArrayList<>();
-        for (String line : output.lines().toList()) {
+        for (String line : output.split("\\r\\n|\\r|\\n")) {
             String trimmed = line.trim();
             if (!trimmed.isEmpty()) {
                 result.add(trimmed);
@@ -53,6 +53,12 @@ public class ScoreParser {
 
     /** Counts lines that are exactly "Passed"; failure lines are not counted. */
     private static long countPassed(List<String> lines) {
-        return lines.stream().filter(PASSED_LINE::equals).count();
+        long passed = 0;
+        for (String line : lines) {
+            if (PASSED_LINE.equals(line)) {
+                passed++;
+            }
+        }
+        return passed;
     }
 }

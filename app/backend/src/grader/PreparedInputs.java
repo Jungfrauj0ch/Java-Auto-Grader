@@ -129,11 +129,15 @@ final class PreparedInputs implements AutoCloseable {
 
     private static List<Path> findTesters(Path root, String suffix, PipelineListener listener) throws IOException {
         Map<String, Path> selected = new LinkedHashMap<>();
-        List<Path> candidates;
-        try (var paths = Files.walk(root)) {
-            candidates = paths.filter(Files::isRegularFile).filter(p -> p.getFileName().toString().endsWith(suffix))
-                    .sorted(Comparator.comparingInt(Path::getNameCount).thenComparing(Path::toString)).toList();
+        List<Path> candidates = new ArrayList<>();
+        var paths = FileTree.walk(root);
+        for (Path path : paths) {
+            if (Files.isRegularFile(path) && path.getFileName().toString().endsWith(suffix)) {
+                candidates.add(path);
+            }
         }
+        candidates.sort(Comparator.comparingInt(Path::getNameCount).thenComparing(Path::toString));
+
         for (Path file : candidates) {
             listener.checkCancelled();
             String key = file.getFileName().toString().toLowerCase(Locale.ROOT);
@@ -187,7 +191,6 @@ final class PreparedInputs implements AutoCloseable {
         if (!Files.isWritable(existing)) { throw new IOException("Output location is not writable: " + path); }
         if (!Files.isDirectory(existing) && !existing.equals(path)) { throw new IOException("Output parent is not a directory: " + existing); }
     }
-
 
     static boolean isZip(Path file) { return file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip"); }
 

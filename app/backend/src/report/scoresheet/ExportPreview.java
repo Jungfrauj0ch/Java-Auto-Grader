@@ -20,7 +20,11 @@ public final class ExportPreview {
             List<Change> changes, List<String> warnings, List<String> conflicts) {
         this.runId = runId;
         this.source = source;
-        this.rows = rows.stream().map(List::copyOf).toList();
+        List<List<String>> copiedRows = new ArrayList<>();
+        for (List<String> row : rows) {
+            copiedRows.add(List.copyOf(row));
+        }
+        this.rows = List.copyOf(copiedRows);
         this.matchedCount = matchedCount;
         this.changes = List.copyOf(changes);
         this.warnings = List.copyOf(warnings);

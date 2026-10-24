@@ -10,6 +10,7 @@ import java.io.*;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -210,20 +211,23 @@ public final class App {
             throw new IOException("Results directory was not created.");
         }
 
-        try (var paths = Files.walk(results)) {
-            List<Path> files = paths
-                    .filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().equals("scores.csv"))
-                    .toList();
-
-            if (files.size() != 1) {
-                throw new IOException(
-                        "Expected exactly one scores.csv file, but found "
-                                + files.size() + ".");
+        List<Path> files = new ArrayList<>();
+        Files.walkFileTree(results, new SimpleFileVisitor<Path>() {
+            @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                if (Files.isRegularFile(file) && file.getFileName().toString().equals("scores.csv")) {
+                    files.add(file);
+                }
+                return FileVisitResult.CONTINUE;
             }
+        });
 
-            return files.get(0);
+        if (files.size() != 1) {
+            throw new IOException(
+                    "Expected exactly one scores.csv file, but found "
+                            + files.size() + ".");
         }
+
+        return files.get(0);
     }
 
     private static String scoresTable(String csv) {
@@ -249,8 +253,13 @@ public final class App {
         int flagsColumn = header.indexOf("flags");
         columns.add(flagsColumn);
         int statusColumn = header.indexOf("status");
-        if (statusColumn < 0 || columns.stream().anyMatch(index -> index < 0)) {
+        if (statusColumn < 0) {
             return "<p>Scores file is missing a required column.</p>";
+        }
+        for (int column : columns) {
+            if (column < 0) {
+                return "<p>Scores file is missing a required column.</p>";
+            }
         }
 
         StringBuilder html = new StringBuilder(

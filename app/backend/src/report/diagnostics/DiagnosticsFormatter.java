@@ -23,8 +23,15 @@ public final class DiagnosticsFormatter {
 
     /** Filtering retains the original entry numbers and evidence paths; totals describe the whole report. */
     public static String format(RunDiagnostics report, Predicate<DiagnosticEntry> include) {
-        var selected = report.entries().stream().map(include::test).toList();
-        long selectedCount = selected.stream().filter(Boolean::booleanValue).count();
+        List<Boolean> selected = new ArrayList<>();
+        long selectedCount = 0;
+        for (DiagnosticEntry entry : report.entries()) {
+            boolean matches = include.test(entry);
+            selected.add(matches);
+            if (matches) {
+                selectedCount++;
+            }
+        }
         StringBuilder out = new StringBuilder("Grading diagnostics\n");
         field(out, "Attempt", report.attemptId().isEmpty() ? "Unavailable" : report.attemptId());
         field(out, "Saved run", report.runId().isEmpty() ? "None" : report.runId());
@@ -35,7 +42,12 @@ public final class DiagnosticsFormatter {
         field(out, "Source", report.source());
         out.append('\n').append(summary(report)).append('\n');
         out.append("Records may describe different aspects of the same problem.\n");
-        long fixes = report.entries().stream().filter(e -> Boolean.TRUE.equals(e.autoFixed())).count();
+        long fixes = 0;
+        for (DiagnosticEntry entry : report.entries()) {
+            if (Boolean.TRUE.equals(entry.autoFixed())) {
+                fixes++;
+            }
+        }
         out.append("Automatic fixes recorded: ").append(fixes).append('\n');
         switch (report.coverage()) {
             case UNAVAILABLE -> out.append("Diagnostics are unavailable. Missing records do not establish that this run was clean.\n");

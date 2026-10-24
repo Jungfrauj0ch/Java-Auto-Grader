@@ -1,5 +1,7 @@
 package grader;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import config.AppConfig;
 import java.io.IOException;
@@ -74,8 +76,10 @@ public final class PipelineFixture implements AutoCloseable {
     public static String path(Path file) { return file.toAbsolutePath().toString().replace('\\', '/'); }
 
     @Override public void close() throws IOException {
-        try (var paths = Files.walk(root)) {
-            for (Path file : paths.sorted(Comparator.reverseOrder()).toList()) { Files.deleteIfExists(file); }
+        {
+            var paths = FileTree.walk(root);
+            paths.sort(Comparator.reverseOrder());
+            for (Path file : paths) { Files.deleteIfExists(file); }
         }
     }
 }

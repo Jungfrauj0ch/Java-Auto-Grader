@@ -3,10 +3,39 @@ package filesystem;
 import java.util.*;
 import java.io.IOException;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 
-/** Shared operations for safely removing filesystem trees. */
+/** Shared operations for listing and safely removing filesystem trees. */
 public final class FileTree {
     private FileTree() {
+    }
+
+    /** All paths in traversal order, without following symbolic links. */
+    public static List<Path> walk(Path root) throws IOException {
+        List<Path> paths = new ArrayList<>();
+        Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
+            @Override public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
+                paths.add(directory);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                paths.add(file);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        return paths;
+    }
+
+    /** Immediate children in directory iteration order. */
+    public static List<Path> list(Path directory) throws IOException {
+        List<Path> paths = new ArrayList<>();
+        try (DirectoryStream<Path> children = Files.newDirectoryStream(directory)) {
+            for (Path child : children) {
+                paths.add(child);
+            }
+        }
+        return paths;
     }
 
     /**
@@ -18,10 +47,10 @@ public final class FileTree {
             return;
         }
 
-        try (var paths = Files.walk(root)) {
-            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(path);
-            }
+        List<Path> paths = walk(root);
+        paths.sort(Comparator.reverseOrder());
+        for (Path path : paths) {
+            Files.deleteIfExists(path);
         }
     }
 }

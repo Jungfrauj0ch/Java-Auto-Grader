@@ -17,11 +17,19 @@ public record QuestionResult(String question, double weight, List<PartResult> pa
     }
 
     public double awarded() {
-        return MarkMath.round(parts.stream().mapToDouble(PartResult::awarded).sum() * weight);
+        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
+        for (PartResult part : parts) {
+            marks.accept(part.awarded());
+        }
+        return MarkMath.round(marks.getSum() * weight);
     }
 
     public double maxMarks() {
-        return MarkMath.round(parts.stream().mapToDouble(PartResult::maxMarks).sum() * weight);
+        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
+        for (PartResult part : parts) {
+            marks.accept(part.maxMarks());
+        }
+        return MarkMath.round(marks.getSum() * weight);
     }
 
     public double fraction() {

@@ -1,10 +1,11 @@
 package ui.cli;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.concurrent.CancellationException;
-import java.util.stream.Stream;
 
 import analytics.*;
 import config.AppConfig;
@@ -252,7 +253,14 @@ public final class GraderCli {
             out.println("Student filter (exact username): " + diagnosticsStudent);
         }
         out.print(DiagnosticsFormatter.format(diagnostics, include));
-        if (diagnosticsStudent != null && diagnostics.entries().stream().noneMatch(include)) {
+        boolean hasMatch = false;
+        for (DiagnosticEntry entry : diagnostics.entries()) {
+            if (include.test(entry)) {
+                hasMatch = true;
+                break;
+            }
+        }
+        if (diagnosticsStudent != null && !hasMatch) {
             out.println("No diagnostic records match this username. This does not establish that the student was issue-free.");
         }
         if (diagnosticsDetails) {
@@ -269,23 +277,33 @@ public final class GraderCli {
     private boolean showStudent(GradingRun run, String username) throws IOException {
         Optional<StudentResult> student = run.student(username);
         if (student.isEmpty()) {
-            List<StudentResult> matches = run.students().stream()
-                    .filter(s -> s.username().toLowerCase(Locale.ROOT).contains(username.toLowerCase(Locale.ROOT)))
-                    .toList();
+            List<StudentResult> matches = new ArrayList<>();
+            List<String> matchingNames = new ArrayList<>();
+            for (StudentResult candidate : run.students()) {
+                if (candidate.username().toLowerCase(Locale.ROOT).contains(username.toLowerCase(Locale.ROOT))) {
+                    matches.add(candidate);
+                    matchingNames.add(candidate.username());
+                }
+            }
             if (matches.size() == 1) {
                 student = Optional.of(matches.get(0));
             } else {
                 err.println(matches.isEmpty()
                         ? "No student matching '" + username + "' in run " + run.runId()
                         : "'" + username + "' matches several students: "
-                                + matches.stream().map(StudentResult::username).toList());
+                                + matchingNames);
                 return false;
             }
         }
         ClassAnalytics all = ClassAnalytics.compute(run.students(), null, settings().analytics());
         String name = student.get().username();
-        Optional<StudentStanding> standing = all.standings().stream()
-                .filter(st -> st.student().username().equals(name)).findFirst();
+        Optional<StudentStanding> standing = Optional.empty();
+        for (StudentStanding candidate : all.standings()) {
+            if (candidate.student().username().equals(name)) {
+                standing = Optional.of(candidate);
+                break;
+            }
+        }
         report.student(student.get(), standing, all.size());
         return true;
     }
@@ -395,9 +413,18 @@ public final class GraderCli {
     }
 
     private ClassAnalytics analytics(GradingRun run, GraderSettings settings) {
-        if (section != null && run.students().stream().noneMatch(s -> s.section().equalsIgnoreCase(section))) {
-            throw new IllegalArgumentException("No students in section '" + section + "'. Sections in this run: "
-                    + run.sections());
+        if (section != null) {
+            boolean found = false;
+            for (StudentResult student : run.students()) {
+                if (student.section().equalsIgnoreCase(section)) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                throw new IllegalArgumentException("No students in section '" + section + "'. Sections in this run: "
+                        + run.sections());
+            }
         }
         return ClassAnalytics.compute(run.students(), section, settings.analytics());
     }
@@ -530,8 +557,14 @@ public final class GraderCli {
             if (!Files.isDirectory(path)) {
                 return "  (NOT FOUND)";
             }
-            try (Stream<Path> files = Files.list(path)) {
-                long zips = files.filter(f -> f.toString().toLowerCase(Locale.ROOT).endsWith(".zip")).count();
+            try {
+                var files = FileTree.list(path);
+                long zips = 0;
+                for (Path file : files) {
+                    if (file.toString().toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                        zips++;
+                    }
+                }
                 return "  (" + zips + " zip file(s))";
             } catch (IOException e) {
                 return "";
@@ -542,10 +575,19 @@ public final class GraderCli {
             GradingRun run = loadRun();
             out.println("  Sections in run " + run.runId() + ": " + run.sections());
             String answer = ask("Section (blank for all)", "");
+            boolean found = false;
+            if (answer != null) {
+                for (String available : run.sections()) {
+                    if (available.equalsIgnoreCase(answer.trim())) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
             if (answer == null || answer.isBlank()) {
                 section = null;
                 out.println("  Showing all sections.");
-            } else if (run.sections().stream().anyMatch(s -> s.equalsIgnoreCase(answer.trim()))) {
+            } else if (found) {
                 section = answer.trim();
                 out.println("  Analytics now limited to section " + section + ".");
             } else {

@@ -6,7 +6,6 @@ import model.*;
 
 import java.io.*;
 import java.nio.file.*;
-import java.util.stream.Collectors;
 import java.util.zip.*;
 
 /**
@@ -63,7 +62,10 @@ public class ArrangementSelfTest {
 
     private static void expect(ArrangementPipeline pipeline, Path dir, String file, Set<AnomalyType> expected) {
         Submission s = pipeline.process(dir.resolve(file));
-        Set<AnomalyType> actual = s.getAnomalies().stream().map(Anomaly::type).collect(Collectors.toSet());
+        Set<AnomalyType> actual = new HashSet<>();
+        for (Anomaly anomaly : s.getAnomalies()) {
+            actual.add(anomaly.type());
+        }
         check(actual.equals(expected), file + " -> expected " + expected + " got " + actual);
     }
 
@@ -84,8 +86,10 @@ public class ArrangementSelfTest {
         // first question folder present but empty, last question folder missing
         Map<String, String> bob = new LinkedHashMap<>();
         bob.put("bob.lee.2025/" + firstQuestion() + "/", "");
-        expected.keySet().stream().skip(1).limit(expected.size() - 2L)
-                .forEach(q -> bob.putAll(questionFiles("bob.lee.2025/", q, "bob.lee.2025")));
+        List<String> questions = new ArrayList<>(expected.keySet());
+        for (int i = 1; i < questions.size() - 1; i++) {
+            bob.putAll(questionFiles("bob.lee.2025/", questions.get(i), "bob.lee.2025"));
+        }
         zip(dir.resolve("bob.lee.2025.zip"), bob);
 
         // nested one level too deep, first question folder lower-cased, last question's files loose in the root
@@ -155,6 +159,10 @@ public class ArrangementSelfTest {
     private static Path writeConfig(Path temp, AppConfig real) throws IOException {
         Path config = temp.resolve("test.properties");
         String base = temp.toString().replace('\\', '/');
+        StringJoiner questionSettings = new StringJoiner("\n");
+        for (var entry : real.expectedFiles().entrySet()) {
+            questionSettings.add("question." + entry.getKey() + "=" + String.join(",", entry.getValue()));
+        }
         Files.writeString(config, String.join("\n",
                 "submissions.dir=" + base + "/submissions",
                 "work.dir=" + base + "/work",
@@ -165,9 +173,7 @@ public class ArrangementSelfTest {
                 "email.domain=smu.edu.sg",
                 "header.scan.lines=10",
                 "questions=" + String.join(",", real.expectedFiles().keySet()),
-                real.expectedFiles().entrySet().stream()
-                        .map(e -> "question." + e.getKey() + "=" + String.join(",", e.getValue()))
-                        .collect(Collectors.joining("\n"))));
+                questionSettings.toString()));
         return config;
     }
 }

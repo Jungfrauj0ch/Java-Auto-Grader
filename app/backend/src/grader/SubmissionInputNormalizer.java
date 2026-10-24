@@ -3,54 +3,62 @@ package grader;
 import java.util.*;
 import java.io.IOException;
 import java.nio.file.*;
-import java.util.zip.*;
+import filesystem.FileTree;
 
 /** Finds one ZIP or already-extracted folder per student. */
 final class SubmissionInputNormalizer {
     private SubmissionInputNormalizer() {
     }
 
-    static List<Path> findSubmissions(Path source, Collection<String> questions)
-            throws IOException {
+    static List<Path> findSubmissions(Path source, Collection<String> questions) throws IOException {
         List<Path> extractedRoots = findExtractedRoots(source, questions);
         List<Path> submissions = new ArrayList<>(extractedRoots);
-
-        try (var paths = Files.walk(source)) {
-            List<Path> uploadedArchives = paths.filter(Files::isRegularFile)
-                    .filter(PreparedInputs::isZip)
-                    .filter(path -> extractedRoots.stream().noneMatch(path::startsWith))
-                    .sorted().toList();
-            submissions.addAll(uploadedArchives);
+        for (Path path : FileTree.walk(source)) {
+            if (Files.isRegularFile(path) && PreparedInputs.isZip(path) && !isWithin(path, extractedRoots)) {
+                submissions.add(path);
+            }
         }
-        return submissions.stream().sorted().toList();
+        submissions.sort(Comparator.naturalOrder());
+        return List.copyOf(submissions);
     }
 
     private static List<Path> findExtractedRoots(Path source, Collection<String> questions) throws IOException {
-        Set<String> expected = questions.stream().map(SubmissionInputNormalizer::normalizedName)
-                .collect(java.util.stream.Collectors.toUnmodifiableSet());
-        List<Path> candidates;
-        try (var paths = Files.walk(source)) {
-            candidates = paths.filter(Files::isDirectory)
-                    .sorted(Comparator.comparingInt(Path::getNameCount).thenComparing(Path::toString))
-                    .toList();
+        Set<String> expected = new HashSet<>();
+        for (String question : questions) {
+            expected.add(normalizedName(question));
         }
-
+        List<Path> candidates = new ArrayList<>();
+        for (Path path : FileTree.walk(source)) {
+            if (Files.isDirectory(path)) {
+                candidates.add(path);
+            }
+        }
+        candidates.sort(Comparator.comparingInt(Path::getNameCount).thenComparing(Path::toString));
         List<Path> roots = new ArrayList<>();
         for (Path directory : candidates) {
-            if (hasQuestionFolder(directory, expected)
-                    && roots.stream().noneMatch(directory::startsWith)) {
+            if (hasQuestionFolder(directory, expected) && !isWithin(directory, roots)) {
                 roots.add(directory);
             }
         }
         return List.copyOf(roots);
     }
 
-    private static boolean hasQuestionFolder(Path directory, Set<String> expected) throws IOException {
-        try (var children = Files.list(directory)) {
-            return children.filter(Files::isDirectory)
-                    .map(path -> normalizedName(path.getFileName().toString()))
-                    .anyMatch(expected::contains);
+    private static boolean isWithin(Path path, List<Path> roots) {
+        for (Path root : roots) {
+            if (path.startsWith(root)) {
+                return true;
+            }
         }
+        return false;
+    }
+
+    private static boolean hasQuestionFolder(Path directory, Set<String> expected) throws IOException {
+        for (Path child : FileTree.list(directory)) {
+            if (Files.isDirectory(child) && expected.contains(normalizedName(child.getFileName().toString()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String normalizedName(String name) {

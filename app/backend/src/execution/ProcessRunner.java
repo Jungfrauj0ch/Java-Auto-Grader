@@ -271,7 +271,13 @@ public class ProcessRunner {
         }
 
         void captureDescendants() {
-            process.descendants().forEach(descendants::add);
+            // ProcessHandle exposes descendants only through this JDK API.
+            try (var children = process.descendants()) {
+                var iterator = children.iterator();
+                while (iterator.hasNext()) {
+                    descendants.add(iterator.next());
+                }
+            }
         }
 
         /** Returns true when the whole tree stopped within the cleanup deadline. */
@@ -283,7 +289,15 @@ public class ProcessRunner {
             try {
                 killAll();
                 interrupted |= awaitExit(start);
-                return !process.isAlive() && descendants.stream().noneMatch(ProcessHandle::isAlive);
+                if (process.isAlive()) {
+                    return false;
+                }
+                for (ProcessHandle child : descendants) {
+                    if (child.isAlive()) {
+                        return false;
+                    }
+                }
+                return true;
             } finally {
                 if (interrupted) {
                     Thread.currentThread().interrupt();

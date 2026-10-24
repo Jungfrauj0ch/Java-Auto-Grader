@@ -29,7 +29,7 @@ public final class PipelinePreflightTest {
                 AppConfig legacyConfig = f.config.with("report.file", PipelineFixture.path(oldReport));
                 try (PreparedInputs prepared = PreparedInputs.prepare(legacyConfig, GraderSettings.from(legacyConfig),
                         null, PipelineListener.NONE)) {
-                    PipelineFixture.require(prepared.archives.equals(java.util.List.of(student))
+                    PipelineFixture.require(prepared.submissions.equals(java.util.List.of(student))
                             && prepared.scheme.allParts().size() == 1, "legacy report setting changed prepared inputs"); checks++;
                 }
                 PipelineFixture.require(java.util.Arrays.equals(original, Files.readAllBytes(student)),

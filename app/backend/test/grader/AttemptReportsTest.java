@@ -1,5 +1,7 @@
 package grader;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import grading.ResultStore;
 import java.io.IOException;
@@ -29,8 +31,14 @@ public final class AttemptReportsTest {
             Path fallback = AttemptReports.save(report, blocker, DiagnosticsIO::write,
                     () -> Files.createTempDirectory(f.root, "fallback-"));
             check(fallback.startsWith(f.root) && !fallback.startsWith(results), "unusable output uses temporary location");
-            check(DiagnosticsIO.read(fallback).entries().stream()
-                    .anyMatch(e -> e.code().equals("DIAGNOSTIC_TEMPORARY_FALLBACK")), "fallback reason retained");
+            boolean hasFallbackReason = false;
+            for (var e : DiagnosticsIO.read(fallback).entries()) {
+                if (e.code().equals("DIAGNOSTIC_TEMPORARY_FALLBACK")) {
+                    hasFallbackReason = true;
+                    break;
+                }
+            }
+            check(hasFallbackReason, "fallback reason retained");
             check(Files.readString(blocker).equals("preserve"), "blocked location untouched");
 
             AtomicInteger writes = new AtomicInteger();
@@ -40,8 +48,16 @@ public final class AttemptReportsTest {
             }, () -> Files.createTempDirectory(f.root, "fallback-"));
             check(writes.get() == 2 && DiagnosticsIO.read(recovered).outcome() == RunDiagnostics.Outcome.FAILED,
                     "failed preferred write retries in fallback");
-            try (var paths = Files.list(results.resolve(".attempts"))) {
-                check(paths.noneMatch(p -> p.getFileName().toString().startsWith(".pending-")), "failed stage cleaned");
+            {
+                var paths = FileTree.list(results.resolve(".attempts"));
+                boolean noPendingFolders = true;
+                for (Path path : paths) {
+                    if (path.getFileName().toString().startsWith(".pending-")) {
+                        noPendingFolders = false;
+                        break;
+                    }
+                }
+                check(noPendingFolders, "failed stage cleaned");
             }
             try {
                 AttemptReports.save(report, results, (value, folder) -> { throw new IOException("writer unavailable"); },
@@ -86,10 +102,18 @@ public final class AttemptReportsTest {
             }, () -> Files.createTempDirectory(fixture.root, "alias-fallback-"));
             check(!saved.startsWith(results), "internal result-directory alias forces temporary fallback");
             check(writes.get() == 1, "only the fallback writer is called");
-            check(DiagnosticsIO.read(saved).entries().stream().anyMatch(e -> e.code().equals("DIAGNOSTIC_TEMPORARY_FALLBACK")
-                    && e.detail().contains("dedicated validated location")), "alias refusal is retained in fallback diagnostics");
+            boolean hasAliasRefusal = false;
+            for (var e : DiagnosticsIO.read(saved).entries()) {
+                if (e.code().equals("DIAGNOSTIC_TEMPORARY_FALLBACK")
+                    && e.detail().contains("dedicated validated location")) {
+                    hasAliasRefusal = true;
+                    break;
+                }
+            }
+            check(hasAliasRefusal, "alias refusal is retained in fallback diagnostics");
             check(Files.readString(sentinel).equals("completed-run contents"), "pre-existing target file is unchanged");
-            try (var files = Files.list(target)) { check(files.count() == 1, "no staging or final attempt folder added to completed run"); }
+            {
+                var files = FileTree.list(target); check(files.size() == 1, "no staging or final attempt folder added to completed run"); }
         } finally {
             // Delete only the link before fixture cleanup; never recursively walk a directory alias.
             Files.deleteIfExists(link);

@@ -40,6 +40,11 @@ public class Submission {
     }
 
     public boolean needsAttention() {
-        return anomalies.stream().anyMatch(a -> !a.autoFixed());
+        for (Anomaly anomaly : anomalies) {
+            if (!anomaly.autoFixed()) {
+                return true;
+            }
+        }
+        return false;
     }
 }

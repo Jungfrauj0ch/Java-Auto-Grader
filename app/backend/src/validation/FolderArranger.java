@@ -1,12 +1,13 @@
 
 package validation;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import model.*;
 
 import java.io.IOException;
 import java.nio.file.*;
-import java.util.stream.*;
 
 public class FolderArranger {
 
@@ -44,12 +45,12 @@ public class FolderArranger {
     private Optional<Path> findQuestionRoot(
             Path extractedDir, String username) throws IOException {
 
-        List<Path> directories;
-
-        try (Stream<Path> paths = Files.walk(extractedDir)) {
-            directories = paths
-                    .filter(Files::isDirectory)
-                    .collect(Collectors.toList());
+        List<Path> directories = new ArrayList<>();
+        var paths = FileTree.walk(extractedDir);
+        for (Path path : paths) {
+            if (Files.isDirectory(path)) {
+                directories.add(path);
+            }
         }
 
         Comparator<Path> priority = Comparator
@@ -172,28 +173,30 @@ public class FolderArranger {
     private static Optional<Path> findFileAnywhere(
             Path directory, String fileName) throws IOException {
 
-        try (Stream<Path> paths = Files.walk(directory)) {
-            return paths
-                    .filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().equals(fileName))
-                    .min(Comparator.comparingInt(Path::getNameCount));
+        var paths = FileTree.walk(directory);
+        Path closest = null;
+        for (Path path : paths) {
+            if (Files.isRegularFile(path) && path.getFileName().toString().equals(fileName)
+                    && (closest == null || path.getNameCount() < closest.getNameCount())) {
+                closest = path;
+            }
         }
+        return Optional.ofNullable(closest);
     }
 
     private static void copyRecursively(
             Path source, Path target) throws IOException {
 
-        try (Stream<Path> paths = Files.walk(source)) {
-            for (Path path : paths.collect(Collectors.toList())) {
-                Path destination = target.resolve(source.relativize(path));
+        var paths = FileTree.walk(source);
+        for (Path path : paths) {
+            Path destination = target.resolve(source.relativize(path));
 
-                if (Files.isDirectory(path)) {
-                    Files.createDirectories(destination);
-                } else {
-                    Files.createDirectories(destination.getParent());
-                    Files.copy(path, destination,
-                            StandardCopyOption.REPLACE_EXISTING);
-                }
+            if (Files.isDirectory(path)) {
+                Files.createDirectories(destination);
+            } else {
+                Files.createDirectories(destination.getParent());
+                Files.copy(path, destination,
+                        StandardCopyOption.REPLACE_EXISTING);
             }
         }
     }
@@ -205,12 +208,12 @@ public class FolderArranger {
     private static Optional<Path> findChildIgnoreCase(
             Path directory, String name) throws IOException {
 
-        try (Stream<Path> children = Files.list(directory)) {
-            return children
-                    .filter(Files::isDirectory)
-                    .filter(path -> path.getFileName().toString()
-                            .equalsIgnoreCase(name))
-                    .findFirst();
+        var children = FileTree.list(directory);
+        for (Path child : children) {
+            if (Files.isDirectory(child) && child.getFileName().toString().equalsIgnoreCase(name)) {
+                return Optional.of(child);
+            }
         }
+        return Optional.empty();
     }
 }

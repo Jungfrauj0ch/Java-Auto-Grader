@@ -27,8 +27,16 @@ public class ArrangementReport {
     }
 
     public void printSummary(List<Submission> submissions) {
-        long clean = submissions.stream().filter(s -> s.getAnomalies().isEmpty()).count();
-        long attention = submissions.stream().filter(Submission::needsAttention).count();
+        long clean = 0;
+        long attention = 0;
+        for (Submission submission : submissions) {
+            if (submission.getAnomalies().isEmpty()) {
+                clean++;
+            }
+            if (submission.needsAttention()) {
+                attention++;
+            }
+        }
         out.println();
         out.println("===== Step 1 summary =====");
         out.printf("Submissions: %d | clean: %d | auto-fixed: %d | need attention: %d%n",

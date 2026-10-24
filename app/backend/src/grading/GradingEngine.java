@@ -202,7 +202,11 @@ public final class GradingEngine {
     /** Pads the list with NOT_RUN entries for tests the tester never reached. */
     private static List<TestCaseResult> withUnreachedTests(List<TestCaseResult> printed, int expectedCount) {
         List<TestCaseResult> all = new ArrayList<>(printed);
-        int next = printed.stream().mapToInt(TestCaseResult::number).max().orElse(0) + 1;
+        int highestNumber = printed.isEmpty() ? 0 : printed.get(0).number();
+        for (TestCaseResult test : printed) {
+            highestNumber = Math.max(highestNumber, test.number());
+        }
+        int next = highestNumber + 1;
         while (all.size() < expectedCount) {
             all.add(TestCaseResult.notRun(next++, "Not reached"));
         }

@@ -313,7 +313,12 @@ public final class GradingPipeline {
             diagnostics.arranged(submission);
             listener.checkCancelled();
             submissions.add(submission);
-            long problems = submission.getAnomalies().stream().filter(a -> !a.autoFixed()).count();
+            long problems = 0;
+            for (Anomaly anomaly : submission.getAnomalies()) {
+                if (!anomaly.autoFixed()) {
+                    problems++;
+                }
+            }
             listener.progress(i + 1, inputs.size(), submission.getUsername()
                     + (submission.getAnomalies().isEmpty() ? ""
                             : " (" + submission.getAnomalies().size()
@@ -466,12 +471,13 @@ public final class GradingPipeline {
     private model.ExecutionResult runOne(Submission submission, TesterInfo spec) {
         String user = submission.getUsername();
         if (submission.getArrangedDir() == null) {
-            String reason = submission.getAnomalies().stream()
-                    .filter(a -> !a.autoFixed())
-                    .map(Anomaly::type)
-                    .map(AnomalyType::description)
-                    .findFirst()
-                    .orElse("Submission could not be arranged");
+            String reason = "Submission could not be arranged";
+            for (Anomaly anomaly : submission.getAnomalies()) {
+                if (!anomaly.autoFixed()) {
+                    reason = anomaly.type().description();
+                    break;
+                }
+            }
             return model.ExecutionResult.notRun(user, spec.testerName(), ExecutionStatus.MISSING_SOURCE, reason);
         }
         return executor().execute(user, submission.getArrangedDir().resolve(spec.question()), spec.testerFile());

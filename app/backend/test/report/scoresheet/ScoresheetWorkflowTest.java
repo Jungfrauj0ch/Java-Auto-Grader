@@ -1,5 +1,7 @@
 package report.scoresheet;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import csv.CsvCodec;
 import grading.*;
@@ -48,8 +50,10 @@ public final class ScoresheetWorkflowTest {
             require(CsvCodec.read(templateFile).subList(1, 7).equals(roster), "Export modified source template"); checks++;
             System.out.println("ScoresheetWorkflowTest: " + checks + " checks passed.");
         } finally {
-            try (var paths = Files.walk(root)) {
-                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) { Files.delete(path); }
+            {
+                var paths = FileTree.walk(root);
+                paths.sort(Comparator.reverseOrder());
+                for (Path path : paths) { Files.delete(path); }
             }
         }
     }

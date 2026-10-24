@@ -1,5 +1,7 @@
 package ui.cli;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import grading.*;
 import java.io.*;
@@ -155,8 +157,10 @@ public final class DiagnosticsCliTest {
 
     private static Map<String, String> snapshot(Path root) throws Exception {
         Map<String, String> hashes = new TreeMap<>();
-        try (var paths = Files.walk(root)) {
-            for (Path path : paths.filter(Files::isRegularFile).toList()) {
+        {
+            var paths = FileTree.walk(root);
+            for (Path path : paths) {
+                if (!Files.isRegularFile(path)) { continue; }
                 hashes.put(root.relativize(path).toString(), HexFormat.of().formatHex(
                         MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path))));
             }

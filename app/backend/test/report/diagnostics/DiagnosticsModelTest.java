@@ -47,7 +47,14 @@ public final class DiagnosticsModelTest {
         rejects(() -> new RunDiagnostics("a", "", report.outcome(), report.coverage(), START, START.minusSeconds(1), "", List.of()), "reversed time rejected");
         RunDiagnostics empty = new RunDiagnostics("a", "", RunDiagnostics.Outcome.RUNNING,
                 RunDiagnostics.Coverage.UNAVAILABLE, START, null, "", List.of());
-        check(empty.entries().isEmpty() && empty.severityCounts().values().stream().allMatch(n -> n == 0), "empty unavailable remains explicit");
+        boolean allSeverityCountsZero = true;
+        for (var n : empty.severityCounts().values()) {
+            if (!(n == 0)) {
+                allSeverityCountsZero = false;
+                break;
+            }
+        }
+        check(empty.entries().isEmpty() && allSeverityCountsZero, "empty unavailable remains explicit");
         RunDiagnostics legacy = RunDiagnostics.unavailable("old-run", "legacy source");
         check(legacy.attemptId().isEmpty() && legacy.startedAt() == null && legacy.finishedAt() == null,
                 "legacy report never fabricates attempt identity or exact timestamps");

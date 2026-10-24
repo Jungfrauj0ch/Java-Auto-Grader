@@ -1,5 +1,7 @@
 package grading;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -24,8 +26,10 @@ public final class ResultStoreIntegrityTest {
             studentRows(root.resolve("student-rows"));
             System.out.println("ResultStoreIntegrityTest: " + checks + " checks passed.");
         } finally {
-            try (var paths = Files.walk(root)) {
-                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+            {
+                var paths = FileTree.walk(root);
+                paths.sort(Comparator.reverseOrder());
+                for (Path path : paths) {
                     Files.delete(path);
                 }
             }

@@ -1,5 +1,7 @@
 package report.scoresheet;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import grading.*;
 import java.io.IOException;
@@ -25,8 +27,10 @@ public final class ScoresheetReconciliationTest {
             reopenedEquivalence(root);
             System.out.println("ScoresheetReconciliationTest: " + checks + " checks passed.");
         } finally {
-            try (var paths = Files.walk(root)) {
-                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) { Files.delete(path); }
+            {
+                var paths = FileTree.walk(root);
+                paths.sort(Comparator.reverseOrder());
+                for (Path path : paths) { Files.delete(path); }
             }
         }
     }
@@ -94,7 +98,14 @@ public final class ScoresheetReconciliationTest {
         }
         ExportPreview review = preview(root, List.of(row("#amy", "")),
                 model(1, 20, 10, 0, GradeStatus.PARTIAL, List.of(), List.of("Manual review requested")));
-        check(review.canExport() && review.warnings().stream().anyMatch(s -> s.contains("Manual review requested")),
+        boolean hasManualReviewWarning = false;
+        for (var s : review.warnings()) {
+            if (s.contains("Manual review requested")) {
+                hasManualReviewWarning = true;
+                break;
+            }
+        }
+        check(review.canExport() && hasManualReviewWarning,
                 "review flag remains visible without suppressing computed mark");
         List<String> mismatch = row("#amy", ""); mismatch.set(6, "100");
         blocked(preview(root, List.of(mismatch), student("amy", 10)), "will not be rescaled");
@@ -191,7 +202,14 @@ public final class ScoresheetReconciliationTest {
         return EXPORTER.preview(run(students), template(root, rows));
     }
     private static void blocked(ExportPreview preview, String fragment) {
-        check(!preview.canExport() && preview.conflicts().stream().anyMatch(s -> s.contains(fragment)),
+        boolean hasExpectedConflict = false;
+        for (var s : preview.conflicts()) {
+            if (s.contains(fragment)) {
+                hasExpectedConflict = true;
+                break;
+            }
+        }
+        check(!preview.canExport() && hasExpectedConflict,
                 "expected blocker '" + fragment + "', got " + preview.conflicts());
     }
     private static void check(boolean condition, String message) {

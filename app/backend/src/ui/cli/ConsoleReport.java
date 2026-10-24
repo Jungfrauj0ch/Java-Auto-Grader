@@ -59,7 +59,11 @@ final class ConsoleReport {
                 "Needs review", String.valueOf(a.needingReview().size()));
         List<Double> modes = t.modes();
         if (!modes.isEmpty()) {
-            out.printf("  %-14s %s%n", "Mode", modes.stream().map(MarkMath::format).toList());
+            List<String> formatted = new ArrayList<>();
+            for (double mode : modes) {
+                formatted.add(MarkMath.format(mode));
+            }
+            out.printf("  %-14s %s%n", "Mode", formatted);
         }
 
         Map<GradeStatus, Integer> statuses = a.statusTotals();
@@ -117,8 +121,11 @@ final class ConsoleReport {
                 "SD", "Facility", "Difficulty", "Discrim.", "Full", "Zero", "Problems");
         for (ItemAnalytics q : a.questions()) {
             itemRow(q, "");
-            a.parts().stream().filter(p -> p.question().equals(q.name()) && !p.name().equals(q.name()))
-                    .forEach(p -> itemRow(p, "  "));
+            for (ItemAnalytics part : a.parts()) {
+                if (part.question().equals(q.name()) && !part.name().equals(q.name())) {
+                    itemRow(part, "  ");
+                }
+            }
         }
         out.println("  Facility = mean / max (higher is easier). Discrimination = top 27% minus bottom 27%.");
 
@@ -171,9 +178,23 @@ final class ConsoleReport {
                 for (String remark : p.remarks().subList(Math.min(1, p.remarks().size()), p.remarks().size())) {
                     out.println("                               " + remark);
                 }
-                if (p.status().isProblem() && p.testCases().stream().noneMatch(t -> t.outcome() != TestOutcome.NOT_RUN)) {
+                boolean allNotRun = true;
+                for (TestCaseResult test : p.testCases()) {
+                    if (test.outcome() != TestOutcome.NOT_RUN) {
+                        allNotRun = false;
+                        break;
+                    }
+                }
+                if (p.status().isProblem() && allNotRun) {
                     if (p.status() == GradeStatus.COMPILE_ERROR) {
-                        p.rawOutput().lines().limit(4).forEach(l -> out.println("          | " + abbreviate(l, 90)));
+                        String[] lines = p.rawOutput().split("\\r\\n|\\r|\\n", -1);
+                        int count = lines.length;
+                        if (lines[count - 1].isEmpty()) {
+                            count--;
+                        }
+                        for (int i = 0; i < Math.min(4, count); i++) {
+                            out.println("          | " + abbreviate(lines[i], 90));
+                        }
                     }
                     out.println("          (" + p.totalTests() + " test(s) not run)");
                     continue;
@@ -213,8 +234,11 @@ final class ConsoleReport {
         List<StudentStanding> atRisk = a.atRisk();
         if (!atRisk.isEmpty()) {
             out.println();
-            out.println("  Below " + MarkMath.format(a.settings().passPercent()) + "%: "
-                    + atRisk.stream().map(st -> st.student().username()).toList());
+            List<String> names = new ArrayList<>();
+            for (StudentStanding standing : atRisk) {
+                names.add(standing.student().username());
+            }
+            out.println("  Below " + MarkMath.format(a.settings().passPercent()) + "%: " + names);
         }
     }
 

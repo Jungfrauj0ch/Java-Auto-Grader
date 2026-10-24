@@ -34,7 +34,13 @@ public record PartResult(
     }
 
     public long passedTests() {
-        return testCases.stream().filter(TestCaseResult::passed).count();
+        long passed = 0;
+        for (TestCaseResult test : testCases) {
+            if (test.passed()) {
+                passed++;
+            }
+        }
+        return passed;
     }
 
     public int totalTests() {

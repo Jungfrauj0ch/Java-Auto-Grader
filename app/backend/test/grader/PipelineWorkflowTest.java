@@ -1,5 +1,7 @@
 package grader;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import csv.CsvCodec;
 import grading.*;
@@ -34,8 +36,9 @@ public final class PipelineWorkflowTest {
                     "public class Q1a { public static boolean first() { return true; }"
                     + " public static boolean second() { while (true) {} } }");
             Map<Path, byte[]> originals = new HashMap<>();
-            try (var paths = Files.list(fixture.submissions)) {
-                for (Path archive : paths.toList()) { originals.put(archive, Files.readAllBytes(archive)); }
+            {
+                var paths = FileTree.list(fixture.submissions);
+                for (Path archive : paths) { originals.put(archive, Files.readAllBytes(archive)); }
             }
             List<PipelineStage> stages = new ArrayList<>();
             var result = new GradingPipeline(fixture.config, null).run(new PipelineListener() {
@@ -54,28 +57,70 @@ public final class PipelineWorkflowTest {
             require(reopened.equals(result.run()), "persisted identity and marks equal the returned run");
             require(store.listRuns().size() == 1, "one complete run is visible");
             // Reports must remain useful after the disposable arrangement and execution inputs are gone.
-            PreparedInputs.deleteOwnedTree(fixture.root.resolve("work"));
-            PreparedInputs.deleteOwnedTree(fixture.root.resolve("arranged"));
+            FileTree.deleteRecursively(fixture.root.resolve("work"));
+            FileTree.deleteRecursively(fixture.root.resolve("arranged"));
             RunDiagnostics diagnostics = store.loadDiagnostics(result.savedTo());
             require(diagnostics.equals(result.diagnostics()), "saved diagnostics equal the published snapshot");
             require(diagnostics.outcome() == RunDiagnostics.Outcome.COMPLETED
                     && diagnostics.coverage() == RunDiagnostics.Coverage.COMPLETE, "mixed batch has complete captured diagnostics");
             require(diagnostics.runId().equals(reopened.runId()) && !diagnostics.attemptId().isBlank(), "run and attempt identities retained");
-            require(diagnostics.entries().stream().anyMatch(e -> Boolean.TRUE.equals(e.autoFixed())), "automatic fixes retained");
-            require(diagnostics.entries().stream().anyMatch(e -> Boolean.FALSE.equals(e.autoFixed())), "unresolved anomalies retained");
-            var compiler = diagnostics.entries().stream().filter(e -> e.student().equals("compile")
-                    && e.code().equals("COMPILATION_FAILED")).findFirst().orElseThrow();
+            boolean hasAutomaticFix = false;
+            for (var e : diagnostics.entries()) {
+                if (Boolean.TRUE.equals(e.autoFixed())) {
+                    hasAutomaticFix = true;
+                    break;
+                }
+            }
+            require(hasAutomaticFix, "automatic fixes retained");
+            boolean hasUnresolvedAnomaly = false;
+            for (var e : diagnostics.entries()) {
+                if (Boolean.FALSE.equals(e.autoFixed())) {
+                    hasUnresolvedAnomaly = true;
+                    break;
+                }
+            }
+            require(hasUnresolvedAnomaly, "unresolved anomalies retained");
+            Optional<DiagnosticEntry> compilationEntry = Optional.empty();
+            for (var e : diagnostics.entries()) {
+                if (e.student().equals("compile")
+                    && e.code().equals("COMPILATION_FAILED")) {
+                    compilationEntry = Optional.of(e);
+                    break;
+                }
+            }
+            var compiler = compilationEntry.orElseThrow();
             require(compiler.exitCode() != null && compiler.exitCode() != 0
                     && compiler.durationMillis() != null && compiler.question().equals("Q1")
                     && compiler.tester().equals("Q1aTester"), "compiler phase metadata and context retained");
             require(compiler.evidence().get("stderr").contains("error"), "full captured compiler diagnostics survive scratch cleanup");
-            var timeout = diagnostics.entries().stream().filter(e -> e.student().equals("timeout")
-                    && e.code().equals("EXECUTION_TIMEOUT")).findFirst().orElseThrow();
+            Optional<DiagnosticEntry> timeoutEntry = Optional.empty();
+            for (var e : diagnostics.entries()) {
+                if (e.student().equals("timeout")
+                    && e.code().equals("EXECUTION_TIMEOUT")) {
+                    timeoutEntry = Optional.of(e);
+                    break;
+                }
+            }
+            var timeout = timeoutEntry.orElseThrow();
             require(timeout.evidence().get("stdout").contains("Passed"), "partial timeout stdout survives scratch cleanup");
-            require(diagnostics.entries().stream().anyMatch(e -> e.student().equals("timeout")
-                    && e.gradeStatus().equals("TIMEOUT")), "grading interpretation retained separately from execution evidence");
-            require(diagnostics.entries().stream().anyMatch(e -> e.student().equals("missing")
-                    && e.executionStatus().equals("MISSING_SOURCE")), "skipped execution is represented honestly");
+            boolean hasTimeoutGrade = false;
+            for (var e : diagnostics.entries()) {
+                if (e.student().equals("timeout")
+                    && e.gradeStatus().equals("TIMEOUT")) {
+                    hasTimeoutGrade = true;
+                    break;
+                }
+            }
+            require(hasTimeoutGrade, "grading interpretation retained separately from execution evidence");
+            boolean hasMissingSource = false;
+            for (var e : diagnostics.entries()) {
+                if (e.student().equals("missing")
+                    && e.executionStatus().equals("MISSING_SOURCE")) {
+                    hasMissingSource = true;
+                    break;
+                }
+            }
+            require(hasMissingSource, "skipped execution is represented honestly");
             require(Files.isRegularFile(result.savedTo().resolve(DiagnosticsIO.CSV_FILE))
                     && Files.isRegularFile(result.savedTo().resolve(DiagnosticsIO.TEXT_FILE))
                     && Files.isRegularFile(result.savedTo().resolve(DiagnosticsIO.METADATA_FILE)), "all diagnostic report artifacts published");
@@ -87,7 +132,11 @@ public final class PipelineWorkflowTest {
                 rows.add(List.of("#" + rows.size(), "#" + username, "Last", "First",
                         username + "@example.test", "", "2.00", "#"));
             }
-            Files.writeString(templateFile, String.join("\r\n", rows.stream().map(CsvCodec::row).toList()) + "\r\n");
+            List<String> csvRows = new ArrayList<>();
+            for (List<String> row : rows) {
+                csvRows.add(CsvCodec.row(row));
+            }
+            Files.writeString(templateFile, String.join("\r\n", csvRows) + "\r\n");
             byte[] templateBefore = Files.readAllBytes(templateFile);
             var template = ScoresheetTemplate.load(templateFile);
             var exporter = new ScoresheetExporter();
@@ -118,7 +167,7 @@ public final class PipelineWorkflowTest {
     }
 
     private static void expect(GradingPipeline.Result result, String username, GradeStatus status, double mark) {
-        StudentResult student = result.run().students().stream().filter(s -> s.username().equals(username)).findFirst().orElseThrow();
+        StudentResult student = result.run().student(username).orElseThrow();
         require(student.parts().get(0).status() == status, username + " status: " + student.parts());
         require(student.total() == mark && student.maxTotal() == 2, username + " marks");
     }

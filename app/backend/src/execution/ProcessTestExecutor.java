@@ -7,7 +7,6 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.concurrent.CancellationException;
 import java.util.regex.*;
-import java.util.stream.Stream;
 
 import filesystem.FileTree;
 import model.*;
@@ -86,30 +85,22 @@ public class ProcessTestExecutor implements TestExecutor {
 
     private static void prepareWorkingDirectory(Path questionDir, Path testerFile, Path workingDirectory)
             throws IOException {
-        try (Stream<Path> files = Files.list(questionDir)) {
-            Iterator<Path> iterator = files.iterator();
-            while (iterator.hasNext()) {
-                Path file = iterator.next();
-                if (!Files.isRegularFile(file)) {
-                    continue;
-                }
-                checkCancellation();
-                Files.copy(file, workingDirectory.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        for (Path file : FileTree.list(questionDir)) {
+            if (!Files.isRegularFile(file)) {
+                continue;
             }
+            checkCancellation();
+            Files.copy(file, workingDirectory.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
         }
         // Stale .class files the student compiled themselves must not shadow their
         // source.
-        try (Stream<Path> files = Files.list(workingDirectory)) {
-            Iterator<Path> iterator = files.iterator();
-            while (iterator.hasNext()) {
-                Path file = iterator.next();
-                if (!file.getFileName().toString().endsWith(".class")) {
-                    continue;
-                }
-                String base = file.getFileName().toString().replaceFirst("(\\$.*)?\\.class$", "");
-                if (Files.exists(workingDirectory.resolve(base + ".java"))) {
-                    Files.delete(file);
-                }
+        for (Path file : FileTree.list(workingDirectory)) {
+            if (!file.getFileName().toString().endsWith(".class")) {
+                continue;
+            }
+            String base = file.getFileName().toString().replaceFirst("(\\$.*)?\\.class$", "");
+            if (Files.exists(workingDirectory.resolve(base + ".java"))) {
+                Files.delete(file);
             }
         }
         Files.copy(testerFile, workingDirectory.resolve(testerFile.getFileName()), StandardCopyOption.REPLACE_EXISTING);

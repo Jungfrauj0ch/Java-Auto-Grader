@@ -20,7 +20,11 @@ public final class ScoresheetTemplate {
 
     private ScoresheetTemplate(Path source, List<List<String>> rows) {
         this.source = source.toAbsolutePath().normalize();
-        this.rows = rows.stream().map(List::copyOf).toList();
+        List<List<String>> copiedRows = new ArrayList<>();
+        for (List<String> row : rows) {
+            copiedRows.add(List.copyOf(row));
+        }
+        this.rows = List.copyOf(copiedRows);
     }
 
     // AI-assisted with Codex: validate the supplied schema without changing roster cells.

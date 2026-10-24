@@ -76,16 +76,16 @@ final class RunWorkspace implements AutoCloseable {
     }
 
     private static void copyDirectory(Path source, Path destination, PipelineListener listener) throws IOException {
-        try (var paths = Files.walk(source)) {
-            for (Path path : paths.sorted().toList()) {
-                listener.checkCancelled();
-                Path target = destination.resolve(source.relativize(path));
-                if (Files.isDirectory(path)) {
-                    Files.createDirectories(target);
-                } else if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    Files.createDirectories(target.getParent());
-                    Files.copy(path, target);
-                }
+        var paths = FileTree.walk(source);
+        paths.sort(Comparator.naturalOrder());
+        for (Path path : paths) {
+            listener.checkCancelled();
+            Path target = destination.resolve(source.relativize(path));
+            if (Files.isDirectory(path)) {
+                Files.createDirectories(target);
+            } else if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                Files.createDirectories(target.getParent());
+                Files.copy(path, target);
             }
         }
     }

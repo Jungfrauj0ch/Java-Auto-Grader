@@ -1,5 +1,7 @@
 package grading;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -334,8 +336,14 @@ public final class ResultStorePublicationTest {
     }
 
     private static boolean noStages(Path root) throws IOException {
-        try (var paths = Files.list(root)) {
-            return paths.noneMatch(path -> path.getFileName().toString().startsWith(".pending-"));
+        {
+            var paths = FileTree.list(root);
+            for (Path path : paths) {
+                if (path.getFileName().toString().startsWith(".pending-")) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 
@@ -354,8 +362,10 @@ public final class ResultStorePublicationTest {
     }
 
     private static void delete(Path root) throws IOException {
-        try (var paths = Files.walk(root)) {
-            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) { Files.delete(path); }
+        {
+            var paths = FileTree.walk(root);
+            paths.sort(Comparator.reverseOrder());
+            for (Path path : paths) { Files.delete(path); }
         }
     }
 

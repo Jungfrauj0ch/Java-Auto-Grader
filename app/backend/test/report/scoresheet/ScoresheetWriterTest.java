@@ -1,5 +1,7 @@
 package report.scoresheet;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import csv.CsvCodec;
 import grading.*;
@@ -59,13 +61,23 @@ public final class ScoresheetWriterTest {
             // A preview is an immutable snapshot even if the template changes later.
             ScoresheetWriter.write(preview, output, List.of(), true);
             check(Files.readString(output).equals(bytes), "confirmed replacement publishes original preview");
-            try (var paths = Files.walk(root)) {
-                check(paths.noneMatch(p -> p.getFileName().toString().endsWith(".tmp")), "no staging files left");
+            {
+                var paths = FileTree.walk(root);
+                boolean noTemporaryFiles = true;
+                for (Path path : paths) {
+                    if (path.getFileName().toString().endsWith(".tmp")) {
+                        noTemporaryFiles = false;
+                        break;
+                    }
+                }
+                check(noTemporaryFiles, "no staging files left");
             }
             System.out.println("ScoresheetWriterTest: " + checks + " checks passed.");
         } finally {
-            try (var paths = Files.walk(root)) {
-                for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) { Files.delete(p); }
+            {
+                var paths = FileTree.walk(root);
+                paths.sort(Comparator.reverseOrder());
+                for (Path p : paths) { Files.delete(p); }
             }
         }
     }

@@ -1,5 +1,7 @@
 package grading;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import csv.CsvCodec;
 import java.io.*;
@@ -44,8 +46,16 @@ public final class ResultStoreDiagnosticsTest {
         check(writer.listRuns().equals(List.of(saved)), "warning does not hide a committed run");
         check(writer.load(saved).equals(original), "committed grades remain unchanged after warning");
         check(writer.loadDiagnostics(saved).equals(originalDiagnostics), "frozen published diagnostics are not rewritten");
-        try (var files = Files.list(writer.root())) {
-            check(files.noneMatch(p -> p.getFileName().toString().startsWith(".pending-")), "committed warning leaves no pending stage");
+        {
+            var files = FileTree.list(writer.root());
+            boolean noPendingFolders = true;
+            for (Path path : files) {
+                if (path.getFileName().toString().startsWith(".pending-")) {
+                    noPendingFolders = false;
+                    break;
+                }
+            }
+            check(noPendingFolders, "committed warning leaves no pending stage");
         }
 
         PrintStream previousError = System.err;
@@ -199,8 +209,16 @@ public final class ResultStoreDiagnosticsTest {
             check(reader.listRuns().equals(List.of(previous)), "failed diagnostics do not enter history at " + boundary);
             check(reader.latestRun().orElseThrow().equals(previous), "failed diagnostics cannot become latest at " + boundary);
             check(reader.loadDiagnostics(previous).equals(preserved), "earlier report preserved at " + boundary);
-            try (var paths = Files.list(target)) {
-                check(paths.noneMatch(p -> p.getFileName().toString().startsWith(".pending-")), "failed stage cleaned at " + boundary);
+            {
+                var paths = FileTree.list(target);
+                boolean noPendingFolders = true;
+                for (Path path : paths) {
+                    if (path.getFileName().toString().startsWith(".pending-")) {
+                        noPendingFolders = false;
+                        break;
+                    }
+                }
+                check(noPendingFolders, "failed stage cleaned at " + boundary);
             }
         }
     }
@@ -218,9 +236,18 @@ public final class ResultStoreDiagnosticsTest {
             rejects(() -> store.resolveRun(saved.toString()), "No saved run");
             check(store.listRuns().equals(List.of(legacy)), "missing new artifact does not fall back to legacy: " + file);
         }
+        String evidenceFile = null;
+        for (String artifact : artifacts) {
+            if (!Set.of(DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE).contains(artifact)) {
+                evidenceFile = artifact;
+                break;
+            }
+        }
+        if (evidenceFile == null) {
+            throw new NoSuchElementException("No evidence artifact found");
+        }
         for (String file : List.of(DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE,
-                artifacts.stream().filter(p -> !Set.of(DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE,
-                        DiagnosticsIO.METADATA_FILE).contains(p)).findFirst().orElseThrow())) {
+                evidenceFile)) {
             Path saved = store.save(run("fixture"), null, diagnostics("fixture"));
             Files.writeString(saved.resolve(file), "corrupted fixture\n", StandardCharsets.UTF_8);
             rejects(() -> store.loadDiagnostics(saved), "");
@@ -393,8 +420,10 @@ public final class ResultStoreDiagnosticsTest {
     }
 
     private static void delete(Path dir) throws IOException {
-        try (var files = Files.walk(dir)) {
-            for (Path file : files.sorted(Comparator.reverseOrder()).toList()) { Files.delete(file); }
+        {
+            var files = FileTree.walk(dir);
+            files.sort(Comparator.reverseOrder());
+            for (Path file : files) { Files.delete(file); }
         }
     }
 
