@@ -5,7 +5,7 @@ import java.nio.file.Path;
 
 public class Submission {
 
-    private final String username;
+    private String username;
     private final Path sourceFile;
     private final List<Anomaly> anomalies = new ArrayList<>();
     private Path arrangedDir;
@@ -17,6 +17,10 @@ public class Submission {
 
     public String getUsername() {
         return username;
+    }
+
+    public void rename(String username) {
+        this.username = username;
     }
 
     public Path getSourceFile() {
