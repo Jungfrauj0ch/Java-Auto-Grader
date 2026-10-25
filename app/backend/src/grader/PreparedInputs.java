@@ -94,8 +94,12 @@ final class PreparedInputs implements AutoCloseable {
     private static Map<String, List<String>> expectedFilesFor(MarkingScheme scheme) {
         Map<String, List<String>> filesByQuestion = new LinkedHashMap<>();
         for (var spec : scheme.allParts()) {
-            filesByQuestion.computeIfAbsent(spec.question(), ignored -> new ArrayList<>())
-                    .add(spec.part() + ".java");
+            List<String> files = filesByQuestion.get(spec.question());
+            if (files == null) {
+                files = new ArrayList<>();
+                filesByQuestion.put(spec.question(), files);
+            }
+            files.add(spec.part() + ".java");
         }
         return filesByQuestion;
     }
@@ -162,7 +166,16 @@ final class PreparedInputs implements AutoCloseable {
                 candidates.add(path);
             }
         }
-        candidates.sort(Comparator.comparingInt(Path::getNameCount).thenComparing(Path::toString));
+        candidates.sort(new Comparator<Path>() {
+            @Override
+            public int compare(Path first, Path second) {
+                int depth = Integer.compare(first.getNameCount(), second.getNameCount());
+                if (depth != 0) {
+                    return depth;
+                }
+                return first.toString().compareTo(second.toString());
+            }
+        });
 
         for (Path file : candidates) {
             listener.checkCancelled();

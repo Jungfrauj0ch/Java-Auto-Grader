@@ -14,6 +14,13 @@ public final class ClassAnalytics {
 
     /** Extreme-group size used for the discrimination index (Kelley's 27%). */
     private static final double EXTREME_GROUP = 0.27;
+    private static final Comparator<StudentResult> BY_TOTAL = new Comparator<StudentResult>() {
+        @Override
+        public int compare(StudentResult first, StudentResult second) {
+            int order = Double.compare(second.total(), first.total());
+            return order != 0 ? order : first.username().compareTo(second.username());
+        }
+    };
 
     /**
      * @param histogramBins number of bins between 0% and 100%
@@ -69,9 +76,18 @@ public final class ClassAnalytics {
         }
 
         Map<String, List<Double>> bySection = new TreeMap<>();
-        all.forEach(s -> bySection.computeIfAbsent(s.section(), k -> new ArrayList<>()).add(s.percent()));
+        for (StudentResult student : all) {
+            List<Double> marks = bySection.get(student.section());
+            if (marks == null) {
+                marks = new ArrayList<>();
+                bySection.put(student.section(), marks);
+            }
+            marks.add(student.percent());
+        }
         Map<String, Statistics> sectionStats = new LinkedHashMap<>();
-        bySection.forEach((name, values) -> sectionStats.put(name, Statistics.of(values)));
+        for (var entry : bySection.entrySet()) {
+            sectionStats.put(entry.getKey(), Statistics.of(entry.getValue()));
+        }
 
         return new ClassAnalytics(filter, settings, selected, sectionStats);
     }
@@ -159,7 +175,12 @@ public final class ClassAnalytics {
                 selected.add(standing);
             }
         }
-        selected.sort(Comparator.comparingDouble(s -> s.student().percent()));
+        selected.sort(new Comparator<StudentStanding>() {
+            @Override
+            public int compare(StudentStanding first, StudentStanding second) {
+                return Double.compare(first.student().percent(), second.student().percent());
+            }
+        });
         return List.copyOf(selected);
     }
 
@@ -220,14 +241,25 @@ public final class ClassAnalytics {
                 }
             }
         }
-        tests.sort(Comparator.comparingDouble(TestCaseStat::passRate).thenComparing(TestCaseStat::label));
+        tests.sort(new Comparator<TestCaseStat>() {
+            @Override
+            public int compare(TestCaseStat first, TestCaseStat second) {
+                int order = Double.compare(first.passRate(), second.passRate());
+                return order != 0 ? order : first.label().compareTo(second.label());
+            }
+        });
         return List.copyOf(tests.subList(0, Math.min(limit, tests.size())));
     }
 
     /** Count of each grade status over every part of every student. */
     public Map<GradeStatus, Integer> statusTotals() {
         Map<GradeStatus, Integer> totalsByStatus = new EnumMap<>(GradeStatus.class);
-        parts.forEach(p -> p.statusCounts().forEach((status, n) -> totalsByStatus.merge(status, n, Integer::sum)));
+        for (ItemAnalytics part : parts) {
+            for (var entry : part.statusCounts().entrySet()) {
+                GradeStatus status = entry.getKey();
+                totalsByStatus.put(status, totalsByStatus.getOrDefault(status, 0) + entry.getValue());
+            }
+        }
         return totalsByStatus;
     }
 
@@ -240,7 +272,6 @@ public final class ClassAnalytics {
         for (QuestionResult template : students.get(0).questions()) {
             String name = template.question();
             items.add(item(name, name, false, template.maxMarks(), students,
-                    s -> s.question(name).map(QuestionResult::awarded).orElse(0.0),
                     pooledStatuses(parts, name), pooledTests(parts, name)));
         }
         return items;
@@ -249,10 +280,12 @@ public final class ClassAnalytics {
     private static Map<GradeStatus, Integer> pooledStatuses(List<ItemAnalytics> parts, String question) {
         Map<GradeStatus, Integer> pooled = new EnumMap<>(GradeStatus.class);
         for (ItemAnalytics part : parts) {
-            if (part.question().equals(question)) {
-                for (var entry : part.statusCounts().entrySet()) {
-                    pooled.merge(entry.getKey(), entry.getValue(), Integer::sum);
-                }
+            if (!part.question().equals(question)) {
+                continue;
+            }
+            for (var entry : part.statusCounts().entrySet()) {
+                GradeStatus status = entry.getKey();
+                pooled.put(status, pooled.getOrDefault(status, 0) + entry.getValue());
             }
         }
         return pooled;
@@ -280,72 +313,89 @@ public final class ClassAnalytics {
             Map<Integer, String> descriptions = new TreeMap<>();
 
             for (StudentResult s : students) {
-                s.part(name).ifPresent(p -> {
-                    statuses.merge(p.status(), 1, Integer::sum);
-                    for (TestCaseResult t : p.testCases()) {
-                        int[] counts = testCounts.computeIfAbsent(t.number(), n -> new int[2]);
-                        if (t.outcome() != TestOutcome.NOT_RUN) {
-                            counts[0]++;
-                        }
-                        if (t.passed()) {
-                            counts[1]++;
-                        }
-                        if (!t.description().isEmpty()) {
-                            descriptions.putIfAbsent(t.number(), t.description());
-                        }
+                Optional<PartResult> selected = s.part(name);
+                if (selected.isEmpty()) {
+                    continue;
+                }
+                PartResult part = selected.get();
+                GradeStatus status = part.status();
+                statuses.put(status, statuses.getOrDefault(status, 0) + 1);
+                for (TestCaseResult test : part.testCases()) {
+                    int[] counts = testCounts.get(test.number());
+                    if (counts == null) {
+                        counts = new int[2];
+                        testCounts.put(test.number(), counts);
                     }
-                });
+                    if (test.outcome() != TestOutcome.NOT_RUN) {
+                        counts[0]++;
+                    }
+                    if (test.passed()) {
+                        counts[1]++;
+                    }
+                    if (!test.description().isEmpty()) {
+                        descriptions.putIfAbsent(test.number(), test.description());
+                    }
+                }
             }
 
             List<TestCaseStat> tests = new ArrayList<>();
-            testCounts.forEach((number, c) ->
-                    tests.add(new TestCaseStat(name, number, descriptions.getOrDefault(number, ""), c[0], c[1])));
+            for (var entry : testCounts.entrySet()) {
+                int number = entry.getKey();
+                int[] counts = entry.getValue();
+                tests.add(new TestCaseStat(name, number, descriptions.getOrDefault(number, ""), counts[0], counts[1]));
+            }
 
             items.add(item(name, template.question(), true, template.maxMarks(), students,
-                    s -> s.part(name).map(PartResult::awarded).orElse(0.0), statuses, tests));
+                    statuses, tests));
         }
         return items;
     }
 
     private static ItemAnalytics item(String name, String question, boolean isPart, double max,
-            List<StudentResult> students, ToDoubleFunction<StudentResult> score,
+            List<StudentResult> students,
             Map<GradeStatus, Integer> statuses, List<TestCaseStat> tests) {
 
         double[] awarded = new double[students.size()];
+        int fullCount = 0;
+        int zeroCount = 0;
         for (int i = 0; i < students.size(); i++) {
-            awarded[i] = score.applyAsDouble(students.get(i));
+            awarded[i] = scoreFor(students.get(i), name, isPart);
+            if (awarded[i] >= max - 1e-6) {
+                fullCount++;
+            }
+            if (awarded[i] <= 1e-6) {
+                zeroCount++;
+            }
         }
         Statistics stats = Statistics.of(awarded);
         double facility = max > 0 ? stats.mean() / max : Double.NaN;
-        double full = max > 0 ? fraction(awarded, v -> v >= max - 1e-6) : Double.NaN;
-        double zero = fraction(awarded, v -> v <= 1e-6);
+        double full = max > 0 && awarded.length > 0 ? (double) fullCount / awarded.length : Double.NaN;
+        double zero = awarded.length > 0 ? (double) zeroCount / awarded.length : Double.NaN;
         return new ItemAnalytics(name, question, isPart, max, stats, facility,
-                discrimination(students, score, max), full, zero, statuses, tests);
+                discrimination(students, name, isPart, max), full, zero, statuses, tests);
     }
 
     /** Upper-group facility minus lower-group facility, groups ranked by total mark. */
-    static double discrimination(List<StudentResult> students, ToDoubleFunction<StudentResult> score, double max) {
+    private static double discrimination(List<StudentResult> students, String name, boolean isPart, double max) {
         if (students.size() < 2 || max <= 0) {
             return Double.NaN;
         }
         List<StudentResult> ranked = new ArrayList<>(students);
-        ranked.sort(Comparator.comparingDouble(StudentResult::total).reversed()
-                .thenComparing(StudentResult::username));
+        ranked.sort(BY_TOTAL);
         int group = Math.max(1, (int) Math.round(ranked.size() * EXTREME_GROUP));
         group = Math.min(group, ranked.size() / 2);
         DoubleSummaryStatistics upper = new DoubleSummaryStatistics();
         DoubleSummaryStatistics lower = new DoubleSummaryStatistics();
         for (int i = 0; i < group; i++) {
-            upper.accept(score.applyAsDouble(ranked.get(i)));
-            lower.accept(score.applyAsDouble(ranked.get(ranked.size() - group + i)));
+            upper.accept(scoreFor(ranked.get(i), name, isPart));
+            lower.accept(scoreFor(ranked.get(ranked.size() - group + i), name, isPart));
         }
         return (upper.getAverage() - lower.getAverage()) / max;
     }
 
     private static List<StudentStanding> standings(List<StudentResult> students, Statistics totals) {
         List<StudentResult> ranked = new ArrayList<>(students);
-        ranked.sort(Comparator.comparingDouble(StudentResult::total).reversed()
-                .thenComparing(StudentResult::username));
+        ranked.sort(BY_TOTAL);
         List<StudentStanding> result = new ArrayList<>();
         int n = ranked.size();
         for (int i = 0; i < n; i++) {
@@ -372,16 +422,12 @@ public final class ClassAnalytics {
         return result;
     }
 
-    private static double fraction(double[] values, DoublePredicate test) {
-        if (values.length == 0) {
-            return Double.NaN;
+    private static double scoreFor(StudentResult student, String name, boolean isPart) {
+        if (isPart) {
+            Optional<PartResult> part = student.part(name);
+            return part.isPresent() ? part.get().awarded() : 0;
         }
-        int matches = 0;
-        for (double value : values) {
-            if (test.test(value)) {
-                matches++;
-            }
-        }
-        return (double) matches / values.length;
+        Optional<QuestionResult> question = student.question(name);
+        return question.isPresent() ? question.get().awarded() : 0;
     }
 }

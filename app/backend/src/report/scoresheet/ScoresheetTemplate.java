@@ -27,7 +27,7 @@ public final class ScoresheetTemplate {
         this.rows = List.copyOf(copiedRows);
     }
 
-    // AI-assisted with Codex: validate the supplied schema without changing roster cells.
+    // Validate the supplied schema without changing roster cells.
     public static ScoresheetTemplate load(Path source) throws IOException {
         List<List<String>> records = CsvCodec.read(source);
         if (records.isEmpty() || !records.get(0).equals(HEADER)) {

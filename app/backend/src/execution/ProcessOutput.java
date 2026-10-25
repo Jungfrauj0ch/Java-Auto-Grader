@@ -22,12 +22,17 @@ final class ProcessOutput {
 
     void start(InputStream input) {
         this.input = input;
-        reader = new Thread(this::readOutput, "grader-process-output");
+        reader = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                ProcessOutput.this.readOutput();
+            }
+        }, "grader-process-output");
         reader.setDaemon(true);
         reader.start();
     }
 
-    // AI-assisted with Codex: keep draining after the limit so a full pipe cannot block the tester.
+    // Keep draining after the limit so a full pipe cannot block the tester.
     private void readOutput() {
         byte[] chunk = new byte[BUFFER_SIZE];
         try (InputStream stream = input) {
@@ -56,11 +61,14 @@ final class ProcessOutput {
             return true;
         }
         // Closing a pipe can also block, so do it on a separate daemon thread.
-        Thread closer = new Thread(() -> {
-            try {
-                input.close();
-            } catch (IOException ignored) {
-                // The process may already have closed the pipe.
+        Thread closer = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    input.close();
+                } catch (IOException ignored) {
+                    // The process may already have closed the pipe.
+                }
             }
         }, "close-grader-process-output");
         closer.setDaemon(true);

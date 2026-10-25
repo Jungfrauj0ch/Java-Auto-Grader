@@ -18,7 +18,12 @@ public record GradingRun(String runId, LocalDateTime createdAt, String source, L
 
     public GradingRun {
         List<StudentResult> sorted = new ArrayList<>(students);
-        sorted.sort(Comparator.comparing(StudentResult::username));
+        sorted.sort(new Comparator<StudentResult>() {
+            @Override
+            public int compare(StudentResult first, StudentResult second) {
+                return first.username().compareTo(second.username());
+            }
+        });
         students = List.copyOf(sorted);
     }
 

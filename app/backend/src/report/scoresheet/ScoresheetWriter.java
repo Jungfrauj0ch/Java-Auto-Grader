@@ -10,7 +10,7 @@ import java.nio.file.*;
 final class ScoresheetWriter {
     private ScoresheetWriter() { }
 
-    // AI-assisted with Codex: validate first, stage beside the destination, then publish the complete file.
+    // Validate first, stage beside the destination, then publish the complete file.
     static void write(ExportPreview preview, Path destination, List<Path> protectedDirectories,
             boolean replaceExisting) throws IOException {
         if (!preview.canExport()) {

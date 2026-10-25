@@ -93,7 +93,8 @@ final class DiagnosticCollector {
     }
 
     void graded(StudentResult result) {
-        result.parts().forEach(part -> add(
+        for (PartResult part : result.parts()) {
+            add(
                 DiagnosticEntry.builder("GRADING", "GRADING_RESULT", Severity.INFO)
                         .student(result.username())
                         .question(part.question())
@@ -101,19 +102,24 @@ final class DiagnosticCollector {
                         .tester(part.testerName())
                         .gradeStatus(part.status().name())
                         .detail(String.join("\n", part.remarks()))
-                        .build()));
+                        .build());
+        }
 
-        result.flags().forEach(flag -> add(
+        for (String flag : result.flags()) {
+            add(
                 DiagnosticEntry.builder("GRADING", "GRADING_REVIEW", Severity.WARNING)
                         .student(result.username())
                         .detail(flag)
-                        .build()));
+                        .build());
+        }
 
-        result.penaltyReasons().forEach(reason -> add(
+        for (String reason : result.penaltyReasons()) {
+            add(
                 DiagnosticEntry.builder("GRADING", "PENALTY_APPLIED", Severity.INFO)
                         .student(result.username())
                         .detail(reason)
-                        .build()));
+                        .build());
+        }
     }
 
     void failure(String stage, String student, String tester, Throwable failure) {

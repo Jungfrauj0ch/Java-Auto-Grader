@@ -5,7 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.function.Predicate;
 
 /** Human-readable presentation of the same immutable evidence used by CSV and saved-run readers. */
-// AI-assisted with Codex: counts describe records, not distinct root causes or guessed historical success.
+// Counts describe records, not distinct root causes or guessed historical success.
 public final class DiagnosticsFormatter {
     private DiagnosticsFormatter() { }
 
@@ -18,7 +18,12 @@ public final class DiagnosticsFormatter {
     }
 
     public static String format(RunDiagnostics report) {
-        return format(report, entry -> true);
+        return format(report, new Predicate<DiagnosticEntry>() {
+            @Override
+            public boolean test(DiagnosticEntry entry) {
+                return true;
+            }
+        });
     }
 
     /** Filtering retains the original entry numbers and evidence paths; totals describe the whole report. */
@@ -68,7 +73,9 @@ public final class DiagnosticsFormatter {
                     .append(" diagnostic records. Totals above describe the whole report.\n");
         }
         out.append("\nRecord counts by code:\n");
-        report.codeCounts().forEach((code, count) -> out.append("  ").append(code).append(": ").append(count).append('\n'));
+        for (var entry : report.codeCounts().entrySet()) {
+            out.append("  ").append(entry.getKey()).append(": ").append(entry.getValue()).append('\n');
+        }
         for (int i = 0; i < report.entries().size(); i++) {
             if (!selected.get(i)) { continue; }
             DiagnosticEntry e = report.entries().get(i);
@@ -114,8 +121,10 @@ public final class DiagnosticsFormatter {
         field(out, "Exit code", known(entry.exitCode()));
         field(out, "Duration (ms)", known(entry.durationMillis()));
         field(out, "Captured output truncated", known(entry.outputTruncated()));
-        entry.evidence().forEach((channel, contents) -> out.append("\n--- ").append(channel)
-                .append(" ---\n").append(contents).append('\n'));
+        for (var evidence : entry.evidence().entrySet()) {
+            out.append("\n--- ").append(evidence.getKey()).append(" ---\n")
+                    .append(evidence.getValue()).append('\n');
+        }
         return out.toString();
     }
 

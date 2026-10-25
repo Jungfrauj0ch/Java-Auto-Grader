@@ -40,10 +40,13 @@ public final class ResultStore {
     private final SaveObserver observer;
 
     public ResultStore(Path root) {
-        this(root, ResultStore::ignoreFileWrite);
+        this(root, new ResultStore.SaveObserver() {
+            @Override
+            public void fileWritten(Path file) {
+                // No observer is needed for normal saves.
+            }
+        });
     }
-
-    private static void ignoreFileWrite(Path file) { }
 
     // This hook lets persistence failures be reproduced at specific write points.
     @FunctionalInterface
@@ -70,13 +73,23 @@ public final class ResultStore {
     /** Publishes the complete run and, if supplied, its arrangement report as one saved folder. */
     // Keep unfinished output private and preserve the original error if cleanup also fails.
     public Path save(GradingRun run, Path arrangementReport) throws IOException {
-        return saveBundle(run, arrangementReport, null, ResultStore::printPublicationWarning);
+        return saveBundle(run, arrangementReport, null, new Consumer<IOException>() {
+            @Override
+            public void accept(IOException warning) {
+                printPublicationWarning(warning);
+            }
+        });
     }
 
     /** Publishes grades and their diagnostics together; callers using earlier overloads retain the v2 format. */
     // Publish the diagnostic report and grades together.
     public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics) throws IOException {
-        return save(run, arrangementReport, diagnostics, ResultStore::printPublicationWarning);
+        return save(run, arrangementReport, diagnostics, new Consumer<IOException>() {
+            @Override
+            public void accept(IOException warning) {
+                printPublicationWarning(warning);
+            }
+        });
     }
 
     /** Post-publication warnings cannot undo saved grades; callers may retain them in a linked attempt report. */
@@ -169,7 +182,12 @@ public final class ResultStore {
                 if (hasReport) { meta.setProperty("arrangement.report", "arrangement-report.csv"); }
                 if (diagnostics != null) {
                     RunDiagnostics allocated = diagnostics.withRunId(destination.getFileName().toString());
-                    DiagnosticsIO.write(allocated, stage, observer::fileWritten);
+                    DiagnosticsIO.write(allocated, stage, new DiagnosticsIO.WriteObserver() {
+                        @Override
+                        public void fileWritten(Path file) throws IOException {
+                            observer.fileWritten(file);
+                        }
+                    });
                     meta.setProperty("diagnostics.schema", DiagnosticsIO.SCHEMA_VERSION);
                     meta.setProperty("diagnostics.csv", DiagnosticsIO.CSV_FILE);
                     meta.setProperty("diagnostics.text", DiagnosticsIO.TEXT_FILE);
@@ -235,10 +253,12 @@ public final class ResultStore {
         for (StudentResult s : run.students()) {
             List<String> row = new ArrayList<>(List.of(s.username(), s.section()));
             for (String part : parts) {
-                row.add(s.part(part).map(PartResult::awarded).map(MarkMath::format).orElse(""));
+                Optional<PartResult> result = s.part(part);
+                row.add(result.isPresent() ? MarkMath.format(result.get().awarded()) : "");
             }
             for (String question : questions) {
-                row.add(s.question(question).map(QuestionResult::awarded).map(MarkMath::format).orElse(""));
+                Optional<QuestionResult> result = s.question(question);
+                row.add(result.isPresent() ? MarkMath.format(result.get().awarded()) : "");
             }
             row.add(Double.toString(s.penalty()));
             row.add(MarkMath.format(s.total()));
@@ -402,7 +422,12 @@ public final class ResultStore {
                 publishedRuns.add(path);
             }
         }
-        publishedRuns.sort(Comparator.comparing(Path::getFileName).reversed());
+        publishedRuns.sort(new Comparator<Path>() {
+            @Override
+            public int compare(Path first, Path second) {
+                return second.getFileName().compareTo(first.getFileName());
+            }
+        });
         return publishedRuns;
     }
 

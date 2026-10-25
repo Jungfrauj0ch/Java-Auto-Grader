@@ -38,30 +38,49 @@ final class PipelineEvents implements PipelineListener {
         progress = 0;
         terminal = value.terminal();
         diagnostics.message(value.name(), "STAGE_" + value.name(), Severity.INFO, value.displayName());
-        deliver(() -> target.stage(value));
+        try {
+            target.stage(value);
+        } catch (RuntimeException failure) {
+            recordCallbackFailure(failure);
+        }
     }
 
     @Override
     public synchronized void progress(int done, int total, String message) {
-        if (!terminal && done > progress) {
-            progress = done;
-            deliver(() -> target.progress(done, total, message));
+        if (terminal || done <= progress) {
+            return;
+        }
+        progress = done;
+        try {
+            target.progress(done, total, message);
+        } catch (RuntimeException failure) {
+            recordCallbackFailure(failure);
         }
     }
 
     @Override
     public synchronized void graded(StudentResult result, int done, int total) {
-        if (!terminal) {
-            int count = ++graded;
-            deliver(() -> target.graded(result, count, total));
+        if (terminal) {
+            return;
+        }
+        int count = ++graded;
+        try {
+            target.graded(result, count, total);
+        } catch (RuntimeException failure) {
+            recordCallbackFailure(failure);
         }
     }
 
     @Override
     public synchronized void log(String message) {
-        if (!terminal) {
-            diagnostics.message(stage.name(), "RUN_LOG", Severity.INFO, message);
-            deliver(() -> target.log(message));
+        if (terminal) {
+            return;
+        }
+        diagnostics.message(stage.name(), "RUN_LOG", Severity.INFO, message);
+        try {
+            target.log(message);
+        } catch (RuntimeException failure) {
+            recordCallbackFailure(failure);
         }
     }
 
@@ -72,25 +91,30 @@ final class PipelineEvents implements PipelineListener {
 
     @Override
     public synchronized void warn(String code, String message) {
-        if (!terminal) {
-            diagnostics.message(stage.name(), code, Severity.WARNING, message);
-            deliver(() -> target.warn(code, message));
+        if (terminal) {
+            return;
+        }
+        diagnostics.message(stage.name(), code, Severity.WARNING, message);
+        try {
+            target.warn(code, message);
+        } catch (RuntimeException failure) {
+            recordCallbackFailure(failure);
         }
     }
 
     @Override
     public synchronized void diagnosticsSaved(Path folder) {
-        deliver(() -> target.diagnosticsSaved(folder));
+        try {
+            target.diagnosticsSaved(folder);
+        } catch (RuntimeException failure) {
+            recordCallbackFailure(failure);
+        }
     }
 
-    private void deliver(Runnable callback) {
-        try {
-            callback.run();
-        } catch (RuntimeException failure) {
-            callbackFailures++;
-            diagnostics.message(stage.name(), "LISTENER_FAILURE", Severity.WARNING,
-                    "A progress/report callback failed: " + failure);
-        }
+    private void recordCallbackFailure(RuntimeException failure) {
+        callbackFailures++;
+        diagnostics.message(stage.name(), "LISTENER_FAILURE", Severity.WARNING,
+                "A progress/report callback failed: " + failure);
     }
 
     // Listener failures must not hide grading errors or disable cancellation.

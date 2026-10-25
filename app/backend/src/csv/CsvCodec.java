@@ -21,7 +21,7 @@ public final class CsvCodec {
     }
 
     /** Reads UTF-8 CSV; malformed CSV is reported with the source path. */
-    // AI-assisted with Codex: UTF-8 input and readable malformed-file errors.
+    // UTF-8 input and readable malformed-file errors.
     public static List<List<String>> read(Path file) throws IOException {
         String text = Files.readString(file, StandardCharsets.UTF_8);
         try {
@@ -40,7 +40,7 @@ public final class CsvCodec {
      *                                  field, text follows a closing quote, or a
      *                                  quoted field is unfinished
      */
-    // AI-assisted with Codex: strict CSV parsing while preserving raw cell values.
+    // Strict CSV parsing while preserving raw cell values.
     public static List<List<String>> parse(String text) {
         List<List<String>> records = new ArrayList<>();
         List<String> record = new ArrayList<>();
@@ -101,7 +101,7 @@ public final class CsvCodec {
     }
 
     /** Encodes a record without a terminating newline; null cells become empty. */
-    // AI-assisted with Codex: raw CSV record encoding without spreadsheet guards.
+    // Raw CSV record encoding without spreadsheet guards.
     public static String row(List<String> values) {
         StringBuilder line = new StringBuilder();
         for (int i = 0; i < values.size(); i++) {
@@ -114,7 +114,7 @@ public final class CsvCodec {
     }
 
     /** Quotes a cell only when CSV syntax requires it; null becomes empty. */
-    // AI-assisted with Codex: CSV syntax escaping without changing cell contents.
+    // CSV syntax escaping without changing cell contents.
     public static String escape(String value) {
         if (value == null) {
             return "";

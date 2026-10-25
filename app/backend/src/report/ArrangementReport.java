@@ -43,8 +43,15 @@ public class ArrangementReport {
                 submissions.size(), clean, submissions.size() - clean - attention, attention);
 
         Map<AnomalyType, Integer> counts = new EnumMap<>(AnomalyType.class);
-        submissions.forEach(s -> s.getAnomalies().forEach(a -> counts.merge(a.type(), 1, Integer::sum)));
-        counts.forEach((type, count) -> out.printf("  %3d x %s%n", count, type.description()));
+        for (Submission submission : submissions) {
+            for (Anomaly anomaly : submission.getAnomalies()) {
+                AnomalyType type = anomaly.type();
+                counts.put(type, counts.getOrDefault(type, 0) + 1);
+            }
+        }
+        for (var entry : counts.entrySet()) {
+            out.printf("  %3d x %s%n", entry.getValue(), entry.getKey().description());
+        }
     }
 
     public void writeCsv(List<Submission> submissions, Path file) throws IOException {

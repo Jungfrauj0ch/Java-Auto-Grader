@@ -4,7 +4,7 @@ import java.util.*;
 import java.time.Instant;
 
 /** Captured evidence for one attempt; coverage describes evidence availability, not whether grading passed. */
-// AI-assisted with Codex: immutable sorted snapshots have stable reports and explicit legacy limitations.
+// Immutable sorted snapshots have stable reports and explicit legacy limitations.
 public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Coverage coverage,
         Instant startedAt, Instant finishedAt, String source, List<DiagnosticEntry> entries) {
 
@@ -52,13 +52,17 @@ public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Co
     public Map<DiagnosticEntry.Severity, Long> severityCounts() {
         Map<DiagnosticEntry.Severity, Long> counts = new EnumMap<>(DiagnosticEntry.Severity.class);
         for (var severity : DiagnosticEntry.Severity.values()) { counts.put(severity, 0L); }
-        entries.forEach(e -> counts.merge(e.severity(), 1L, Long::sum));
+        for (DiagnosticEntry entry : entries) {
+            counts.put(entry.severity(), counts.get(entry.severity()) + 1);
+        }
         return Collections.unmodifiableMap(counts);
     }
 
     public Map<String, Long> codeCounts() {
         Map<String, Long> counts = new TreeMap<>();
-        entries.forEach(e -> counts.merge(e.code(), 1L, Long::sum));
+        for (DiagnosticEntry entry : entries) {
+            counts.put(entry.code(), counts.getOrDefault(entry.code(), 0L) + 1);
+        }
         return Collections.unmodifiableMap(counts);
     }
 

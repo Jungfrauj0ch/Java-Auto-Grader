@@ -432,21 +432,24 @@ public final class App {
             downloadServer = HttpServer.create(
                     new InetSocketAddress("127.0.0.1", 0), 0);
 
-            downloadServer.createContext("/scores.csv", exchange -> {
-                byte[] content = LATEST_CSV.get();
+            downloadServer.createContext("/scores.csv", new com.sun.net.httpserver.HttpHandler() {
+                @Override
+                public void handle(com.sun.net.httpserver.HttpExchange exchange) throws IOException {
+                    byte[] content = LATEST_CSV.get();
 
-                exchange.getResponseHeaders().set(
-                        "Content-Type", "text/csv; charset=UTF-8");
-                exchange.getResponseHeaders().set(
-                        "Content-Disposition",
-                        "attachment; filename=\"scores.csv\"");
+                    exchange.getResponseHeaders().set(
+                            "Content-Type", "text/csv; charset=UTF-8");
+                    exchange.getResponseHeaders().set(
+                            "Content-Disposition",
+                            "attachment; filename=\"scores.csv\"");
 
-                exchange.sendResponseHeaders(200, content.length);
+                    exchange.sendResponseHeaders(200, content.length);
 
-                try (OutputStream output = exchange.getResponseBody()) {
-                    output.write(content);
-                } finally {
-                    exchange.close();
+                    try (OutputStream output = exchange.getResponseBody()) {
+                        output.write(content);
+                    } finally {
+                        exchange.close();
+                    }
                 }
             });
 

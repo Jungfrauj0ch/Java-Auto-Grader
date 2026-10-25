@@ -131,7 +131,8 @@ public final class Statistics {
     public List<Double> modes() {
         Map<Double, Integer> counts = new TreeMap<>();
         for (double v : sorted) {
-            counts.merge(Math.round(v * 100) / 100.0, 1, Integer::sum);
+            double rounded = Math.round(v * 100) / 100.0;
+            counts.put(rounded, counts.getOrDefault(rounded, 0) + 1);
         }
         int best = 0;
         for (int count : counts.values()) {

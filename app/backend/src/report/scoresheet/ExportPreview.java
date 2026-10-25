@@ -15,7 +15,7 @@ public final class ExportPreview {
     private final List<String> warnings;
     private final List<String> conflicts;
 
-    // AI-assisted with Codex: snapshot all values so preview and write use exactly the same result.
+    // Snapshot all values so preview and write use exactly the same result.
     ExportPreview(String runId, Path source, List<List<String>> rows, int matchedCount,
             List<Change> changes, List<String> warnings, List<String> conflicts) {
         this.runId = runId;

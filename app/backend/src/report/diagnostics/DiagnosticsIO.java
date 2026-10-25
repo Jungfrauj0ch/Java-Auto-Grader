@@ -12,7 +12,7 @@ import java.security.*;
 import java.time.Instant;
 
 /** Strict, versioned diagnostics artifacts. The caller owns staging, cleanup and atomic publication. */
-// AI-assisted with Codex: preserve bounded original evidence, reversible CSV values and artifact associations.
+// Preserve bounded original evidence, reversible CSV values and artifact associations.
 public final class DiagnosticsIO {
     public static final String SCHEMA_VERSION = "1";
     public static final String CSV_FILE = "diagnostics.csv";
@@ -31,7 +31,11 @@ public final class DiagnosticsIO {
     public interface WriteObserver { void fileWritten(Path file) throws IOException; }
 
     public static void write(RunDiagnostics report, Path directory) throws IOException {
-        write(report, directory, file -> { });
+        write(report, directory, new DiagnosticsIO.WriteObserver() {
+            @Override
+            public void fileWritten(Path file) throws IOException {
+            }
+        });
     }
 
     /** Creates new artifacts only; never overwrites files in a saved run or cleans a caller-owned folder. */
@@ -79,7 +83,9 @@ public final class DiagnosticsIO {
             observer.fileWritten(destination);
         }
         StringBuilder properties = new StringBuilder("# Grading diagnostics schema " + SCHEMA_VERSION + "\n");
-        meta.forEach((key, value) -> properties.append(key).append('=').append(propertyEscape(value)).append('\n'));
+        for (var entry : meta.entrySet()) {
+            properties.append(entry.getKey()).append('=').append(propertyEscape(entry.getValue())).append('\n');
+        }
         Path metadataFile = root.resolve(METADATA_FILE);
         Files.write(metadataFile, utf8(properties.toString()), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         observer.fileWritten(metadataFile);

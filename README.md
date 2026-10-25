@@ -13,7 +13,6 @@ Keep `javelit.jar` in the project root and run the scripts from this folder.
 | --- | --- | --- |
 | Start the web interface | `.\run.bat` | `sh ./run.sh` |
 | Compile the backend | `.\compile.bat` | `sh ./compile.sh` |
-| Run backend tests | `.\test-grading.bat` | `sh ./test-grading.sh` |
 
 Open the local URL printed by Javelit. In the browser:
 
@@ -44,8 +43,8 @@ The backend:
 
 The web interface holds the displayed scores and downloadable CSV in memory.
 Uploaded files, temporary results, and the job log are deleted after the run
-finishes, including failed runs. Backend working and arranged folders use the
-configured locations under `output/`.
+finishes, including failed runs. Working copies and arranged submissions also
+live inside that temporary run folder and are removed by the same cleanup.
 
 ## Configuration
 
@@ -58,8 +57,8 @@ Edit `app/backend/config/app.properties` to change the grading settings.
 | `compile.timeout.seconds` | Maximum compilation time |
 | `tester.max.output.bytes` | Maximum captured bytes per output stream |
 | `execution.threads` | Number of students graded concurrently |
-| `work.dir` | Backend working-directory root |
-| `arranged.dir` | Root for arranged student copies |
+| `work.dir` | Default backend work root; uploaded runs use temporary storage |
+| `arranged.dir` | Default arranged-copy root; uploaded runs use temporary storage |
 | `roster.file` | Optional CSV mapping usernames to tutorial sections |
 | `grading.partial.credit` | Whether completed passing tests can earn marks after a timeout or crash |
 
@@ -78,7 +77,7 @@ its testers. The properties file must still contain valid `questions` and
 | --- | --- | --- |
 | `loader` | Nhat Quang | ZIP extraction |
 | `validation` | Ashley | Folder arrangement, structure checks, and header fixes |
-| `compile` | Swee Min | Tester-folder discovery and the original tester runner |
+| `compile` | Swee Min | Tester-folder discovery |
 | `execution` | Eileen | Compiler/tester processes, timeouts, and output collection |
 | `grading`, `analytics` | Kellysia | Marking rules, result storage, and class statistics |
 | `grader`, `config`, `report` | Tristan | Upload job, pipeline, settings, and reports |
@@ -91,11 +90,10 @@ app/
   frontend/App.java       Javelit web interface
   backend/
     src/                  Backend Java source
-    test/                 Backend tests
     config/               Properties and roster files
     classes/              Generated backend classes
 data/                     Sample submissions and testers
-output/                   Generated workspaces and test classes
+output/                   Generated workspaces and grading results
 javelit.jar               Web framework runtime
 compile.bat / compile.sh  Compile the backend
 run.bat / run.sh          Start Javelit
@@ -103,14 +101,6 @@ run.bat / run.sh          Start Javelit
 
 The backend uses Java standard APIs. The web interface uses the open-source
 [Javelit](https://github.com/javelit/javelit) framework.
-
-## Tests
-
-The test scripts compile backend sources and tests, then run each test program.
-They cover grading rules, input validation, process timeouts, cancellation,
-saved results, CSV syntax, diagnostics, and course scoresheet exports.
-`UploadedGradingJobTest` checks the process used by the web interface,
-including paths containing spaces and invalid tester inputs.
 
 ## AI use for course scoresheet export
 

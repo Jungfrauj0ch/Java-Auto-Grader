@@ -53,9 +53,18 @@ public class FolderArranger {
             }
         }
 
-        Comparator<Path> priority = Comparator
-                .comparingInt(Path::getNameCount)
-                .thenComparing(path -> path.getFileName().toString().equals(username) ? 0 : 1);
+        Comparator<Path> priority = new Comparator<Path>() {
+            @Override
+            public int compare(Path first, Path second) {
+                int depth = Integer.compare(first.getNameCount(), second.getNameCount());
+                if (depth != 0) {
+                    return depth;
+                }
+                boolean firstMatches = first.getFileName().toString().equals(username);
+                boolean secondMatches = second.getFileName().toString().equals(username);
+                return Boolean.compare(secondMatches, firstMatches);
+            }
+        };
 
         Path bestRoot = null;
 

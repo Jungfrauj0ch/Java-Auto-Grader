@@ -27,11 +27,13 @@ public interface TestExecutor {
      * Observes process evidence before the aggregate result is returned. Implementations that can
      * capture interrupted phases may override this method; existing executors remain functional.
      */
-    // AI-assisted with Codex: preserve lambda/test-executor compatibility while exposing diagnostics.
+    // Allow executors to report diagnostics without changing their execution contract.
     default model.ExecutionResult execute(String username, Path questionDir, Path testerFile,
             Consumer<ProcessEvidence> observer) {
         model.ExecutionResult result = execute(username, questionDir, testerFile);
-        result.evidence().forEach(observer);
+        for (ProcessEvidence evidence : result.evidence()) {
+            observer.accept(evidence);
+        }
         return result;
     }
 }

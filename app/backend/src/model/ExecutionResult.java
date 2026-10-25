@@ -37,7 +37,7 @@ public record ExecutionResult(
         evidence = List.copyOf(evidence);
     }
 
-    // AI-assisted with Codex: existing executors and grading fixtures need no evidence contract changes.
+    // Existing executors and grading fixtures need no evidence contract changes.
     public ExecutionResult(String username, String testerName, ExecutionStatus status, int exitCode,
             String stdout, String stderr, String compilerOutput, long durationMillis, boolean outputTruncated) {
         this(username, testerName, status, exitCode, stdout, stderr, compilerOutput,

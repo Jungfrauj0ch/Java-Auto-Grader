@@ -19,7 +19,14 @@ public class ProcessRunner {
 
     static {
         Runtime.getRuntime().addShutdownHook(new Thread(
-                () -> RUNNING.forEach(ProcessRunner::stopAndWait), "kill-grader-processes"));
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        for (var entry : RUNNING.entrySet()) {
+                            stopAndWait(entry.getKey(), entry.getValue());
+                        }
+                    }
+                }, "kill-grader-processes"));
     }
 
     private final long timeoutNanos;
@@ -45,7 +52,7 @@ public class ProcessRunner {
      * Runs a command and notifies an optional observer after cleanup, even if the command fails.
      * Interruption cancels the run; launch and cleanup errors abort grading.
      */
-    // AI-assisted with Codex: simplified execution flow while preserving timeouts and cleanup.
+    // Simplified execution flow while preserving timeouts and cleanup.
     public ExecutionResult run(List<String> command, Path workingDir,
             BiConsumer<String, ExecutionResult> observer) {
         if (command == null || command.isEmpty()) {
@@ -86,12 +93,27 @@ public class ProcessRunner {
             failure = e;
         } finally {
             if (process != null) {
-                Cleanup cleanup = cleanUp(process, children, stdout, stderr);
-                captureIncomplete = cleanup.captureIncomplete();
-                if (failure == null) {
-                    failure = cleanup.failure();
-                } else if (cleanup.failure() != null && cleanup.failure() != failure) {
-                    failure.addSuppressed(cleanup.failure());
+                captureIncomplete = true;
+                try {
+                    boolean stopped = stopAndWait(process, children);
+                    boolean stdoutFinished = stdout.finish();
+                    boolean stderrFinished = stderr.finish();
+                    captureIncomplete = !stdoutFinished || !stderrFinished;
+
+                    if (!stopped) {
+                        throw new IllegalStateException(
+                                "Could not stop the subprocess within the cleanup deadline (PID " + process.pid() + ")");
+                    }
+                    if (captureIncomplete) {
+                        throw new IllegalStateException(
+                                "Could not finish draining subprocess output after closing its streams");
+                    }
+                } catch (RuntimeException | Error cleanupFailure) {
+                    if (failure == null) {
+                        failure = cleanupFailure;
+                    } else if (cleanupFailure != failure) {
+                        failure.addSuppressed(cleanupFailure);
+                    }
                 }
             }
         }
@@ -123,14 +145,15 @@ public class ProcessRunner {
         return result;
     }
 
-    private record Cleanup(boolean captureIncomplete, Throwable failure) {}
-
     /** Records child processes while waiting, including children whose parent exits first. */
     private boolean waitForExit(Process process, Set<ProcessHandle> children) throws InterruptedException {
         long start = System.nanoTime();
         while (true) {
             try (var descendants = process.descendants()) {
-                descendants.forEach(children::add);
+                var iterator = descendants.iterator();
+                while (iterator.hasNext()) {
+                    children.add(iterator.next());
+                }
             }
             long remaining = timeoutNanos - (System.nanoTime() - start);
             if (remaining <= 0) {
@@ -148,7 +171,10 @@ public class ProcessRunner {
         long start = System.nanoTime();
         try {
             try (var descendants = process.descendants()) {
-                descendants.forEach(children::add);
+                var iterator = descendants.iterator();
+                while (iterator.hasNext()) {
+                    children.add(iterator.next());
+                }
             }
             for (ProcessHandle child : children) {
                 child.destroyForcibly();
@@ -191,28 +217,6 @@ public class ProcessRunner {
             if (interrupted) {
                 Thread.currentThread().interrupt();
             }
-        }
-    }
-
-    private static Cleanup cleanUp(Process process, Set<ProcessHandle> children,
-            ProcessOutput stdout, ProcessOutput stderr) {
-        try {
-            boolean stopped = stopAndWait(process, children);
-            boolean stdoutFinished = stdout.finish();
-            boolean stderrFinished = stderr.finish();
-            boolean captureIncomplete = !stdoutFinished || !stderrFinished;
-
-            if (!stopped) {
-                return new Cleanup(captureIncomplete, new IllegalStateException(
-                        "Could not stop the subprocess within the cleanup deadline (PID " + process.pid() + ")"));
-            }
-            if (captureIncomplete) {
-                return new Cleanup(true, new IllegalStateException(
-                        "Could not finish draining subprocess output after closing its streams"));
-            }
-            return new Cleanup(false, null);
-        } catch (RuntimeException | Error cleanupFailure) {
-            return new Cleanup(true, cleanupFailure);
         }
     }
 

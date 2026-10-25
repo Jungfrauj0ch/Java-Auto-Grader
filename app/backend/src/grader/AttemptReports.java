@@ -22,8 +22,17 @@ final class AttemptReports {
     }
 
     static Path save(RunDiagnostics report, Path validatedResults) throws IOException {
-        return save(report, validatedResults, DiagnosticsIO::write,
-                () -> Files.createTempDirectory("autograder-attempt-"));
+        return save(report, validatedResults, new AttemptReports.Writer() {
+            @Override
+            public void write(RunDiagnostics report, Path folder) throws IOException {
+                DiagnosticsIO.write(report, folder);
+            }
+        }, new AttemptReports.TemporaryFolder() {
+            @Override
+            public Path create() throws IOException {
+                return Files.createTempDirectory("autograder-attempt-");
+            }
+        });
     }
 
     /**

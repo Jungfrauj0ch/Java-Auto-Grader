@@ -15,7 +15,7 @@ public record ProcessEvidence(String phase, String outcome, int exitCode, long d
     public static final String FAILED = "FAILED";
     public static final String NOT_STARTED = "NOT_STARTED";
 
-    // AI-assisted with Codex: validate phase identity and retain immutable, null-safe process evidence.
+    // Validate phase identity and retain immutable, null-safe process evidence.
     public ProcessEvidence {
         if (!COMPILATION.equals(phase) && !EXECUTION.equals(phase)) {
             throw new IllegalArgumentException("Process evidence phase must be COMPILATION or EXECUTION: " + phase);

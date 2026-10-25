@@ -14,13 +14,13 @@ public final class ScoresheetExporter {
     private static final String UNKNOWN_MAX = "Review: maximum marks unknown;";
 
     /** Writes exactly the validated preview; protected directories contain saved grading runs. */
-    // AI-assisted with Codex: expose one shared write operation for course exports.
+    // Expose one shared write operation for course exports.
     public void write(ExportPreview preview, Path destination, List<Path> protectedDirectories,
             boolean replaceExisting) throws IOException {
         ScoresheetWriter.write(preview, destination, List.copyOf(protectedDirectories), replaceExisting);
     }
 
-    // AI-assisted with Codex: deterministic reconciliation of template identities and computed marks.
+    // Deterministic reconciliation of template identities and computed marks.
     public ExportPreview preview(GradingRun run, ScoresheetTemplate template) {
         List<String> conflicts = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
@@ -32,7 +32,9 @@ public final class ScoresheetExporter {
             if (key.isBlank() || results.putIfAbsent(key, student) != null) {
                 conflicts.add("Duplicate or empty result username: " + student.username());
             }
-            student.parts().forEach(part -> expectedParts.add(part.part()));
+            for (PartResult part : student.parts()) {
+                expectedParts.add(part.part());
+            }
         }
         Set<String> matched = new HashSet<>();
         List<List<String>> output = new ArrayList<>();
@@ -85,16 +87,16 @@ public final class ScoresheetExporter {
                 }
             }
         }
-        results.forEach((key, student) -> {
-            if (!matched.contains(key)) {
-                conflicts.add("Grading result has no template student: " + student.username());
+        for (var entry : results.entrySet()) {
+            if (!matched.contains(entry.getKey())) {
+                conflicts.add("Grading result has no template student: " + entry.getValue().username());
             }
-        });
+        }
         if (matched.isEmpty()) { conflicts.add("No students matched; select the correct run and scoresheet"); }
         return new ExportPreview(run.runId(), template.source(), output, matched.size(), changes, warnings, conflicts);
     }
 
-    // AI-assisted with Codex: inspect unrounded inputs because rounding can turn NaN into zero.
+    // Inspect unrounded inputs because rounding can turn NaN into zero.
     private static String ineligible(StudentResult student, Set<String> expectedParts) {
         if (!valid(student.penalty()) || student.questions().isEmpty()) {
             return "invalid penalty or no graded questions";

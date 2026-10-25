@@ -130,8 +130,6 @@ public final class GradingPipeline {
 
         events.checkCancelled();
         events.stage(PipelineStage.ARRANGING);
-        events.log("Run workspace: " + state.workspace.work);
-        events.log("Arranged submissions: " + state.workspace.arranged);
         List<Submission> submissions = arrange(state.workspace.submissions, state.workspace.config, events, diagnostics);
 
         events.checkCancelled();
@@ -186,7 +184,6 @@ public final class GradingPipeline {
         state.workspace.retain();
         GradingRun savedRun = new GradingRun(saved.getFileName().toString(), run.createdAt(), run.source(),
                 run.students());
-        events.log("Results saved to " + saved.toAbsolutePath());
         return new Result(savedRun, saved, state.scheme, runSettings,
                 publishedDiagnostics.withRunId(savedRun.runId()));
     }
@@ -326,7 +323,6 @@ public final class GradingPipeline {
         }
         listener.checkCancelled();
         new ArrangementReport(System.out).writeCsv(submissions, runConfig.reportFile());
-        listener.log("Arrangement report: " + runConfig.reportFile().toAbsolutePath());
         return submissions;
     }
 
@@ -338,10 +334,13 @@ public final class GradingPipeline {
         int totalSteps = submissions.size() * specs.size();
         Progress progress = new Progress();
 
-        ExecutorService pool = Executors.newFixedThreadPool(settings().threads(), runnable -> {
-            Thread t = new Thread(runnable, "grader");
-            t.setDaemon(true);
-            return t;
+        ExecutorService pool = Executors.newFixedThreadPool(settings().threads(), new ThreadFactory() {
+            @Override
+            public Thread newThread(Runnable runnable) {
+                Thread t = new Thread(runnable, "grader");
+                t.setDaemon(true);
+                return t;
+            }
         });
         List<Future<StudentResult>> futures = new ArrayList<>();
         ExecutorCompletionService<StudentResult> completed = new ExecutorCompletionService<>(pool);
@@ -349,33 +348,36 @@ public final class GradingPipeline {
         try {
             for (Submission submission : submissions) {
                 listener.checkCancelled();
-                futures.add(completed.submit(() -> {
-                    List<model.ExecutionResult> runs = new ArrayList<>();
-                    for (TesterInfo spec : specs) {
-                        listener.checkCancelled();
-                        model.ExecutionResult execution;
-                        try {
-                            execution = runOne(submission, spec);
-                        } catch (RuntimeException | Error problem) {
-                            if (!(problem instanceof CancellationException)) {
-                                diagnostics.failure("TESTING", submission.getUsername(), spec.testerName(), problem);
+                futures.add(completed.submit(new Callable<StudentResult>() {
+                    @Override
+                    public StudentResult call() throws Exception {
+                        List<model.ExecutionResult> runs = new ArrayList<>();
+                        for (TesterInfo spec : specs) {
+                            listener.checkCancelled();
+                            model.ExecutionResult execution;
+                            try {
+                                execution = runOne(submission, spec);
+                            } catch (RuntimeException | Error problem) {
+                                if (!(problem instanceof CancellationException)) {
+                                    diagnostics.failure("TESTING", submission.getUsername(), spec.testerName(), problem);
+                                }
+                                throw problem;
                             }
-                            throw problem;
+                            diagnostics.executed(execution, spec);
+                            runs.add(execution);
+                            listener.checkCancelled();
+                            synchronized (listener) {
+                                listener.progress(progress.nextTest(), totalSteps,
+                                        submission.getUsername() + " " + spec.testerName());
+                            }
                         }
-                        diagnostics.executed(execution, spec);
-                        runs.add(execution);
                         listener.checkCancelled();
-                        synchronized (listener) {
-                            listener.progress(progress.nextTest(), totalSteps,
-                                    submission.getUsername() + " " + spec.testerName());
-                        }
+                        StudentResult result = engine.grade(submission.getUsername(),
+                                roster.sectionOf(submission.getUsername()), runs, submission.getAnomalies());
+                        diagnostics.graded(result);
+                        listener.graded(result, progress.nextStudent(), submissions.size());
+                        return result;
                     }
-                    listener.checkCancelled();
-                    StudentResult result = engine.grade(submission.getUsername(),
-                            roster.sectionOf(submission.getUsername()), runs, submission.getAnomalies());
-                    diagnostics.graded(result);
-                    listener.graded(result, progress.nextStudent(), submissions.size());
-                    return result;
                 }));
             }
             List<StudentResult> results = new ArrayList<>();
@@ -407,7 +409,9 @@ public final class GradingPipeline {
             failure = problem;
             throw problem;
         } finally {
-            futures.forEach(f -> f.cancel(true));
+            for (Future<StudentResult> future : futures) {
+                future.cancel(true);
+            }
             pool.shutdownNow();
             if (!awaitWorkers(pool)) {
                 WorkerCleanupException cleanup = new WorkerCleanupException(

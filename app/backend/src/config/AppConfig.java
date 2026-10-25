@@ -58,7 +58,7 @@ public final class AppConfig {
     }
 
     public int maxOutputBytes() {
-        // AI-assisted with Codex: use one cap for both execution paths and retain legacy configs.
+        // Use one cap for both execution paths and retain legacy configs.
         if (!optional("tester.max.output.bytes", "").isEmpty()) {
             return positiveInt("tester.max.output.bytes", 512 * 1024);
         }
@@ -134,7 +134,7 @@ public final class AppConfig {
         }
         return value.trim();
     }
-    
+
     /** Reads a positive whole-number setting or returns the supplied default. */
     public int positiveInt(String key, int fallback) {
         String value = optional(key, Integer.toString(fallback));

@@ -1,5 +1,6 @@
 /**
- * Grading engine (module 5): turns tester runs into marks.
+ * Marking rules and results (module 5): turns tester output into marks.
+ * The grader package coordinates when these calculations run.
  *
  * <ul>
  *   <li>{@link grading.TesterInfoReader} reads each tester to learn its test count and maximum marks.</li>

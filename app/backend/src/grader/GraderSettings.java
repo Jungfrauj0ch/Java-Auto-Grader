@@ -31,7 +31,7 @@ public record GraderSettings(
         int maxOutputBytes,
         ClassAnalytics.Settings analytics) {
 
-    
+
     public static GraderSettings from(AppConfig config) {
         String roster = config.optional("roster.file", "");
         return new GraderSettings(
