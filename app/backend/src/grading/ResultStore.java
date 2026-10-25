@@ -35,30 +35,17 @@ public final class ResultStore {
     private static final String STORAGE_VERSION = "2";
     private static final String DIAGNOSTICS_STORAGE_VERSION = "3";
     private static final Object PUBLICATION_LOCK = new Object();
+    private static final Consumer<IOException> PUBLICATION_WARNING = new Consumer<IOException>() {
+        @Override
+        public void accept(IOException warning) {
+            printPublicationWarning(warning);
+        }
+    };
 
     private final Path root;
-    private final SaveObserver observer;
 
     public ResultStore(Path root) {
-        this(root, new ResultStore.SaveObserver() {
-            @Override
-            public void fileWritten(Path file) {
-                // No observer is needed for normal saves.
-            }
-        });
-    }
-
-    // This hook lets persistence failures be reproduced at specific write points.
-    @FunctionalInterface
-    interface SaveObserver {
-        void fileWritten(Path file) throws IOException;
-        /** Test seam for failures at the committed-publication boundary, such as releasing resources. */
-        default void afterPublication(Path directory) throws IOException { }
-    }
-
-    ResultStore(Path root, SaveObserver observer) {
         this.root = root;
-        this.observer = observer;
     }
 
     public Path root() {
@@ -73,23 +60,13 @@ public final class ResultStore {
     /** Publishes the complete run and, if supplied, its arrangement report as one saved folder. */
     // Keep unfinished output private and preserve the original error if cleanup also fails.
     public Path save(GradingRun run, Path arrangementReport) throws IOException {
-        return saveBundle(run, arrangementReport, null, new Consumer<IOException>() {
-            @Override
-            public void accept(IOException warning) {
-                printPublicationWarning(warning);
-            }
-        });
+        return saveBundle(run, arrangementReport, null, PUBLICATION_WARNING);
     }
 
     /** Publishes grades and their diagnostics together; callers using earlier overloads retain the v2 format. */
     // Publish the diagnostic report and grades together.
     public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics) throws IOException {
-        return save(run, arrangementReport, diagnostics, new Consumer<IOException>() {
-            @Override
-            public void accept(IOException warning) {
-                printPublicationWarning(warning);
-            }
-        });
+        return save(run, arrangementReport, diagnostics, PUBLICATION_WARNING);
     }
 
     /** Post-publication warnings cannot undo saved grades; callers may retain them in a linked attempt report. */
@@ -117,7 +94,6 @@ public final class ResultStore {
             if (arrangementReport != null) {
                 Path report = stage.resolve("arrangement-report.csv");
                 Files.copy(arrangementReport, report);
-                observer.fileWritten(report);
             }
             return publish(run, stage, arrangementReport != null, diagnostics, postCommitWarning);
         } catch (IOException | RuntimeException | Error failure) {
@@ -131,17 +107,9 @@ public final class ResultStore {
     }
 
     private void writeStageTables(GradingRun run, Path stage) throws IOException {
-        Path scores = stage.resolve("scores.csv");
-        writeScoresFile(run, scores);
-        observer.fileWritten(scores);
-
-        Path parts = stage.resolve("parts.csv");
-        writeParts(run, parts);
-        observer.fileWritten(parts);
-
-        Path tests = stage.resolve("tests.csv");
-        writeTests(run, tests);
-        observer.fileWritten(tests);
+        writeScoresFile(run, stage.resolve("scores.csv"));
+        writeParts(run, stage.resolve("parts.csv"));
+        writeTests(run, stage.resolve("tests.csv"));
     }
 
     private void writeRawOutputs(GradingRun run, Path stage) throws IOException {
@@ -154,7 +122,6 @@ public final class ResultStore {
                         .resolve(safe(part.part()) + ".txt");
                 Files.createDirectories(output.getParent());
                 Files.writeString(output, part.rawOutput(), StandardCharsets.UTF_8);
-                observer.fileWritten(output);
             }
         }
     }
@@ -182,12 +149,7 @@ public final class ResultStore {
                 if (hasReport) { meta.setProperty("arrangement.report", "arrangement-report.csv"); }
                 if (diagnostics != null) {
                     RunDiagnostics allocated = diagnostics.withRunId(destination.getFileName().toString());
-                    DiagnosticsIO.write(allocated, stage, new DiagnosticsIO.WriteObserver() {
-                        @Override
-                        public void fileWritten(Path file) throws IOException {
-                            observer.fileWritten(file);
-                        }
-                    });
+                    DiagnosticsIO.write(allocated, stage);
                     meta.setProperty("diagnostics.schema", DiagnosticsIO.SCHEMA_VERSION);
                     meta.setProperty("diagnostics.csv", DiagnosticsIO.CSV_FILE);
                     meta.setProperty("diagnostics.text", DiagnosticsIO.TEXT_FILE);
@@ -198,14 +160,12 @@ public final class ResultStore {
                 try (Writer out = Files.newBufferedWriter(metadata, StandardCharsets.UTF_8)) {
                     meta.store(out, "Grading run");
                 }
-                observer.fileWritten(metadata);
                 try {
                     Files.move(stage, destination, StandardCopyOption.ATOMIC_MOVE);
                     published = destination;
                 } catch (AtomicMoveNotSupportedException e) {
                     throw new IOException("Results storage does not support atomic run publication: " + root, e);
                 }
-                observer.afterPublication(published);
             } catch (IOException releaseFailure) {
                 // Atomic rename is the commit point; releasing a lock cannot undo an already published run.
                 if (published == null) { throw releaseFailure; }

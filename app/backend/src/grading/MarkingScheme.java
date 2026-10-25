@@ -55,7 +55,7 @@ public final class MarkingScheme {
      */
     public static MarkingScheme build(List<Path> testerFiles, AppConfig config) throws IOException {
         Collection<String> configured = config.expectedFiles().keySet();
-        List<String> questionOrder = orderedQuestions(config);
+        List<String> questionOrder = config.questions();
         TesterInfoReader inspector = new TesterInfoReader(config.testerSuffix());
 
         List<TesterInfo> specs = new ArrayList<>();
@@ -85,7 +85,7 @@ public final class MarkingScheme {
         return of(specs, questionOrder, weights, penalties, partial);
     }
 
-    /** Assembles a scheme directly; used by {@link #build} and by tests. */
+    /** Assembles a scheme from tester details and marking rules. */
     public static MarkingScheme of(List<TesterInfo> specs, List<String> questionOrder,
             Map<String, Double> weights, Map<AnomalyType, Double> penalties, boolean partialCredit) {
 
@@ -177,16 +177,6 @@ public final class MarkingScheme {
 
     static double safeMax(TesterInfo spec) {
         return Double.isNaN(spec.maxMarks()) ? 0 : spec.maxMarks();
-    }
-
-    private static List<String> orderedQuestions(AppConfig config) {
-        List<String> order = new ArrayList<>();
-        for (String q : config.optional("questions", "").split(",")) {
-            if (!q.isBlank()) {
-                order.add(q.trim());
-            }
-        }
-        return order;
     }
 
     private static double parseNonNegative(String key, String value) {

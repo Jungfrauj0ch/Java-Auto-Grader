@@ -18,10 +18,11 @@ public final class UploadedGradingJob {
             }
             Path runFolder = Path.of(args[3]).toAbsolutePath().getParent();
             AppConfig config = AppConfig.load(Path.of(args[0]))
-                    .with("submissions.dir", args[1])
-                    .with("results.dir", args[3])
-                    .with("work.dir", runFolder.resolve("work").toString())
-                    .with("arranged.dir", runFolder.resolve("arranged").toString());
+                    .with(java.util.Map.of(
+                            "submissions.dir", args[1],
+                            "results.dir", args[3],
+                            "work.dir", runFolder.resolve("work").toString(),
+                            "arranged.dir", runFolder.resolve("arranged").toString()));
             var result = new GradingPipeline(config, Path.of(args[2])).run(new PipelineListener() {
                 @Override
                 public void log(String message) {

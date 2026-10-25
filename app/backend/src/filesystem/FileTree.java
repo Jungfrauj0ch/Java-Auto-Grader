@@ -7,6 +7,18 @@ import java.nio.file.attribute.BasicFileAttributes;
 
 /** Shared operations for listing and safely removing filesystem trees. */
 public final class FileTree {
+    /** Orders paths by depth, then by their text for a stable tie-break. */
+    public static final Comparator<Path> SHALLOWEST_FIRST = new Comparator<Path>() {
+        @Override
+        public int compare(Path first, Path second) {
+            int depth = Integer.compare(first.getNameCount(), second.getNameCount());
+            if (depth != 0) {
+                return depth;
+            }
+            return first.toString().compareTo(second.toString());
+        }
+    };
+
     private FileTree() {
     }
 

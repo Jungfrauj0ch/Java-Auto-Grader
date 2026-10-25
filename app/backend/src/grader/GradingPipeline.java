@@ -125,12 +125,13 @@ public final class GradingPipeline {
         state.prepared = PreparedInputs.prepare(config, runSettings, testersOverride, events);
         state.scheme = state.prepared.scheme;
         state.resultsDirectory = PreparedInputs.canonical(runSettings.resultsDir());
-        state.workspace = RunWorkspace.create(state.prepared.config, state.prepared.submissions, events);
+        events.checkCancelled();
+        state.workspace = RunWorkspace.create(state.prepared.config);
         logMarkingScheme(state.prepared, events);
 
         events.checkCancelled();
         events.stage(PipelineStage.ARRANGING);
-        List<Submission> submissions = arrange(state.workspace.submissions, state.workspace.config, events, diagnostics);
+        List<Submission> submissions = arrange(state.prepared.submissions, state.workspace.config, events, diagnostics);
 
         events.checkCancelled();
         events.stage(PipelineStage.TESTING);

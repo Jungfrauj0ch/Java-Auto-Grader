@@ -27,19 +27,8 @@ public final class DiagnosticsIO {
 
     private DiagnosticsIO() { }
 
-    @FunctionalInterface
-    public interface WriteObserver { void fileWritten(Path file) throws IOException; }
-
-    public static void write(RunDiagnostics report, Path directory) throws IOException {
-        write(report, directory, new DiagnosticsIO.WriteObserver() {
-            @Override
-            public void fileWritten(Path file) throws IOException {
-            }
-        });
-    }
-
     /** Creates new artifacts only; never overwrites files in a saved run or cleans a caller-owned folder. */
-    public static void write(RunDiagnostics report, Path directory, WriteObserver observer) throws IOException {
+    public static void write(RunDiagnostics report, Path directory) throws IOException {
         Files.createDirectories(directory);
         Path root = directory.toRealPath();
         for (String name : List.of(CSV_FILE, TEXT_FILE, METADATA_FILE, EVIDENCE_DIRECTORY)) {
@@ -80,7 +69,6 @@ public final class DiagnosticsIO {
                 requireOwnedPath(root, EVIDENCE_DIRECTORY, false);
             }
             Files.write(destination, artifact.getValue(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-            observer.fileWritten(destination);
         }
         StringBuilder properties = new StringBuilder("# Grading diagnostics schema " + SCHEMA_VERSION + "\n");
         for (var entry : meta.entrySet()) {
@@ -88,7 +76,6 @@ public final class DiagnosticsIO {
         }
         Path metadataFile = root.resolve(METADATA_FILE);
         Files.write(metadataFile, utf8(properties.toString()), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-        observer.fileWritten(metadataFile);
     }
 
     /** Checks hashes, byte sizes, row counts, evidence ownership and the generated text before returning a model. */

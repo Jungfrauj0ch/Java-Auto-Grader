@@ -34,16 +34,7 @@ final class SubmissionInputNormalizer {
                 candidates.add(path);
             }
         }
-        candidates.sort(new Comparator<Path>() {
-            @Override
-            public int compare(Path first, Path second) {
-                int depth = Integer.compare(first.getNameCount(), second.getNameCount());
-                if (depth != 0) {
-                    return depth;
-                }
-                return first.toString().compareTo(second.toString());
-            }
-        });
+        candidates.sort(FileTree.SHALLOWEST_FIRST);
         List<Path> roots = new ArrayList<>();
         for (Path directory : candidates) {
             if (!isWithin(directory, roots) && hasQuestionFolder(directory, expected)) {

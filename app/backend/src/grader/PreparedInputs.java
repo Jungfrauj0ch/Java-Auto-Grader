@@ -71,7 +71,7 @@ final class PreparedInputs implements AutoCloseable {
                         ? "No student ZIPs inside " + source + ". For one student ZIP, place it in a submissions folder."
                         : "No submission files in " + source);
             }
-            RunWorkspace.validateIdentities(submissions);
+            validateIdentities(submissions);
             Roster roster = Roster.load(settings.rosterFile());
             if (settings.rosterFile() != null && roster.size() == 0) {
                 listener.warn("ROSTER_UNAVAILABLE", "Roster " + settings.rosterFile() + " is missing or empty; every student is " + Roster.UNASSIGNED);
@@ -89,6 +89,25 @@ final class PreparedInputs implements AutoCloseable {
 
     private static boolean isFolderOrZip(Path path) {
         return Files.isDirectory(path) || (Files.isRegularFile(path) && isZip(path));
+    }
+
+    private static void validateIdentities(List<Path> submissions) throws IOException {
+        Map<String, Path> identities = new HashMap<>();
+        Map<String, Path> folderNames = new HashMap<>();
+        for (Path submission : submissions) {
+            String name = submission.getFileName().toString();
+            if (Files.isRegularFile(submission) && isZip(submission)) {
+                name = name.replaceFirst("(?i)\\.zip$", "");
+            }
+            String folder = name.toLowerCase(Locale.ROOT).replaceFirst("[. ]+$", "");
+            Path previous = folderNames.putIfAbsent(folder, submission);
+            String identity = name.trim().toLowerCase(Locale.ROOT).replaceFirst("^\\d{4}-\\d{4}-", "");
+            Path sameStudent = identities.putIfAbsent(identity, submission);
+            if (previous != null || sameStudent != null) {
+                throw new IOException("Ambiguous submissions for the same identity or folder: "
+                        + (previous != null ? previous : sameStudent) + " and " + submission);
+            }
+        }
     }
 
     private static Map<String, List<String>> expectedFilesFor(MarkingScheme scheme) {
@@ -154,7 +173,7 @@ final class PreparedInputs implements AutoCloseable {
             }
         }
         if (studentContainer) {
-            RunWorkspace.validateIdentities(submissions);
+            validateIdentities(submissions);
         }
     }
 
@@ -166,16 +185,7 @@ final class PreparedInputs implements AutoCloseable {
                 candidates.add(path);
             }
         }
-        candidates.sort(new Comparator<Path>() {
-            @Override
-            public int compare(Path first, Path second) {
-                int depth = Integer.compare(first.getNameCount(), second.getNameCount());
-                if (depth != 0) {
-                    return depth;
-                }
-                return first.toString().compareTo(second.toString());
-            }
-        });
+        candidates.sort(FileTree.SHALLOWEST_FIRST);
 
         for (Path file : candidates) {
             listener.checkCancelled();
