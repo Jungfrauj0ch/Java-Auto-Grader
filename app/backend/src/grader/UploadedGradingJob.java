@@ -5,7 +5,7 @@ import java.nio.file.Path;
 
 import config.AppConfig;
 
-/** Runs one Javelit upload in a separate JVM. */
+/* Runs one Javelit upload in a separate JVM. */
 public final class UploadedGradingJob {
     private UploadedGradingJob() {
     }

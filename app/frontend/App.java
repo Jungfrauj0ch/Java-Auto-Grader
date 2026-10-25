@@ -122,9 +122,9 @@ public final class App {
             String csv = Files.readString(scores, StandardCharsets.UTF_8);
 
             Jt.success("Grading completed.").use();
-            Jt.html(scoresTable(csv))
-                    .width("stretch")
-                    .use();
+            // Keep about three student rows visible; scroll to see the rest.
+            var resultsTable = Jt.container().height(200).border(false).use();
+            Jt.table(scoresTable(csv)).use(resultsTable);
             Jt.html(downloadLink(csv)).use();
 
             Jt.subheader("Backend Output").use();
@@ -306,121 +306,21 @@ public final class App {
         return files.get(0);
     }
 
-    private static String scoresTable(String csv) {
-        List<List<String>> rows = parseCsv(csv);
-        if (rows.isEmpty()) {
-            return "<p>No results available.</p>";
-        }
+    private static tech.tablesaw.api.Table scoresTable(String csv) {
+        var options = tech.tablesaw.io.csv.CsvReadOptions.builderFromString(csv)
+                .columnTypesToDetect(List.of(tech.tablesaw.api.ColumnType.STRING));
+        var table = tech.tablesaw.api.Table.read().csv(options);
 
-        List<String> header = rows.get(0);
-        List<Integer> columns = new ArrayList<>();
-        columns.add(header.indexOf("username"));
-
-        int penalty = header.indexOf("penalty");
-        columns.add(header.indexOf("section"));
-        for (int i = 2; i < (penalty < 0 ? header.size() : penalty); i++) {
-            if (header.get(i).endsWith(" total")) {
-                columns.add(i);
+        List<String> columns = new ArrayList<>(List.of(
+                "OrgDefinedId", "Username", "Last Name", "First Name", "Email", "section"));
+        for (String name : table.columnNames()) {
+            if (name.endsWith(" total")) {
+                columns.add(name);
             }
         }
-
-        columns.add(header.indexOf("total"));
-        columns.add(header.indexOf("percent"));
-        int flagsColumn = header.indexOf("flags");
-        columns.add(flagsColumn);
-        int statusColumn = header.indexOf("status");
-        if (statusColumn < 0) {
-            return "<p>Scores file is missing a required column.</p>";
-        }
-        for (int column : columns) {
-            if (column < 0) {
-                return "<p>Scores file is missing a required column.</p>";
-            }
-        }
-
-        StringBuilder html = new StringBuilder(
-                "<div style='overflow-x:auto'><table "
-                        + "style='border-collapse:collapse;width:100%'>");
-
-        for (int i = 0; i < rows.size(); i++) {
-            String tag = i == 0 ? "th" : "td";
-            html.append("<tr>");
-
-            List<String> cells = rows.get(i);
-            boolean needsReview = i > 0 && statusColumn < cells.size()
-                    && cells.get(statusColumn).equals("REVIEW");
-            for (int column : columns) {
-                String cell = column < cells.size() ? cells.get(column) : "";
-                String style = "padding:8px;border:1px solid #ccc"
-                        + (needsReview && column == flagsColumn
-                                ? ";background-color:#fecaca;color:#991b1b"
-                                : "");
-                if (column == flagsColumn) {
-                    cell = escapeHtml(cell).replace("\r\n", "<br>")
-                            .replace("\n", "<br>").replace("\r", "<br>");
-                } else {
-                    cell = escapeHtml(cell);
-                }
-                html.append("<").append(tag)
-                        .append(" style='").append(style).append("'>")
-                        .append(cell)
-                        .append("</").append(tag).append(">");
-            }
-
-            html.append("</tr>");
-        }
-
-        return html.append("</table></div>").toString();
-    }
-
-    private static List<List<String>> parseCsv(String csv) {
-        List<List<String>> rows = new ArrayList<>();
-        List<String> row = new ArrayList<>();
-        StringBuilder cell = new StringBuilder();
-        boolean quoted = false;
-
-        for (int i = 0; i < csv.length(); i++) {
-            char c = csv.charAt(i);
-            if (quoted) {
-                if (c == '"' && i + 1 < csv.length() && csv.charAt(i + 1) == '"') {
-                    cell.append('"');
-                    i++;
-                } else if (c == '"') {
-                    quoted = false;
-                } else {
-                    cell.append(c);
-                }
-            } else if (c == '"') {
-                quoted = true;
-            } else if (c == ',') {
-                row.add(cell.toString());
-                cell.setLength(0);
-            } else if (c == '\r' || c == '\n') {
-                row.add(cell.toString());
-                cell.setLength(0);
-                rows.add(List.copyOf(row));
-                row.clear();
-                if (c == '\r' && i + 1 < csv.length() && csv.charAt(i + 1) == '\n') {
-                    i++;
-                }
-            } else {
-                cell.append(c);
-            }
-        }
-
-        if (cell.length() > 0 || !row.isEmpty()) {
-            row.add(cell.toString());
-            rows.add(List.copyOf(row));
-        }
-        return rows;
-    }
-
-    private static String escapeHtml(String value) {
-        return value.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&#39;");
+        columns.addAll(List.of("Calculated Final Grade Numerator",
+                "Calculated Final Grade Denominator", "status", "flags"));
+        return table.selectColumns(columns.toArray(new String[0]));
     }
 
     private static synchronized String downloadLink(String csv)

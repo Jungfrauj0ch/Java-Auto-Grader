@@ -11,7 +11,7 @@ public final class FileChecker {
     private FileChecker() {
     }
 
-    /**
+    /*
      * Finds the folder named folderName that is closest to searchDirectory.
      * Picking the shallowest match keeps the result stable when several exist,
      * e.g. data/Tester-Files is chosen over data/dummy/Tester-Files.

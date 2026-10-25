@@ -10,19 +10,17 @@ import java.nio.file.*;
 import java.util.zip.ZipFile;
 import loader.ZipExtractor;
 
-/** Validates inputs and owns any temporary folders used to extract them. */
+/* Validates inputs and owns any temporary folders used to extract them. */
 final class PreparedInputs implements AutoCloseable {
     final List<Path> submissions;
     final MarkingScheme scheme;
-    final Roster roster;
     final AppConfig config;
     private final Path scratch;
     private boolean retained;
 
-    private PreparedInputs(List<Path> submissions, MarkingScheme scheme, Roster roster, AppConfig config, Path scratch) {
+    private PreparedInputs(List<Path> submissions, MarkingScheme scheme, AppConfig config, Path scratch) {
         this.submissions = List.copyOf(submissions);
         this.scheme = scheme;
-        this.roster = roster;
         this.config = config;
         this.scratch = scratch;
     }
@@ -72,11 +70,7 @@ final class PreparedInputs implements AutoCloseable {
                         : "No submission files in " + source);
             }
             validateIdentities(submissions);
-            Roster roster = Roster.load(settings.rosterFile());
-            if (settings.rosterFile() != null && roster.size() == 0) {
-                listener.warn("ROSTER_UNAVAILABLE", "Roster " + settings.rosterFile() + " is missing or empty; every student is " + Roster.UNASSIGNED);
-            }
-            return new PreparedInputs(submissions, scheme, roster, runConfig, scratch);
+            return new PreparedInputs(submissions, scheme, runConfig, scratch);
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 FileTree.deleteRecursively(scratch);
@@ -101,7 +95,7 @@ final class PreparedInputs implements AutoCloseable {
             }
             String folder = name.toLowerCase(Locale.ROOT).replaceFirst("[. ]+$", "");
             Path previous = folderNames.putIfAbsent(folder, submission);
-            String identity = name.trim().toLowerCase(Locale.ROOT).replaceFirst("^\\d{4}-\\d{4}-", "");
+            String identity = StudentDetails.accountName(name);
             Path sameStudent = identities.putIfAbsent(identity, submission);
             if (previous != null || sameStudent != null) {
                 throw new IOException("Ambiguous submissions for the same identity or folder: "
@@ -208,10 +202,7 @@ final class PreparedInputs implements AutoCloseable {
             throws IOException {
         List<Path> outputs = List.of(canonical(config.workDir()), canonical(config.arrangedDir()),
                 canonical(settings.resultsDir()));
-        List<Path> inputs = new ArrayList<>(List.of(source, testers));
-        if (settings.rosterFile() != null) {
-            inputs.add(canonical(settings.rosterFile()));
-        }
+        List<Path> inputs = List.of(source, testers);
         for (int i = 0; i < outputs.size(); i++) {
             Path output = outputs.get(i);
             if (Files.exists(output) && !Files.isDirectory(output)) {

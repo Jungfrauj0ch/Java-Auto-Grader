@@ -4,7 +4,7 @@ import java.util.*;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Predicate;
 
-/** Human-readable presentation of the same immutable evidence used by CSV and saved-run readers. */
+/* Human-readable presentation of the same immutable evidence used by CSV and saved-run readers. */
 // Counts describe records, not distinct root causes or guessed historical success.
 public final class DiagnosticsFormatter {
     private DiagnosticsFormatter() { }
@@ -26,7 +26,7 @@ public final class DiagnosticsFormatter {
         });
     }
 
-    /** Filtering retains the original entry numbers and evidence paths; totals describe the whole report. */
+    /* Filtering retains the original entry numbers and evidence paths; totals describe the whole report. */
     public static String format(RunDiagnostics report, Predicate<DiagnosticEntry> include) {
         List<Boolean> selected = new ArrayList<>();
         long selectedCount = 0;
@@ -41,7 +41,6 @@ public final class DiagnosticsFormatter {
         field(out, "Attempt", report.attemptId().isEmpty() ? "Unavailable" : report.attemptId());
         field(out, "Saved run", report.runId().isEmpty() ? "None" : report.runId());
         field(out, "Outcome", report.outcome().name());
-        field(out, "Coverage", report.coverage().name());
         field(out, "Started", report.startedAt() == null ? "Unavailable" : report.startedAt().toString());
         field(out, "Finished", report.finishedAt() == null ? "Unavailable" : report.finishedAt().toString());
         field(out, "Source", report.source());
@@ -103,7 +102,7 @@ public final class DiagnosticsFormatter {
         return out.toString();
     }
 
-    /** Full selected-record view, including every captured evidence channel. */
+    /* Full selected-record view, including every captured evidence channel. */
     public static String entryDetails(DiagnosticEntry entry) {
         StringBuilder out = new StringBuilder();
         field(out, "Severity", entry.severity().name());

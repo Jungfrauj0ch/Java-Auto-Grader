@@ -5,7 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 
-/**
+/*
  * Raw CSV encoding and decoding. Cell values, including apostrophes and text
  * that resembles spreadsheet formulas, are preserved without transformation.
  *
@@ -20,7 +20,7 @@ public final class CsvCodec {
     private CsvCodec() {
     }
 
-    /** Reads UTF-8 CSV; malformed CSV is reported with the source path. */
+    /* Reads UTF-8 CSV; malformed CSV is reported with the source path. */
     // UTF-8 input and readable malformed-file errors.
     public static List<List<String>> read(Path file) throws IOException {
         String text = Files.readString(file, StandardCharsets.UTF_8);
@@ -31,12 +31,12 @@ public final class CsvCodec {
         }
     }
 
-    /**
+    /*
      * Parses CSV with LF, CRLF or CR record endings and an optional initial BOM.
      * Quoted fields may contain record endings and doubled double quotes.
      * Empty input has no records; a blank line is one empty cell.
      *
-     * @throws IllegalArgumentException if a quote occurs within an unquoted
+     * IllegalArgumentException: if a quote occurs within an unquoted
      *                                  field, text follows a closing quote, or a
      *                                  quoted field is unfinished
      */
@@ -100,7 +100,7 @@ public final class CsvCodec {
         return List.copyOf(records);
     }
 
-    /** Encodes a record without a terminating newline; null cells become empty. */
+    /* Encodes a record without a terminating newline; null cells become empty. */
     // Raw CSV record encoding without spreadsheet guards.
     public static String row(List<String> values) {
         StringBuilder line = new StringBuilder();
@@ -113,7 +113,7 @@ public final class CsvCodec {
         return line.toString();
     }
 
-    /** Quotes a cell only when CSV syntax requires it; null becomes empty. */
+    /* Quotes a cell only when CSV syntax requires it; null becomes empty. */
     // CSV syntax escaping without changing cell contents.
     public static String escape(String value) {
         if (value == null) {

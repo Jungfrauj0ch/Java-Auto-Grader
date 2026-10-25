@@ -15,113 +15,65 @@ import report.ArrangementReport;
 import validation.ArrangementPipeline;
 import report.diagnostics.RunDiagnostics;
 
-/**
+/*
  * Runs the whole batch: arrange submissions, find testers, run every tester for
  * every student, grade, and save the results.
- *
- * <p>
- * Main controller. It calls each module through its public
- * entry point so modules can be swapped without touching the user interfaces,
- * which only see {@link #run} and {@link PipelineListener}.
+ * Reports progress to the interface through PipelineListener.
  */
 public final class GradingPipeline {
 
     private final AppConfig config;
-    private GraderSettings settings;
+    private final GraderSettings settings;
     private final Path testersOverride;
-    private TestExecutor executor;
-    private final RunPersistence persistence;
+    private final TestExecutor executor;
+    private final ResultStore resultStore;
 
-    /**
-     * @param config          loaded config
-     * @param testersOverride tester folder or .zip to use instead of searching for
-     *                        {@code tester.folder}; null to search
+    /*
+     * config: loaded config
+     * testersOverride: tester folder or .zip to use instead of searching for
+     *                        tester.folder; null to search
      */
     public GradingPipeline(AppConfig config, Path testersOverride) {
-        this(config, testersOverride, null, null);
-    }
-
-    public GradingPipeline(AppConfig config, Path testersOverride,
-            TestExecutor executor, RunPersistence persistence) {
         this.config = Objects.requireNonNull(config);
         this.testersOverride = testersOverride;
-        this.executor = executor;
-        this.persistence = persistence == null ? resultStorePersistence() : persistence;
+        settings = GraderSettings.from(config);
+        executor = new ProcessTestExecutor(settings.runTimeout(), settings.compileTimeout(), settings.maxOutputBytes());
+        resultStore = new ResultStore(settings.resultsDir());
     }
 
-    private RunPersistence resultStorePersistence() {
-        ResultStore store = new ResultStore(settings().resultsDir());
-        return new RunPersistence() {
-            @Override
-            public Path save(GradingRun run, Path report) throws IOException {
-                return store.save(run, report);
-            }
-
-            @Override
-            public Path save(GradingRun run, Path report, RunDiagnostics diagnostics,
-                    Consumer<IOException> postCommitWarning) throws IOException {
-                return store.save(run, report, diagnostics, postCommitWarning);
-            }
-        };
-    }
-
-    public synchronized GraderSettings settings() {
-        if (settings == null) {
-            settings = GraderSettings.from(config);
-        }
-        return settings;
-    }
-
-    private synchronized TestExecutor executor() {
-        if (executor == null) {
-            GraderSettings value = settings();
-            executor = new ProcessTestExecutor(value.runTimeout(), value.compileTimeout(), value.maxOutputBytes());
-        }
-        return executor;
-    }
-
-    /** Outcome of a run: the graded results and the folder they were saved to. */
+    /* Outcome of a run: the graded results and the folder they were saved to. */
     public record Result(GradingRun run, Path savedTo, MarkingScheme scheme, GraderSettings settings,
-            RunDiagnostics diagnostics) {
-        public Result(GradingRun run, Path savedTo, MarkingScheme scheme, GraderSettings settings) {
-            this(run, savedTo, scheme, settings, null);
-        }
-    }
+            RunDiagnostics diagnostics) { }
 
     public Result run(PipelineListener listener) throws IOException {
-        return run(listener, new RunControl());
-    }
-
-    public Result run(PipelineListener listener, RunControl control) throws IOException {
         Objects.requireNonNull(listener);
-        control.start();
 
         DiagnosticCollector diagnostics = new DiagnosticCollector(config.optional("submissions.dir", ""));
-        PipelineEvents events = new PipelineEvents(listener, control, diagnostics);
+        PipelineEvents events = new PipelineEvents(listener, diagnostics);
         RunState state = new RunState();
 
         try {
-            return runBatch(events, control, diagnostics, state);
+            return runBatch(events, diagnostics, state);
         } catch (CancellationException cancelled) {
             state.failure = cancelled;
             state.outcome = PipelineStage.CANCELLED;
             throw cancelled;
         } catch (IOException | RuntimeException problem) {
-            throw contextualFailure(problem, events, control, state);
+            throw contextualFailure(problem, events, state);
         } catch (Error error) {
             state.failure = error;
             throw error;
         } finally {
-            finishRun(state, events, control, diagnostics);
+            finishRun(state, events, diagnostics);
         }
     }
 
-    private Result runBatch(PipelineEvents events, RunControl control, DiagnosticCollector diagnostics,
+    private Result runBatch(PipelineEvents events, DiagnosticCollector diagnostics,
             RunState state) throws IOException {
         events.stage(PipelineStage.PREPARING);
         events.checkCancelled();
 
-        GraderSettings runSettings = settings();
+        GraderSettings runSettings = settings;
         state.prepared = PreparedInputs.prepare(config, runSettings, testersOverride, events);
         state.scheme = state.prepared.scheme;
         state.resultsDirectory = PreparedInputs.canonical(runSettings.resultsDir());
@@ -135,15 +87,13 @@ public final class GradingPipeline {
 
         events.checkCancelled();
         events.stage(PipelineStage.TESTING);
-        List<StudentResult> results = execute(submissions, state.prepared.scheme, state.prepared.roster, events,
-                diagnostics);
+        List<StudentResult> results = execute(submissions, state.prepared.scheme, events, diagnostics);
         events.checkCancelled();
 
         close(state.prepared, events, null);
         state.prepared = null;
         events.checkCancelled();
 
-        control.beginSaving();
         return saveResults(results, runSettings, events, diagnostics, state);
     }
 
@@ -173,12 +123,12 @@ public final class GradingPipeline {
         Consumer<IOException> warningHandler = new Consumer<IOException>() {
             @Override
             public void accept(IOException warning) {
-                state.publicationWarning.set(true);
+                state.publicationWarning = true;
                 events.warn("PUBLICATION_CLEANUP_WARNING",
                         "Grading results were published, but publication cleanup failed: " + warning);
             }
         };
-        Path saved = persistence.save(run, state.workspace.config.reportFile(), publishedDiagnostics, warningHandler);
+        Path saved = resultStore.save(run, state.workspace.config.reportFile(), publishedDiagnostics, warningHandler);
 
         state.savedFolder = saved;
         state.outcome = PipelineStage.COMPLETED;
@@ -189,7 +139,7 @@ public final class GradingPipeline {
                 publishedDiagnostics.withRunId(savedRun.runId()));
     }
 
-    private IOException contextualFailure(Exception problem, PipelineEvents events, RunControl control,
+    private IOException contextualFailure(Exception problem, PipelineEvents events,
             RunState state) {
         if (problem instanceof WorkerCleanupException && state.workspace != null) {
             state.workspace.retain();
@@ -199,7 +149,7 @@ public final class GradingPipeline {
             events.warn("Workers have not stopped; keeping their private workspace: " + state.workspace.work);
         }
 
-        if (!(problem instanceof WorkerCleanupException) && !control.isSaving()
+        if (!(problem instanceof WorkerCleanupException) && events.currentStage() != PipelineStage.SAVING
                 && (events.isCancelled() || Thread.currentThread().isInterrupted())) {
             CancellationException cancelled = new CancellationException("Grading was cancelled");
             cancelled.initCause(problem);
@@ -213,16 +163,15 @@ public final class GradingPipeline {
         return contextual;
     }
 
-    private void finishRun(RunState state, PipelineEvents events, RunControl control,
+    private void finishRun(RunState state, PipelineEvents events,
             DiagnosticCollector diagnostics) {
         boolean cleanupFailed = !close(state.workspace, events, state.failure);
         cleanupFailed |= !close(state.prepared, events, state.failure);
-        control.finish();
         recordFailure(state, events, diagnostics);
         events.stage(state.outcome);
 
         boolean needsAttemptReport = state.outcome != PipelineStage.COMPLETED || cleanupFailed
-                || state.publicationWarning.get() || events.callbackFailures() > state.publishedCallbackFailures;
+                || state.publicationWarning || events.callbackFailures() > state.publishedCallbackFailures;
         if (!needsAttemptReport && state.savedFolder != null) {
             events.diagnosticsSaved(state.savedFolder);
             needsAttemptReport = events.callbackFailures() > state.publishedCallbackFailures;
@@ -282,7 +231,7 @@ public final class GradingPipeline {
         private Path resultsDirectory;
         private Path savedFolder;
         private int publishedCallbackFailures;
-        private final AtomicBoolean publicationWarning = new AtomicBoolean();
+        private boolean publicationWarning;
     }
 
     private static boolean close(AutoCloseable resource, PipelineListener listener, Throwable failure) {
@@ -327,15 +276,15 @@ public final class GradingPipeline {
         return submissions;
     }
 
-    private List<StudentResult> execute(List<Submission> submissions, MarkingScheme scheme, Roster roster,
+    private List<StudentResult> execute(List<Submission> submissions, MarkingScheme scheme,
             PipelineListener listener, DiagnosticCollector diagnostics) throws IOException {
 
         GradingEngine engine = new GradingEngine(scheme);
         List<TesterInfo> specs = scheme.allParts();
         int totalSteps = submissions.size() * specs.size();
-        Progress progress = new Progress();
+        var completedTests = new java.util.concurrent.atomic.AtomicInteger();
 
-        ExecutorService pool = Executors.newFixedThreadPool(settings().threads(), new ThreadFactory() {
+        ExecutorService pool = Executors.newFixedThreadPool(settings.threads(), new ThreadFactory() {
             @Override
             public Thread newThread(Runnable runnable) {
                 Thread t = new Thread(runnable, "grader");
@@ -367,16 +316,16 @@ public final class GradingPipeline {
                             diagnostics.executed(execution, spec);
                             runs.add(execution);
                             listener.checkCancelled();
-                            synchronized (listener) {
-                                listener.progress(progress.nextTest(), totalSteps,
-                                        submission.getUsername() + " " + spec.testerName());
-                            }
+                            listener.progress(completedTests.incrementAndGet(), totalSteps,
+                                    submission.getUsername() + " " + spec.testerName());
                         }
                         listener.checkCancelled();
+                        StudentDetails details = StudentDetails.fromSubmission(submission.getUsername(),
+                                submission.getStudentName(), submission.getStudentEmail(), config.emailDomain());
                         StudentResult result = engine.grade(submission.getUsername(),
-                                roster.sectionOf(submission.getUsername()), runs, submission.getAnomalies());
+                                StudentResult.UNASSIGNED_SECTION, runs, submission.getAnomalies())
+                                .withDetails(details);
                         diagnostics.graded(result);
-                        listener.graded(result, progress.nextStudent(), submissions.size());
                         return result;
                     }
                 }));
@@ -386,7 +335,9 @@ public final class GradingPipeline {
                 listener.checkCancelled();
                 Future<StudentResult> next = completed.poll(100, TimeUnit.MILLISECONDS);
                 if (next != null) {
-                    results.add(next.get());
+                    StudentResult result = next.get();
+                    results.add(result);
+                    listener.graded(result, results.size(), submissions.size());
                 }
             }
             listener.checkCancelled();
@@ -425,7 +376,7 @@ public final class GradingPipeline {
         }
     }
 
-    /**
+    /*
      * Wait for resource owners before any workspace deletion, retaining the
      * caller's interrupt.
      */
@@ -460,19 +411,6 @@ public final class GradingPipeline {
         }
     }
 
-    private static final class Progress {
-        private int completedTests;
-        private int completedStudents;
-
-        synchronized int nextTest() {
-            return ++completedTests;
-        }
-
-        synchronized int nextStudent() {
-            return ++completedStudents;
-        }
-    }
-
     private model.ExecutionResult runOne(Submission submission, TesterInfo spec) {
         String user = submission.getUsername();
         if (submission.getArrangedDir() == null) {
@@ -485,7 +423,7 @@ public final class GradingPipeline {
             }
             return model.ExecutionResult.notRun(user, spec.testerName(), ExecutionStatus.MISSING_SOURCE, reason);
         }
-        return executor().execute(user, submission.getArrangedDir().resolve(spec.question()), spec.testerFile());
+        return executor.execute(user, submission.getArrangedDir().resolve(spec.question()), spec.testerFile());
     }
 
 }

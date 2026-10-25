@@ -3,7 +3,7 @@ package report.diagnostics;
 import java.util.*;
 
 
-/**
+/*
  * An immutable diagnostic. Null optional values mean unavailable, never a
  * successful zero/false.
  */
@@ -35,13 +35,16 @@ public record DiagnosticEntry(String stage, String code, Severity severity, Stri
         if (durationMillis != null && durationMillis < 0) {
             throw new IllegalArgumentException("Diagnostic duration must not be negative");
         }
-        TreeMap<String, String> copied = new TreeMap<>();
-        for (var entry : evidence.entrySet()) {
-            String channel = entry.getKey();
+        Map<String, String> copied = new LinkedHashMap<>();
+        List<String> channels = new ArrayList<>(evidence.keySet());
+        for (String channel : channels) {
             if (channel == null || !channel.matches("[A-Za-z][A-Za-z0-9_.-]*")) {
                 throw new IllegalArgumentException("Evidence channel must be a simple name: " + channel);
             }
-            copied.put(channel, Objects.requireNonNull(entry.getValue(), "evidence contents"));
+        }
+        Collections.sort(channels);
+        for (String channel : channels) {
+            copied.put(channel, Objects.requireNonNull(evidence.get(channel), "evidence contents"));
         }
         evidence = Collections.unmodifiableMap(copied);
     }
@@ -61,7 +64,7 @@ public record DiagnosticEntry(String stage, String code, Severity severity, Stri
                 .outputTruncated(outputTruncated).evidence(evidence);
     }
 
-    /**
+    /*
      * Stable ordering includes evidence, so parallel completion order never changes
      * the saved report.
      */
@@ -163,7 +166,7 @@ public record DiagnosticEntry(String stage, String code, Severity severity, Stri
         private Boolean autoFixed, outputTruncated;
         private Integer exitCode;
         private Long durationMillis;
-        private final Map<String, String> evidence = new TreeMap<>();
+        private final Map<String, String> evidence = new LinkedHashMap<>();
 
         private Builder(String stage, String code, Severity severity) {
             this.stage = stage;

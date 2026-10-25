@@ -3,7 +3,7 @@ package report.scoresheet;
 import java.util.*;
 import java.nio.file.Path;
 
-/** Immutable reconciliation result. Only the exporter can construct a validated preview. */
+/* Immutable reconciliation result. Only the exporter can construct a validated preview. */
 public final class ExportPreview {
     public record Change(int rowNumber, String username, String before, String after) { }
 

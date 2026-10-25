@@ -4,26 +4,26 @@ package grading;
 import java.util.*;
 import model.*;
 
-/**
+/*
  * Converts tester runs into marks for one student.
  *
- * <p>Rules, per sub-question:
- * <ul>
- *   <li><b>Tester finished</b> - the score it printed is used, clamped to [0, max].
+ * Rules, per sub-question:
+ *
+ *   - Tester finished - the score it printed is used, clamped to [0, max].
  *       If that score disagrees with the number of "Passed" lines the part is
- *       flagged for review, since student code can print misleading text.</li>
- *   <li><b>Timed out / crashed / exited early</b> - with partial credit on, each
- *       test that passed before it stopped earns max / testCount; otherwise 0.</li>
- *   <li><b>Compile error / missing file / not run</b> - 0, with the reason recorded.</li>
- * </ul>
+ *       flagged for review, since student code can print misleading text.
+ *   - Timed out / crashed / exited early - with partial credit on, each
+ *       test that passed before it stopped earns max / testCount; otherwise 0.
+ *   - Compile error / missing file / not run - 0, with the reason recorded.
+ *
  * Question marks are the weighted sum of their parts. Configured penalties for
  * submission problems are then deducted from the total, which never goes below 0.
  *
- * <p>The engine holds no per-student state and can grade students in parallel.
+ * The engine holds no per-student state and can grade students in parallel.
  */
 public final class GradingEngine {
 
-    /** Remarks starting with this marker are surfaced as review flags even when the status is normal. */
+    /* Remarks starting with this marker are surfaced as review flags even when the status is normal. */
     static final String REVIEW_PREFIX = "Review: ";
 
     private static final int RAW_OUTPUT_LIMIT = 64 * 1024;
@@ -39,11 +39,11 @@ public final class GradingEngine {
         return scheme;
     }
 
-    /**
-     * @param username   student
-     * @param section    tutorial section, see {@link Roster}
-     * @param executions one result per tester run; testers with no result are marked not graded
-     * @param anomalies  problems found while arranging the submission, used for penalties and flags
+    /*
+     * username: student
+     * section: tutorial section, or StudentResult.UNASSIGNED_SECTION
+     * executions: one result per tester run; testers with no result are marked not graded
+     * anomalies: problems found while arranging the submission, used for penalties and flags
      */
     public StudentResult grade(String username, String section, Collection<ExecutionResult> executions,
             List<Anomaly> anomalies) {
@@ -97,7 +97,7 @@ public final class GradingEngine {
         }
     }
 
-    /** Grades one tester run. Package-private so the self-test can exercise each rule directly. */
+    /* Grades one tester run. Package-private so the self-test can exercise each rule directly. */
     PartResult gradePart(TesterInfo spec, ExecutionResult execution) {
         double max = MarkingScheme.safeMax(spec);
         List<String> remarks = new ArrayList<>();
@@ -199,7 +199,7 @@ public final class GradingEngine {
                 remarks, truncate(raw));
     }
 
-    /** Pads the list with NOT_RUN entries for tests the tester never reached. */
+    /* Pads the list with NOT_RUN entries for tests the tester never reached. */
     private static List<TestCaseResult> withUnreachedTests(List<TestCaseResult> printed, int expectedCount) {
         List<TestCaseResult> all = new ArrayList<>(printed);
         int highestNumber = printed.isEmpty() ? 0 : printed.get(0).number();

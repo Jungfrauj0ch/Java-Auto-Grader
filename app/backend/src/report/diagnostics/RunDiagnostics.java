@@ -3,7 +3,7 @@ package report.diagnostics;
 import java.util.*;
 import java.time.Instant;
 
-/** Captured evidence for one attempt; coverage describes evidence availability, not whether grading passed. */
+/* Captured evidence for one attempt; coverage describes evidence availability, not whether grading passed. */
 // Immutable sorted snapshots have stable reports and explicit legacy limitations.
 public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Coverage coverage,
         Instant startedAt, Instant finishedAt, String source, List<DiagnosticEntry> entries) {
@@ -32,7 +32,7 @@ public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Co
         entries = List.copyOf(sorted);
     }
 
-    /** Old saved runs do not reveal attempt identity or exact instants; do not manufacture them. */
+    /* Old saved runs do not reveal attempt identity or exact instants; do not manufacture them. */
     public static RunDiagnostics unavailable(String runId, String source) {
         return new RunDiagnostics("", runId, Outcome.COMPLETED, Coverage.UNAVAILABLE, null, null, source, List.of());
     }
@@ -59,14 +59,19 @@ public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Co
     }
 
     public Map<String, Long> codeCounts() {
-        Map<String, Long> counts = new TreeMap<>();
+        List<String> codes = new ArrayList<>();
         for (DiagnosticEntry entry : entries) {
-            counts.put(entry.code(), counts.getOrDefault(entry.code(), 0L) + 1);
+            codes.add(entry.code());
+        }
+        Collections.sort(codes);
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (String code : codes) {
+            counts.put(code, counts.getOrDefault(code, 0L) + 1);
         }
         return Collections.unmodifiableMap(counts);
     }
 
-    /** Distinct nonblank student identities mentioned in this report; excludes batch-only messages. */
+    /* Distinct nonblank student identities mentioned in this report; excludes batch-only messages. */
     public Set<String> affectedStudents() {
         Set<String> students = new TreeSet<>();
         for (DiagnosticEntry entry : entries) {

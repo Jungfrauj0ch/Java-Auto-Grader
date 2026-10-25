@@ -6,18 +6,15 @@ import report.diagnostics.DiagnosticEntry.Severity;
 
 final class PipelineEvents implements PipelineListener {
     private final PipelineListener target;
-    private final RunControl control;
     private final DiagnosticCollector diagnostics;
     private PipelineStage stage = PipelineStage.PREPARING;
     private boolean terminal;
     private int progress;
-    private int graded;
     private int callbackFailures;
     private boolean cancellationPollingFailed;
 
-    PipelineEvents(PipelineListener target, RunControl control, DiagnosticCollector diagnostics) {
+    PipelineEvents(PipelineListener target, DiagnosticCollector diagnostics) {
         this.target = target;
-        this.control = control;
         this.diagnostics = diagnostics;
     }
 
@@ -63,9 +60,8 @@ final class PipelineEvents implements PipelineListener {
         if (terminal) {
             return;
         }
-        int count = ++graded;
         try {
-            target.graded(result, count, total);
+            target.graded(result, done, total);
         } catch (RuntimeException failure) {
             recordCallbackFailure(failure);
         }
@@ -85,7 +81,7 @@ final class PipelineEvents implements PipelineListener {
     }
 
     @Override
-    public synchronized void warn(String message) {
+    public void warn(String message) {
         warn("RUN_WARNING", message);
     }
 
@@ -120,9 +116,6 @@ final class PipelineEvents implements PipelineListener {
     // Listener failures must not hide grading errors or disable cancellation.
     @Override
     public synchronized boolean isCancelled() {
-        if (control.isCancellationRequested()) {
-            return true;
-        }
         if (cancellationPollingFailed) {
             return false;
         }
@@ -132,8 +125,8 @@ final class PipelineEvents implements PipelineListener {
             cancellationPollingFailed = true;
             callbackFailures++;
             diagnostics.message(stage.name(), "LISTENER_FAILURE", Severity.WARNING,
-                    "The cancellation polling callback failed; using the run cancellation token: " + failure);
-            return control.isCancellationRequested();
+                    "The cancellation callback failed; thread interruption can still stop grading: " + failure);
+            return false;
         }
     }
 }

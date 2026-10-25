@@ -3,12 +3,12 @@ package grading;
 import java.util.*;
 
 
-/**
+/*
  * Marks for one question, the weighted sum of its parts (Q1 = Q1a + Q1b).
  *
- * @param question question name
- * @param weight   multiplier applied to every part, 1 unless configured
- * @param parts    sub-question results in tester order
+ * question: question name
+ * weight: multiplier applied to every part, 1 unless configured
+ * parts: sub-question results in tester order
  */
 public record QuestionResult(String question, double weight, List<PartResult> parts) {
 
@@ -37,7 +37,7 @@ public record QuestionResult(String question, double weight, List<PartResult> pa
         return max > 0 ? awarded() / max : 0;
     }
 
-    /** True if any part could not be graded normally. */
+    /* True if any part could not be graded normally. */
     public boolean hasProblem() {
         for (PartResult part : parts) {
             if (part.status().isProblem()) {

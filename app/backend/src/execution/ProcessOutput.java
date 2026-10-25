@@ -4,7 +4,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
 
-/** Reads one output stream in the background, retaining only the configured number of bytes. */
+/* Reads one output stream in the background, retaining only the configured number of bytes. */
 final class ProcessOutput {
     private static final int BUFFER_SIZE = 8192;
     // Give the reader up to one second to collect the last output after the process stops.
@@ -55,7 +55,7 @@ final class ProcessOutput {
         return truncated;
     }
 
-    /** Waits for EOF; returns false if output capture had to be interrupted. */
+    /* Waits for EOF; returns false if output capture had to be interrupted. */
     boolean finish() {
         if (reader == null || waitForThread(reader)) {
             return true;

@@ -6,14 +6,14 @@ import java.io.IOException;
 import java.math.*;
 import java.nio.file.Path;
 
-/** Course-template export consumes graded results; it never executes or regrades submissions. */
+/* Course-template export consumes graded results; it never executes or regrades submissions. */
 public final class ScoresheetExporter {
     private static final double EPSILON = 1e-6;
     // MarkMath uses Math.round(value * 100); values beyond this cannot be represented safely.
     private static final double MAX_ROUNDABLE = Long.MAX_VALUE / 100.0;
     private static final String UNKNOWN_MAX = "Review: maximum marks unknown;";
 
-    /** Writes exactly the validated preview; protected directories contain saved grading runs. */
+    /* Writes exactly the validated preview; protected directories contain saved grading runs. */
     // Expose one shared write operation for course exports.
     public void write(ExportPreview preview, Path destination, List<Path> protectedDirectories,
             boolean replaceExisting) throws IOException {

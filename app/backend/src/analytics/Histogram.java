@@ -1,6 +1,6 @@
 package analytics;
 
-/**
+/*
  * Marks grouped into equal-width bins, with the counts a normal distribution of
  * the same mean and standard deviation would predict, for drawing a bell curve
  * over the bars.
@@ -21,11 +21,11 @@ public final class Histogram {
         this.total = total;
     }
 
-    /**
-     * @param values marks to bin
-     * @param lower  left edge of the first bin
-     * @param upper  right edge of the last bin (values equal to it fall in the last bin)
-     * @param bins   number of bins, at least 1
+    /*
+     * values: marks to bin
+     * lower: left edge of the first bin
+     * upper: right edge of the last bin (values equal to it fall in the last bin)
+     * bins: number of bins, at least 1
      */
     public static Histogram of(double[] values, double lower, double upper, int bins) {
         if (bins < 1) {
@@ -68,7 +68,7 @@ public final class Histogram {
         return counts[bin];
     }
 
-    /** Count a normal curve with the class mean and standard deviation predicts for this bin. */
+    /* Count a normal curve with the class mean and standard deviation predicts for this bin. */
     public double expected(int bin) {
         return expected[bin];
     }
@@ -105,12 +105,12 @@ public final class Histogram {
         return max;
     }
 
-    /** "40-50" style label; the last bin is closed on the right. */
+    /* "40-50" style label; the last bin is closed on the right. */
     public String label(int bin) {
         return trim(binStart(bin)) + "-" + trim(binEnd(bin));
     }
 
-    /** Standard normal cumulative distribution, via the Abramowitz-Stegun erf approximation (error &lt; 1.5e-7). */
+    /* Standard normal cumulative distribution, via the Abramowitz-Stegun erf approximation (error < 1.5e-7). */
     public static double normalCdf(double z) {
         return 0.5 * (1 + erf(z / Math.sqrt(2)));
     }

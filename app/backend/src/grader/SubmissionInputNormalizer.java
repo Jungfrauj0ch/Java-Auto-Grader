@@ -5,7 +5,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import filesystem.FileTree;
 
-/** Finds one ZIP or already-extracted folder per student. */
+/* Finds one ZIP or already-extracted folder per student. */
 final class SubmissionInputNormalizer {
     private SubmissionInputNormalizer() {
     }

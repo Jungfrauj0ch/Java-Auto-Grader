@@ -4,13 +4,13 @@ import java.util.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-/**
+/*
  * One grading session: every student's result plus where the submissions came from.
  *
- * @param runId     sortable identifier, e.g. {@code 20261011-213000}
- * @param createdAt when grading finished
- * @param source    description of the input, usually the submissions folder
- * @param students  results sorted by username
+ * runId: sortable identifier, e.g. 20261011-213000
+ * createdAt: when grading finished
+ * source: description of the input, usually the submissions folder
+ * students: results sorted by username
  */
 public record GradingRun(String runId, LocalDateTime createdAt, String source, List<StudentResult> students) {
 
@@ -41,7 +41,7 @@ public record GradingRun(String runId, LocalDateTime createdAt, String source, L
         return Optional.empty();
     }
 
-    /** Sections present in this run, sorted by name. */
+    /* Sections present in this run, sorted by name. */
     public List<String> sections() {
         Set<String> sections = new TreeSet<>();
         for (StudentResult student : students) {
@@ -50,7 +50,7 @@ public record GradingRun(String runId, LocalDateTime createdAt, String source, L
         return List.copyOf(sections);
     }
 
-    /** Question names in marking order, taken from the first student. */
+    /* Question names in marking order, taken from the first student. */
     public List<String> questions() {
         List<String> names = new ArrayList<>();
         if (!students.isEmpty()) {
@@ -61,7 +61,7 @@ public record GradingRun(String runId, LocalDateTime createdAt, String source, L
         return List.copyOf(names);
     }
 
-    /** Part names in marking order, taken from the first student. */
+    /* Part names in marking order, taken from the first student. */
     public List<String> parts() {
         List<String> names = new ArrayList<>();
         if (!students.isEmpty()) {

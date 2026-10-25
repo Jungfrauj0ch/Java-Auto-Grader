@@ -5,14 +5,14 @@ import java.util.function.*;
 
 import grading.*;
 
-/**
+/*
  * Class-wide analytics for a set of graded students: summary statistics, score
  * distribution with a bell curve, per-question difficulty and discrimination,
  * the hardest test cases, rankings, and section comparison.
  */
 public final class ClassAnalytics {
 
-    /** Extreme-group size used for the discrimination index (Kelley's 27%). */
+    /* Extreme-group size used for the discrimination index (Kelley's 27%). */
     private static final double EXTREME_GROUP = 0.27;
     private static final Comparator<StudentResult> BY_TOTAL = new Comparator<StudentResult>() {
         @Override
@@ -22,9 +22,9 @@ public final class ClassAnalytics {
         }
     };
 
-    /**
-     * @param histogramBins number of bins between 0% and 100%
-     * @param passPercent   percentage at or above which a student counts as passing
+    /*
+     * histogramBins: number of bins between 0% and 100%
+     * passPercent: percentage at or above which a student counts as passing
      */
     public record Settings(int histogramBins, double passPercent) {
         public static final Settings DEFAULT = new Settings(10, 50);
@@ -62,9 +62,9 @@ public final class ClassAnalytics {
         this.sections = sections;
     }
 
-    /**
-     * @param all     every graded student
-     * @param section only analyse this section; null or blank for the whole class
+    /*
+     * all: every graded student
+     * section: only analyse this section; null or blank for the whole class
      */
     public static ClassAnalytics compute(List<StudentResult> all, String section, Settings settings) {
         String filter = section == null || section.isBlank() ? null : section;
@@ -75,7 +75,7 @@ public final class ClassAnalytics {
             }
         }
 
-        Map<String, List<Double>> bySection = new TreeMap<>();
+        Map<String, List<Double>> bySection = new HashMap<>();
         for (StudentResult student : all) {
             List<Double> marks = bySection.get(student.section());
             if (marks == null) {
@@ -85,8 +85,10 @@ public final class ClassAnalytics {
             marks.add(student.percent());
         }
         Map<String, Statistics> sectionStats = new LinkedHashMap<>();
-        for (var entry : bySection.entrySet()) {
-            sectionStats.put(entry.getKey(), Statistics.of(entry.getValue()));
+        List<String> sectionNames = new ArrayList<>(bySection.keySet());
+        Collections.sort(sectionNames);
+        for (String name : sectionNames) {
+            sectionStats.put(name, Statistics.of(bySection.get(name)));
         }
 
         return new ClassAnalytics(filter, settings, selected, sectionStats);
@@ -96,7 +98,7 @@ public final class ClassAnalytics {
         return compute(all, null, Settings.DEFAULT);
     }
 
-    /** Section this analysis is limited to, or empty for the whole class. */
+    /* Section this analysis is limited to, or empty for the whole class. */
     public Optional<String> section() {
         return Optional.ofNullable(section);
     }
@@ -121,17 +123,17 @@ public final class ClassAnalytics {
         return maximum;
     }
 
-    /** Statistics of total marks. */
+    /* Statistics of total marks. */
     public Statistics totals() {
         return totals;
     }
 
-    /** Statistics of percentages, comparable across runs with different maximums. */
+    /* Statistics of percentages, comparable across runs with different maximums. */
     public Statistics percents() {
         return percents;
     }
 
-    /** Distribution of percentages with expected bell-curve counts. */
+    /* Distribution of percentages with expected bell-curve counts. */
     public Histogram histogram() {
         return histogram;
     }
@@ -148,12 +150,12 @@ public final class ClassAnalytics {
         return standings;
     }
 
-    /** Percentage statistics for every section, always over the whole class. */
+    /* Percentage statistics for every section, always over the whole class. */
     public Map<String, Statistics> sections() {
         return sections;
     }
 
-    /** Fraction of students at or above the pass percentage. */
+    /* Fraction of students at or above the pass percentage. */
     public double passRate() {
         if (students.isEmpty()) {
             return Double.NaN;
@@ -167,7 +169,7 @@ public final class ClassAnalytics {
         return (double) passed / size();
     }
 
-    /** Students below the pass percentage, weakest first. */
+    /* Students below the pass percentage, weakest first. */
     public List<StudentStanding> atRisk() {
         List<StudentStanding> selected = new ArrayList<>();
         for (StudentStanding standing : standings) {
@@ -184,7 +186,7 @@ public final class ClassAnalytics {
         return List.copyOf(selected);
     }
 
-    /** Students more than two standard deviations from the mean. */
+    /* Students more than two standard deviations from the mean. */
     public List<StudentStanding> outliers() {
         List<StudentStanding> selected = new ArrayList<>();
         for (StudentStanding standing : standings) {
@@ -205,7 +207,7 @@ public final class ClassAnalytics {
         return List.copyOf(selected);
     }
 
-    /** Question with the lowest facility, i.e. the one the class found hardest. */
+    /* Question with the lowest facility, i.e. the one the class found hardest. */
     public Optional<ItemAnalytics> hardestQuestion() {
         ItemAnalytics selected = null;
         for (ItemAnalytics question : questions) {
@@ -228,7 +230,7 @@ public final class ClassAnalytics {
         return Optional.ofNullable(selected);
     }
 
-    /** Test cases with the lowest pass rate, hardest first. */
+    /* Test cases with the lowest pass rate, hardest first. */
     public List<TestCaseStat> hardestTestCases(int limit) {
         if (limit < 0) {
             throw new IllegalArgumentException("limit must not be negative: " + limit);
@@ -251,7 +253,7 @@ public final class ClassAnalytics {
         return List.copyOf(tests.subList(0, Math.min(limit, tests.size())));
     }
 
-    /** Count of each grade status over every part of every student. */
+    /* Count of each grade status over every part of every student. */
     public Map<GradeStatus, Integer> statusTotals() {
         Map<GradeStatus, Integer> totalsByStatus = new EnumMap<>(GradeStatus.class);
         for (ItemAnalytics part : parts) {
@@ -263,7 +265,7 @@ public final class ClassAnalytics {
         return totalsByStatus;
     }
 
-    /** Question-level items; status counts and test cases are pooled from the question's parts. */
+    /* Question-level items; status counts and test cases are pooled from the question's parts. */
     private static List<ItemAnalytics> questionItems(List<StudentResult> students, List<ItemAnalytics> parts) {
         List<ItemAnalytics> items = new ArrayList<>();
         if (students.isEmpty()) {
@@ -309,8 +311,8 @@ public final class ClassAnalytics {
         for (PartResult template : students.get(0).parts()) {
             String name = template.part();
             Map<GradeStatus, Integer> statuses = new EnumMap<>(GradeStatus.class);
-            Map<Integer, int[]> testCounts = new TreeMap<>(); // number -> {attempts, passed}
-            Map<Integer, String> descriptions = new TreeMap<>();
+            Map<Integer, int[]> testCounts = new HashMap<>(); // number -> {attempts, passed}
+            Map<Integer, String> descriptions = new HashMap<>();
 
             for (StudentResult s : students) {
                 Optional<PartResult> selected = s.part(name);
@@ -339,9 +341,10 @@ public final class ClassAnalytics {
             }
 
             List<TestCaseStat> tests = new ArrayList<>();
-            for (var entry : testCounts.entrySet()) {
-                int number = entry.getKey();
-                int[] counts = entry.getValue();
+            List<Integer> testNumbers = new ArrayList<>(testCounts.keySet());
+            Collections.sort(testNumbers);
+            for (int number : testNumbers) {
+                int[] counts = testCounts.get(number);
                 tests.add(new TestCaseStat(name, number, descriptions.getOrDefault(number, ""), counts[0], counts[1]));
             }
 
@@ -375,7 +378,7 @@ public final class ClassAnalytics {
                 discrimination(students, name, isPart, max), full, zero, statuses, tests);
     }
 
-    /** Upper-group facility minus lower-group facility, groups ranked by total mark. */
+    /* Upper-group facility minus lower-group facility, groups ranked by total mark. */
     private static double discrimination(List<StudentResult> students, String name, boolean isPart, double max) {
         if (students.size() < 2 || max <= 0) {
             return Double.NaN;

@@ -3,24 +3,24 @@ package grading;
 import java.util.*;
 import java.util.regex.*;
 
-/**
+/*
  * Turns the text a course tester prints into test cases and a score.
  *
- * <p>The testers follow one convention:
- * <pre>
+ * The testers follow one convention:
+ *
  * Test 1: getIsogramWords([alice, ben, cathy])
  * Expected  :|[alice, ben, cathy]|
  * Actual    :|[alice, ben, cathy]|
- * Passed                      (or "Failed", "Failed -&gt; Exception", "Failed -&gt; reason")
+ * Passed                      (or "Failed", "Failed -> Exception", "Failed -> reason")
  * -------------------------------------------------------
  * ...
  * 3.0                         (total score, last line, printed after every test ran)
- * </pre>
+ *
  * Anything else, such as debug prints from the student's own code, is ignored.
  * A test that printed its header but no verdict (the tester was killed or crashed
- * mid-test) is recorded as {@link TestOutcome#NOT_RUN}.
+ * mid-test) is recorded as TestOutcome.NOT_RUN.
  *
- * <p>Instances are stateless and safe to share between threads.
+ * Instances are stateless and safe to share between threads.
  */
 public final class TesterOutputParser {
 
@@ -103,8 +103,8 @@ public final class TesterOutputParser {
         return new TesterOutput(cases, reported);
     }
 
-    /**
-     * Reads a {@code |value|} that may span several lines (multi-line toString output).
+    /*
+     * Reads a |value| that may span several lines (multi-line toString output).
      * If the closing pipe never appears, only the first line is kept.
      */
     private static Piped readPiped(String[] lines, int start, int end, String firstLine) {

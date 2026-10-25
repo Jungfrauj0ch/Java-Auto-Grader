@@ -4,22 +4,16 @@ import grading.StudentResult;
 import java.nio.file.Path;
 import java.util.concurrent.CancellationException;
 
-/**
- * Progress callbacks from {@link GradingPipeline}. Methods may be called from
- * worker threads, so implementations must be thread-safe.
+/*
+ * Progress updates from GradingPipeline. Callbacks are delivered one at a time.
  */
 public interface PipelineListener {
 
-    /** Typed stage callback; existing text listeners remain compatible. */
+    /* A new stage started, such as arranging submissions. */
     default void stage(PipelineStage stage) {
-        stage(stage.displayName());
     }
 
-    /** A new stage started, e.g. "Arranging submissions". */
-    default void stage(String name) {
-    }
-
-    /** {@code done} of {@code total} steps in the current stage are finished. */
+    /* done of total steps in the current stage are finished. */
     default void progress(int done, int total, String message) {
     }
 
@@ -29,21 +23,21 @@ public interface PipelineListener {
     default void warn(String message) {
     }
 
-    /** A stable diagnostic code; old UI listeners still receive the readable message. */
+    /* A stable diagnostic code; old UI listeners still receive the readable message. */
     default void warn(String code, String message) {
         warn(message);
     }
 
-    /** A completed report folder, including diagnostic-only failed/cancelled attempts. */
+    /* A completed report folder, including diagnostic-only failed/cancelled attempts. */
     default void diagnosticsSaved(Path folder) {
         log("Diagnostics saved to " + folder.toAbsolutePath());
     }
 
-    /** A student finished grading. */
+    /* A student finished grading. */
     default void graded(StudentResult result, int done, int total) {
     }
 
-    /** Polled between steps; return true to stop the run. */
+    /* Polled between steps; return true to stop the run. */
     default boolean isCancelled() {
         return false;
     }

@@ -11,7 +11,7 @@ import java.nio.file.*;
 import java.security.*;
 import java.time.Instant;
 
-/** Strict, versioned diagnostics artifacts. The caller owns staging, cleanup and atomic publication. */
+/* Strict, versioned diagnostics artifacts. The caller owns staging, cleanup and atomic publication. */
 // Preserve bounded original evidence, reversible CSV values and artifact associations.
 public final class DiagnosticsIO {
     public static final String SCHEMA_VERSION = "1";
@@ -27,7 +27,7 @@ public final class DiagnosticsIO {
 
     private DiagnosticsIO() { }
 
-    /** Creates new artifacts only; never overwrites files in a saved run or cleans a caller-owned folder. */
+    /* Creates new artifacts only; never overwrites files in a saved run or cleans a caller-owned folder. */
     public static void write(RunDiagnostics report, Path directory) throws IOException {
         Files.createDirectories(directory);
         Path root = directory.toRealPath();
@@ -36,7 +36,7 @@ public final class DiagnosticsIO {
                 throw new IOException("Diagnostic artifact already exists: " + root.resolve(name));
             }
         }
-        Map<String, byte[]> artifacts = new TreeMap<>();
+        Map<String, byte[]> artifacts = new LinkedHashMap<>();
         List<String> rows = new ArrayList<>();
         rows.add(CsvCodec.row(HEADER));
         for (int i = 0; i < report.entries().size(); i++) {
@@ -78,7 +78,7 @@ public final class DiagnosticsIO {
         Files.write(metadataFile, utf8(properties.toString()), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
     }
 
-    /** Checks hashes, byte sizes, row counts, evidence ownership and the generated text before returning a model. */
+    /* Checks hashes, byte sizes, row counts, evidence ownership and the generated text before returning a model. */
     public static RunDiagnostics read(Path directory) throws IOException {
         try {
             return readChecked(directory);
@@ -141,7 +141,7 @@ public final class DiagnosticsIO {
             if (cells.size() != HEADER.size() || !cells.get(0).equals(Integer.toString(row))) {
                 throw new IOException("Invalid diagnostic CSV record " + row);
             }
-            Map<String, String> evidence = new TreeMap<>();
+            Map<String, String> evidence = new LinkedHashMap<>();
             if (!cells.get(16).isEmpty()) {
                 String previousChannel = "";
                 String[] refs = cells.get(16).split("\n", -1);
@@ -173,14 +173,17 @@ public final class DiagnosticsIO {
                 RunDiagnostics.Coverage.valueOf(required(meta, "coverage")), instant(meta, "started.at"),
                 instant(meta, "finished.at"), required(meta, "source"), entries);
         if (!report.entries().equals(entries)) { throw new IOException("Diagnostic records are not in canonical order"); }
-        if (!Files.readString(artifacts.get(TEXT_FILE), StandardCharsets.UTF_8).equals(DiagnosticsFormatter.format(report))) {
+        String savedText = Files.readString(artifacts.get(TEXT_FILE), StandardCharsets.UTF_8);
+        // Older reports included this availability label as well as the explanatory sentence.
+        savedText = savedText.replace("\nCoverage: " + report.coverage().name() + "\n", "\n");
+        if (!savedText.equals(DiagnosticsFormatter.format(report))) {
             throw new IOException("Diagnostic text report does not match its structured records");
         }
         return report;
     }
 
     private static Map<String, String> metadata(RunDiagnostics report, int artifacts) {
-        Map<String, String> result = new TreeMap<>();
+        Map<String, String> result = new LinkedHashMap<>();
         result.put("schema.version", SCHEMA_VERSION);
         result.put("attempt.id", report.attemptId());
         result.put("run.id", report.runId());
@@ -194,7 +197,7 @@ public final class DiagnosticsIO {
         return result;
     }
 
-    /** Reject aliases and traversal even when a junction/symlink points back inside the report. */
+    /* Reject aliases and traversal even when a junction/symlink points back inside the report. */
     private static Path requireOwnedPath(Path root, String relative, boolean file) throws IOException {
         Path candidate = root.resolve(relative).normalize();
         if (!candidate.startsWith(root) || candidate.equals(root)) { throw new IOException("Unsafe diagnostic path: " + relative); }
@@ -311,7 +314,7 @@ public final class DiagnosticsIO {
 
     private static final class UniqueProperties extends Properties {
         private static final long serialVersionUID = 1L;
-        @Override public synchronized Object put(Object key, Object value) {
+        @Override public Object put(Object key, Object value) {
             if (containsKey(key)) { throw new IllegalArgumentException("Duplicate diagnostic metadata field: " + key); }
             return super.put(key, value);
         }

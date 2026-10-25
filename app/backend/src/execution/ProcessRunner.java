@@ -10,7 +10,10 @@ import java.util.function.BiConsumer;
 
 import model.ProcessEvidence;
 
-/** Starts a command, collects its output, and stops it when its time limit expires. */
+/*
+ * Starts a command, collects its output, and stops it when its time limit
+ * expires.
+ */
 public class ProcessRunner {
     private static final int NO_EXIT_CODE = -1;
     private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(25);
@@ -48,8 +51,9 @@ public class ProcessRunner {
         return run(command, workingDir, null);
     }
 
-    /**
-     * Runs a command and notifies an optional observer after cleanup, even if the command fails.
+    /*
+     * Runs a command and notifies an optional observer after cleanup, even if the
+     * command fails.
      * Interruption cancels the run; launch and cleanup errors abort grading.
      */
     // Simplified execution flow while preserving timeouts and cleanup.
@@ -102,7 +106,8 @@ public class ProcessRunner {
 
                     if (!stopped) {
                         throw new IllegalStateException(
-                                "Could not stop the subprocess within the cleanup deadline (PID " + process.pid() + ")");
+                                "Could not stop the subprocess within the cleanup deadline (PID " + process.pid()
+                                        + ")");
                     }
                     if (captureIncomplete) {
                         throw new IllegalStateException(
@@ -145,7 +150,10 @@ public class ProcessRunner {
         return result;
     }
 
-    /** Records child processes while waiting, including children whose parent exits first. */
+    /*
+     * Records child processes while waiting, including children whose parent exits
+     * first.
+     */
     private boolean waitForExit(Process process, Set<ProcessHandle> children) throws InterruptedException {
         long start = System.nanoTime();
         while (true) {
@@ -165,7 +173,9 @@ public class ProcessRunner {
         }
     }
 
-    /** Stops the program and its children, even when grading has been interrupted. */
+    /*
+     * Stops the program and its children, even when grading has been interrupted.
+     */
     private static boolean stopAndWait(Process process, Set<ProcessHandle> children) {
         boolean interrupted = Thread.interrupted();
         long start = System.nanoTime();

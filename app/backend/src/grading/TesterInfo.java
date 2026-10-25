@@ -6,15 +6,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.regex.*;
 
-/**
+/*
  * What the grading engine knows about one tester before any student is run.
  *
- * @param testerName tester class name, e.g. {@code Q1aTester}
- * @param part       sub-question it grades, e.g. {@code Q1a}
- * @param question   question the part belongs to, e.g. {@code Q1}
- * @param testerFile tester source file
- * @param testCount  number of test cases found in the source (0 if unknown)
- * @param maxMarks   marks available, from the source or a config override (NaN if unknown)
+ * testerName: tester class name, e.g. Q1aTester
+ * part: sub-question it grades, e.g. Q1a
+ * question: question the part belongs to, e.g. Q1
+ * testerFile: tester source file
+ * testCount: number of test cases found in the source (0 if unknown)
+ * maxMarks: marks available, from the source or a config override (NaN if unknown)
  */
 public record TesterInfo(
         String testerName,
@@ -24,7 +24,7 @@ public record TesterInfo(
         int testCount,
         double maxMarks) {
 
-    /** Marks one passed test case is worth, assuming every test carries equal weight. */
+    /* Marks one passed test case is worth, assuming every test carries equal weight. */
     public double marksPerTest() {
         return testCount > 0 && !Double.isNaN(maxMarks) ? maxMarks / testCount : 1.0;
     }
@@ -34,7 +34,7 @@ public record TesterInfo(
     }
 }
 
-/** Reads a tester source file to find its question, test count and maximum marks. */
+/* Reads a tester source file to find its question, test count and maximum marks. */
 final class TesterInfoReader {
 
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);

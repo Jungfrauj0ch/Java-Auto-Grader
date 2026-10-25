@@ -11,7 +11,7 @@ import java.util.regex.*;
 import filesystem.FileTree;
 import model.*;
 
-/**
+/*
  * Adapts the execution module to the grading engine's result contract. Each
  * tester is compiled and run through ProcessRunner in an isolated scratch
  * folder.
@@ -77,7 +77,7 @@ public class ProcessTestExecutor implements TestExecutor {
                 compilation.outputTruncated(), List.of());
     }
 
-    /** The student class the tester extends, e.g. Q1a for Q1aTester extends Q1a. */
+    /* The student class the tester extends, e.g. Q1a for Q1aTester extends Q1a. */
     private static String requiredSource(Path testerFile) throws IOException {
         Matcher m = SUPERCLASS.matcher(Files.readString(testerFile, StandardCharsets.UTF_8));
         return m.find() ? m.group(1) : null;
@@ -118,7 +118,7 @@ public class ProcessTestExecutor implements TestExecutor {
         return compileRunner.run(command, workingDirectory);
     }
 
-    /**
+    /*
      * Diagnostics name files relative to the question folder instead of the scratch
      * directory.
      */

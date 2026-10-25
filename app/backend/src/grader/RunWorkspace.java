@@ -7,7 +7,7 @@ import java.nio.file.*;
 import config.AppConfig;
 import filesystem.FileTree;
 
-/** Owns the extraction and arrangement folders for one grading run. */
+/* Owns the extraction and arrangement folders for one grading run. */
 final class RunWorkspace implements AutoCloseable {
     final AppConfig config;
     final Path work;
@@ -53,7 +53,7 @@ final class RunWorkspace implements AutoCloseable {
         }
     }
 
-    /** Keeps the workspace until its owner has finished reading results or stopping workers. */
+    /* Keeps the workspace until its owner has finished reading results or stopping workers. */
     void retain() {
         retained = true;
     }

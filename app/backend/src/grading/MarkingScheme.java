@@ -7,27 +7,27 @@ import java.nio.file.Path;
 import config.AppConfig;
 import model.AnomalyType;
 
-/**
+/*
  * The rules for turning test results into marks: which testers make up each
  * question, how much each is worth, and how failures and structural problems
  * are treated.
  *
- * <p>
+ *
  * Config keys (all optional):
- * <ul>
- * <li>{@code grading.max.<part>} - marks for a tester, overriding what its
- * source says</li>
- * <li>{@code grading.weight.<question>} - multiplier for a question in the
- * total (default 1)</li>
- * <li>{@code grading.partial.credit} - when a tester times out or crashes,
+ *
+ * - grading.max.<part> - marks for a tester, overriding what its
+ * source says
+ * - grading.weight.<question> - multiplier for a question in the
+ * total (default 1)
+ * - grading.partial.credit - when a tester times out or crashes,
  * credit the tests
  * that passed before it stopped (default true); otherwise the part scores
- * 0</li>
- * <li>{@code grading.penalty.<ANOMALY_TYPE>} - marks deducted per occurrence of
+ * 0
+ * - grading.penalty.<ANOMALY_TYPE> - marks deducted per occurrence of
  * a
- * submission problem, e.g. {@code grading.penalty.MISSING_HEADER=0.5} (default
- * 0)</li>
- * </ul>
+ * submission problem, e.g. grading.penalty.MISSING_HEADER=0.5 (default
+ * 0)
+ *
  */
 public final class MarkingScheme {
 
@@ -48,9 +48,9 @@ public final class MarkingScheme {
         this.partialCredit = partialCredit;
     }
 
-    /**
+    /*
      * Builds the scheme from tester files and the config. Questions follow the
-     * {@code questions} order in the config; testers for unlisted questions are
+     * questions order in the config; testers for unlisted questions are
      * appended in name order.
      */
     public static MarkingScheme build(List<Path> testerFiles, AppConfig config) throws IOException {
@@ -85,7 +85,7 @@ public final class MarkingScheme {
         return of(specs, questionOrder, weights, penalties, partial);
     }
 
-    /** Assembles a scheme from tester details and marking rules. */
+    /* Assembles a scheme from tester details and marking rules. */
     public static MarkingScheme of(List<TesterInfo> specs, List<String> questionOrder,
             Map<String, Double> weights, Map<AnomalyType, Double> penalties, boolean partialCredit) {
 
@@ -151,7 +151,7 @@ public final class MarkingScheme {
         return partialCredit;
     }
 
-    /** Total marks available across every question, after weights. */
+    /* Total marks available across every question, after weights. */
     public double maxTotal() {
         double total = 0;
         for (Map.Entry<String, List<TesterInfo>> entry : partsByQuestion.entrySet()) {
@@ -164,7 +164,7 @@ public final class MarkingScheme {
         return MarkMath.round(total);
     }
 
-    /** Parts whose maximum could not be worked out and has no config override. */
+    /* Parts whose maximum could not be worked out and has no config override. */
     public List<TesterInfo> partsWithUnknownMax() {
         List<TesterInfo> unknown = new ArrayList<>();
         for (TesterInfo part : allParts()) {

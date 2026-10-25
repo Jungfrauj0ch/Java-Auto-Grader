@@ -5,9 +5,9 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 
-/** Shared operations for listing and safely removing filesystem trees. */
+/* Shared operations for listing and safely removing filesystem trees. */
 public final class FileTree {
-    /** Orders paths by depth, then by their text for a stable tie-break. */
+    /* Orders paths by depth, then by their text for a stable tie-break. */
     public static final Comparator<Path> SHALLOWEST_FIRST = new Comparator<Path>() {
         @Override
         public int compare(Path first, Path second) {
@@ -22,7 +22,7 @@ public final class FileTree {
     private FileTree() {
     }
 
-    /** All paths in traversal order, without following symbolic links. */
+    /* All paths in traversal order, without following symbolic links. */
     public static List<Path> walk(Path root) throws IOException {
         List<Path> paths = new ArrayList<>();
         Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
@@ -39,7 +39,7 @@ public final class FileTree {
         return paths;
     }
 
-    /** Immediate children in directory iteration order. */
+    /* Immediate children in directory iteration order. */
     public static List<Path> list(Path directory) throws IOException {
         List<Path> paths = new ArrayList<>();
         try (DirectoryStream<Path> children = Files.newDirectoryStream(directory)) {
@@ -50,7 +50,7 @@ public final class FileTree {
         return paths;
     }
 
-    /**
+    /*
      * Deletes a file, directory, or symbolic link and all entries below a
      * directory.
      */

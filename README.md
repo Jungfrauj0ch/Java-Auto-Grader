@@ -21,6 +21,24 @@ Open the local URL printed by Javelit. In the browser:
 3. Click **Run Batch Grading**.
 4. Review the results and click **Download scores.csv**.
 
+The CSV begins with `OrgDefinedId`, `Username`, `Last Name`, `First Name`, `Email`,
+`Calculated Final Grade Numerator`, and `Calculated Final Grade Denominator`.
+The numerator is the earned mark after penalties; the denominator is the maximum mark.
+Question and part marks, section, and review details follow these columns.
+Names and emails are read from `Name:` and `Email ID:` (or `Email:`) comments in the
+submitted Java files, before missing headers are filled in. Email IDs are completed with the
+configured `email.domain`, replacing any domain in the header. Missing names are derived from the submission username and placed
+in `Last Name`. Missing emails use the username, without a term prefix, plus `email.domain`.
+For example, `2023-2024-jing.lim.2021` gives `jing lim` and `jing.lim.2021@computing.smu.edu.sg`.
+Exported usernames use the account name with a leading `#`: `2023-2024-chee.teo.2022.zip`
+becomes `#chee.teo.2022`. The upload's academic-year prefix is removed before grading.
+`OrgDefinedId` is an application-generated UUID based on the account name. It stays the same
+across runs and academic-year prefixes; it is not a school-issued ID.
+Sections use `Unassigned`, as section details are not supplied.
+The complete `Name:` value goes into `First Name`; `Last Name` stays blank for names from source comments.
+The results appear in a native Javelit table with question totals and review details.
+The table shows about three rows at a time; scroll down inside it to see the remaining students.
+
 Tester files must end with the configured suffix, normally `Tester.java`,
 for example `Q1aTester.java`. Selecting a folder with no matching tester
 source files shows **Upload the correct tester folders**.
@@ -59,7 +77,7 @@ Edit `app/backend/config/app.properties` to change the grading settings.
 | `execution.threads` | Number of students graded concurrently |
 | `work.dir` | Default backend work root; uploaded runs use temporary storage |
 | `arranged.dir` | Default arranged-copy root; uploaded runs use temporary storage |
-| `roster.file` | Optional CSV mapping usernames to tutorial sections |
+| `email.domain` | Domain for exported email addresses, such as `computing.smu.edu.sg` (leading `@` is optional) |
 | `grading.partial.credit` | Whether completed passing tests can earn marks after a timeout or crash |
 
 Maximum marks are read from tester source files when possible. Optional
@@ -90,7 +108,7 @@ app/
   frontend/App.java       Javelit web interface
   backend/
     src/                  Backend Java source
-    config/               Properties and roster files
+    config/               Grading properties
     classes/              Generated backend classes
 data/                     Sample submissions and testers
 output/                   Generated workspaces and grading results

@@ -79,7 +79,8 @@ public final class AppConfig {
     }
 
     public String emailDomain() {
-        return required("email.domain");
+        String domain = required("email.domain");
+        return domain.startsWith("@") ? domain.substring(1) : domain;
     }
 
     public int headerScanLines() {
@@ -98,13 +99,13 @@ public final class AppConfig {
         return Map.copyOf(filesByQuestion);
     }
 
-    /** Value for an optional key, or {@code defaultValue} when it is absent or blank. */
+    /* Value for an optional key, or defaultValue when it is absent or blank. */
     public String optional(String key, String defaultValue) {
         String value = props.getProperty(key);
         return value == null || value.isBlank() ? defaultValue : value.trim();
     }
 
-    /** Copies the configuration once and applies the settings for the current run. */
+    /* Copies the configuration once and applies the settings for the current run. */
     public AppConfig with(Map<String, String> settings) {
         Properties copy = new Properties();
         copy.putAll(props);
@@ -112,7 +113,7 @@ public final class AppConfig {
         return new AppConfig(copy);
     }
 
-    /** Uses the uploaded tester suite as the source of required question files for this run. */
+    /* Uses the uploaded tester suite as the source of required question files for this run. */
     public AppConfig withExpectedFiles(Map<String, List<String>> expectedFiles) {
         Map<String, String> settings = new LinkedHashMap<>();
         settings.put("questions", String.join(",", expectedFiles.keySet()));
@@ -141,7 +142,7 @@ public final class AppConfig {
         return value.trim();
     }
 
-    /** Reads a positive whole-number setting or returns the supplied default. */
+    /* Reads a positive whole-number setting or returns the supplied default. */
     public int positiveInt(String key, int fallback) {
         String value = optional(key, Integer.toString(fallback));
         try {

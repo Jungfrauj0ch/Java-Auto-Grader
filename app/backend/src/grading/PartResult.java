@@ -3,18 +3,18 @@ package grading;
 import java.util.*;
 
 
-/**
+/*
  * Marks for one sub-question (one tester), e.g. Q1a.
  *
- * @param part       sub-question, e.g. {@code Q1a}
- * @param question   question it belongs to, e.g. {@code Q1}
- * @param testerName tester that produced it
- * @param maxMarks   marks available
- * @param awarded    marks given, already clamped to [0, maxMarks]
- * @param status     how it was graded
- * @param testCases  every test case, including ones that never ran
- * @param remarks    human-readable notes explaining the mark
- * @param rawOutput  tester output kept for review (may be truncated)
+ * part: sub-question, e.g. Q1a
+ * question: question it belongs to, e.g. Q1
+ * testerName: tester that produced it
+ * maxMarks: marks available
+ * awarded: marks given, already clamped to [0, maxMarks]
+ * status: how it was graded
+ * testCases: every test case, including ones that never ran
+ * remarks: human-readable notes explaining the mark
+ * rawOutput: tester output kept for review (may be truncated)
  */
 public record PartResult(
         String part,
@@ -47,7 +47,7 @@ public record PartResult(
         return testCases.size();
     }
 
-    /** Fraction of the available marks earned, 0..1. */
+    /* Fraction of the available marks earned, 0..1. */
     public double fraction() {
         return maxMarks > 0 ? awarded / maxMarks : 0;
     }

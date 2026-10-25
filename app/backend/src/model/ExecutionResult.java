@@ -3,20 +3,20 @@ package model;
 import java.util.*;
 
 
-/**
+/*
  * Everything the grading engine needs to know about one tester run against one
  * student's question folder.
  *
- * @param username        student the run belongs to
- * @param testerName      tester class name, e.g. {@code Q1aTester}
- * @param status          how the run ended
- * @param exitCode        process exit code, or -1 when no process was started or it was killed
- * @param stdout          everything the tester printed to standard output
- * @param stderr          standard error, or the reason the tester was not run
- * @param compilerOutput  javac diagnostics, empty when compilation succeeded
- * @param durationMillis  wall-clock time spent compiling and running
- * @param outputTruncated true when stdout/stderr hit the output cap and were cut short
- * @param evidence        separate bounded process evidence; empty for legacy or unstarted executions
+ * username: student the run belongs to
+ * testerName: tester class name, e.g. Q1aTester
+ * status: how the run ended
+ * exitCode: process exit code, or -1 when no process was started or it was killed
+ * stdout: everything the tester printed to standard output
+ * stderr: standard error, or the reason the tester was not run
+ * compilerOutput: javac diagnostics, empty when compilation succeeded
+ * durationMillis: wall-clock time spent compiling and running
+ * outputTruncated: true when stdout/stderr hit the output cap and were cut short
+ * evidence: separate bounded process evidence; empty for legacy or unstarted executions
  */
 public record ExecutionResult(
         String username,
@@ -44,7 +44,7 @@ public record ExecutionResult(
                 durationMillis, outputTruncated, List.of());
     }
 
-    /** A result for a tester that never started, e.g. because the question folder is missing. */
+    /* A result for a tester that never started, e.g. because the question folder is missing. */
     public static ExecutionResult notRun(String username, String testerName, ExecutionStatus status, String reason) {
         return new ExecutionResult(username, testerName, status, -1, "", reason, "", 0, false);
     }

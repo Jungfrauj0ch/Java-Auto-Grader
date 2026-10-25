@@ -6,7 +6,7 @@ import java.nio.file.Path;
 
 import csv.CsvCodec;
 
-/**
+/*
  * Legacy grading CSV format: raw CSV syntax plus reversible spreadsheet guards.
  * Raw CSV syntax with the spreadsheet guards used by saved grading results.
  */
@@ -40,7 +40,7 @@ final class Csv {
         return !safe.equals(value) ? "\"" + safe.replace("\"", "\"\"") + "\"" : CsvCodec.escape(value);
     }
 
-    /** Reverses the guard added by {@link #escape}. */
+    /* Reverses the guard added by escape. */
     static String unescapeFormula(String value) {
         return value.length() > 1 && value.charAt(0) == '\''
                 && (FORMULA_CHARS.indexOf(value.charAt(1)) >= 0 || value.charAt(1) == '\'')
