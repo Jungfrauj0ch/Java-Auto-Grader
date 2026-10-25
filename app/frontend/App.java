@@ -20,7 +20,6 @@ public final class App {
     private static final Path ROOT = Path.of("").toAbsolutePath();
     private static final Path CLASSES = ROOT.resolve("app/backend/classes");
     private static final Path CONFIG = ROOT.resolve("app/backend/config/app.properties");
-    private static final Path OUTPUT = ROOT.resolve("output/ui-runs");
 
     private static final String TESTER_FOLDER = "Tester-Files";
     private static final AtomicReference<byte[]> LATEST_CSV = new AtomicReference<>(new byte[0]);
@@ -97,10 +96,9 @@ public final class App {
             return;
         }
 
+        Path run = null;
         try {
-            Path run = Files.createTempDirectory(
-                    Files.createDirectories(OUTPUT),
-                    "run-");
+            run = Files.createTempDirectory("autograder-ui-");
 
             Path submissionDir = Files.createDirectories(run.resolve("submissions"));
             Path testerDir = Files.createDirectories(
@@ -132,7 +130,34 @@ public final class App {
 
         } catch (IOException e) {
             Jt.error("Grading failed: " + e.getMessage()).use();
+        } finally {
+            if (run != null) {
+                try {
+                    deleteRun(run);
+                } catch (IOException e) {
+                    Jt.warning("Could not remove temporary grading files: " + e.getMessage()).use();
+                }
+            }
         }
+    }
+
+    private static void deleteRun(Path run) throws IOException {
+        Files.walkFileTree(run, new SimpleFileVisitor<Path>() {
+            @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attributes)
+                    throws IOException {
+                Files.delete(file);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override public FileVisitResult postVisitDirectory(Path directory, IOException failure)
+                    throws IOException {
+                if (failure != null) {
+                    throw failure;
+                }
+                Files.delete(directory);
+                return FileVisitResult.CONTINUE;
+            }
+        });
     }
 
     private static void saveFiles(List<JtUploadedFile> uploads, Path directory)
@@ -191,19 +216,23 @@ public final class App {
                 .redirectOutput(logFile.toFile())
                 .start();
 
-        if (!process.waitFor(2, TimeUnit.MINUTES)) {
-            process.destroyForcibly();
-            process.waitFor();
-            throw new IOException("Backend timed out. See " + logFile);
+        try {
+            if (!process.waitFor(2, TimeUnit.MINUTES)) {
+                throw new IOException("Backend timed out.");
+            }
+
+            String log = Files.readString(logFile, StandardCharsets.UTF_8);
+
+            if (process.exitValue() != 0) {
+                throw new IOException("Backend failed:\n" + log);
+            }
+
+            return log;
+        } finally {
+            if (process.isAlive()) {
+                process.destroyForcibly().onExit().join();
+            }
         }
-
-        String log = Files.readString(logFile, StandardCharsets.UTF_8);
-
-        if (process.exitValue() != 0) {
-            throw new IOException("Backend failed:\n" + log);
-        }
-
-        return log;
     }
 
     private static Path findScores(Path results) throws IOException {
