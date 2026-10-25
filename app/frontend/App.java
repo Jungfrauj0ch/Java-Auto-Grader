@@ -23,6 +23,8 @@ public final class App {
 
     private static final String TESTER_FOLDER = "Tester-Files";
     private static final AtomicReference<byte[]> LATEST_CSV = new AtomicReference<>(new byte[0]);
+    // Folder of the latest plagiarism report, served at /plagiarism/.
+    private static final AtomicReference<Path> LATEST_REPORT = new AtomicReference<>();
 
     private static HttpServer downloadServer;
 
@@ -52,9 +54,35 @@ public final class App {
         Jt.divider("grading-divider").use();
         Jt.header("Grading Results").use();
 
+        boolean checkPlagiarism = Jt.toggle("Check for plagiarism")
+                .value(true)
+                .help("After grading, compare every pair of students' code for each question.")
+                .use();
+
         if (Jt.button("Run Batch Grading").use()) {
-            grade(submissions, testers);
+            // Shows a spinner with the current step, so it is clear the click was received.
+            JtContainer progress = Jt.empty().use();
+            try {
+                grade(submissions, testers, checkPlagiarism, progress);
+            } finally {
+                Jt.html("").use(progress);
+            }
         }
+    }
+
+    // Replaces the progress placeholder with a spinner and a short message.
+    private static void showBusy(JtContainer progress, String message) {
+        Jt.html("""
+                <div class="busy"><span class="spinner"></span><span>%s</span></div>
+                <style>
+                  .busy { display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+                          border-radius: 8px; background: rgba(47, 95, 208, 0.08); font-size: 15px; }
+                  .spinner { flex: none; width: 18px; height: 18px; border-radius: 50%%;
+                             border: 3px solid rgba(47, 95, 208, 0.25); border-top-color: #2f5fd0;
+                             animation: spin 0.8s linear infinite; }
+                  @keyframes spin { to { transform: rotate(360deg); } }
+                </style>
+                """.formatted(message)).use(progress);
     }
 
     private static List<JtUploadedFile> remember(
@@ -85,7 +113,9 @@ public final class App {
 
     private static void grade(
             List<JtUploadedFile> submissions,
-            List<JtUploadedFile> testers) {
+            List<JtUploadedFile> testers,
+            boolean checkPlagiarism,
+            JtContainer progress) {
 
         if (submissions.isEmpty()) {
             Jt.warning("Upload student submissions first.").use();
@@ -104,6 +134,7 @@ public final class App {
                 return;
             }
 
+            showBusy(progress, "Preparing the uploaded files…");
             run = Files.createTempDirectory("autograder-ui-");
 
             Path submissionDir = Files.createDirectories(run.resolve("submissions"));
@@ -115,6 +146,8 @@ public final class App {
 
             compileBackend();
 
+            showBusy(progress, "Grading " + countZips(submissions)
+                    + " submission(s)… this can take a minute.");
             Path resultsDir = run.resolve("results");
             String log = runBackend(submissionDir, testerDir, resultsDir, run);
 
@@ -126,6 +159,12 @@ public final class App {
             var resultsTable = Jt.container().height(200).border(false).use();
             Jt.table(scoresTable(csv)).use(resultsTable);
             Jt.html(downloadLink(csv)).use();
+
+            // Runs before the finally block below deletes the arranged submissions.
+            if (checkPlagiarism) {
+                showBusy(progress, "Checking for plagiarism…");
+                showPlagiarism(run);
+            }
 
             Jt.subheader("Backend Output").use();
             Jt.code(log).use();
@@ -150,6 +189,17 @@ public final class App {
                 }
             }
         }
+    }
+
+    private static int countZips(List<JtUploadedFile> uploads) {
+        int count = 0;
+        for (JtUploadedFile upload : uploads) {
+            String name = upload.filename();
+            if (name != null && name.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static String configuredTesterSuffix() throws IOException {
@@ -229,14 +279,21 @@ public final class App {
             Path submissions, Path testers, Path results, Path run)
             throws IOException, InterruptedException {
 
-        Path logFile = run.resolve("backend.log");
+        return runJob(run.resolve("backend.log"), "grader.UploadedGradingJob",
+                CONFIG.toString(), submissions.toString(), testers.toString(), results.toString());
+    }
+
+    // Runs a backend main class in its own JVM and returns its output.
+    private static String runJob(Path logFile, String mainClass, String... arguments)
+            throws IOException, InterruptedException {
 
         String java = ProcessHandle.current()
                 .info().command().orElse("java");
 
-        Process process = new ProcessBuilder(
-                java, "-cp", CLASSES.toString(), "grader.UploadedGradingJob",
-                CONFIG.toString(), submissions.toString(), testers.toString(), results.toString())
+        List<String> command = new ArrayList<>(List.of(java, "-cp", CLASSES.toString(), mainClass));
+        command.addAll(List.of(arguments));
+
+        Process process = new ProcessBuilder(command)
                 .directory(ROOT.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(logFile.toFile())
@@ -323,41 +380,119 @@ public final class App {
         return table.selectColumns(columns.toArray(new String[0]));
     }
 
-    private static synchronized String downloadLink(String csv)
-            throws IOException {
+    // Compares students' code with the backend plagiarism job and links to its report.
+    // A failure here is shown as a warning; the grades above are already complete.
+    private static void showPlagiarism(Path run) throws InterruptedException {
+        Jt.subheader("Plagiarism Check").use();
+        try {
+            String log = runJob(run.resolve("plagiarism.log"), "plagiarism.PlagiarismJob",
+                    CONFIG.toString(), run.resolve("arranged").toString());
+            Path report = reportFolder(log);
+            String csv = Files.readString(report.resolve("pairs.csv"), StandardCharsets.UTF_8);
 
-        LATEST_CSV.set(csv.getBytes(StandardCharsets.UTF_8));
+            var flagged = flaggedPairsTable(csv);
+            if (flagged.rowCount() == 0) {
+                Jt.success("No pair of students reached the similarity threshold.").use();
+            } else {
+                Jt.warning(flagged.rowCount() + " pair(s) of students have very similar code. "
+                        + "Open the report to compare them side by side before drawing conclusions.").use();
+                Jt.table(flagged).use();
+            }
+            Jt.html(reportLink(report)).use();
 
-        if (downloadServer == null) {
-            downloadServer = HttpServer.create(
-                    new InetSocketAddress("127.0.0.1", 0), 0);
-
-            downloadServer.createContext("/scores.csv", new com.sun.net.httpserver.HttpHandler() {
-                @Override
-                public void handle(com.sun.net.httpserver.HttpExchange exchange) throws IOException {
-                    byte[] content = LATEST_CSV.get();
-
-                    exchange.getResponseHeaders().set(
-                            "Content-Type", "text/csv; charset=UTF-8");
-                    exchange.getResponseHeaders().set(
-                            "Content-Disposition",
-                            "attachment; filename=\"scores.csv\"");
-
-                    exchange.sendResponseHeaders(200, content.length);
-
-                    try (OutputStream output = exchange.getResponseBody()) {
-                        output.write(content);
-                    } finally {
-                        exchange.close();
-                    }
-                }
-            });
-
-            downloadServer.start();
+        } catch (BackendFailure e) {
+            Jt.warning("The plagiarism check could not be completed. The grades above are not affected.").use();
+            Jt.code(e.log).use();
+        } catch (IOException e) {
+            Jt.warning("The plagiarism check could not be completed: " + e.getMessage()).use();
         }
+    }
 
-        return "<a href='http://127.0.0.1:"
-                + downloadServer.getAddress().getPort()
+    // The job's last "Report: <folder>" line.
+    private static Path reportFolder(String log) throws IOException {
+        String prefix = "Report: ";
+        String[] lines = log.split("\\R");
+        for (int i = lines.length - 1; i >= 0; i--) {
+            if (lines[i].startsWith(prefix)) {
+                return Path.of(lines[i].substring(prefix.length()).trim());
+            }
+        }
+        throw new IOException("The plagiarism job did not say where it wrote its report.");
+    }
+
+    private static tech.tablesaw.api.Table flaggedPairsTable(String csv) {
+        var options = tech.tablesaw.io.csv.CsvReadOptions.builderFromString(csv)
+                .columnTypesToDetect(List.of(tech.tablesaw.api.ColumnType.STRING));
+        var pairs = tech.tablesaw.api.Table.read().csv(options);
+        var flagged = pairs.where(pairs.stringColumn("flagged").isEqualTo("true"));
+
+        var table = flagged.selectColumns("question", "student_a", "student_b", "similarity", "overlap");
+        table.column("question").setName("Question");
+        table.column("student_a").setName("Student A");
+        table.column("student_b").setName("Student B");
+        table.column("similarity").setName("Similarity");
+        table.column("overlap").setName("Overlap");
+        return table;
+    }
+
+    private static String downloadLink(String csv) throws IOException {
+        LATEST_CSV.set(csv.getBytes(StandardCharsets.UTF_8));
+        return "<a href='http://127.0.0.1:" + localServer().getAddress().getPort()
                 + "/scores.csv'>Download scores.csv</a>";
+    }
+
+    private static String reportLink(Path report) throws IOException {
+        LATEST_REPORT.set(report.toAbsolutePath().normalize());
+        return "<a href='http://127.0.0.1:" + localServer().getAddress().getPort()
+                + "/plagiarism/index.html' target='_blank'>Open the full plagiarism report</a>";
+    }
+
+    // One local server for downloads: /scores.csv and the files of the latest plagiarism report.
+    private static synchronized HttpServer localServer() throws IOException {
+        if (downloadServer != null) {
+            return downloadServer;
+        }
+        downloadServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+
+        downloadServer.createContext("/scores.csv", new com.sun.net.httpserver.HttpHandler() {
+            @Override
+            public void handle(com.sun.net.httpserver.HttpExchange exchange) throws IOException {
+                exchange.getResponseHeaders().set(
+                        "Content-Disposition", "attachment; filename=\"scores.csv\"");
+                send(exchange, 200, "text/csv; charset=UTF-8", LATEST_CSV.get());
+            }
+        });
+
+        downloadServer.createContext("/plagiarism/", new com.sun.net.httpserver.HttpHandler() {
+            @Override
+            public void handle(com.sun.net.httpserver.HttpExchange exchange) throws IOException {
+                Path report = LATEST_REPORT.get();
+                String name = exchange.getRequestURI().getPath().substring("/plagiarism/".length());
+                Path file = report == null ? null : report.resolve(name).normalize();
+
+                // Only files directly inside the report folder, e.g. index.html or pair-3.html.
+                if (file == null || !report.equals(file.getParent()) || !Files.isRegularFile(file)) {
+                    send(exchange, 404, "text/plain; charset=UTF-8",
+                            "Report not found. Run grading again.".getBytes(StandardCharsets.UTF_8));
+                    return;
+                }
+                String type = name.endsWith(".csv") ? "text/csv; charset=UTF-8" : "text/html; charset=UTF-8";
+                send(exchange, 200, type, Files.readAllBytes(file));
+            }
+        });
+
+        downloadServer.start();
+        return downloadServer;
+    }
+
+    private static void send(com.sun.net.httpserver.HttpExchange exchange, int status, String contentType,
+            byte[] content) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", contentType);
+        exchange.sendResponseHeaders(status, content.length);
+        try (OutputStream output = exchange.getResponseBody()) {
+            output.write(content);
+        } finally {
+            exchange.close();
+        }
     }
 }

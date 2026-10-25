@@ -64,6 +64,24 @@ Uploaded files, temporary results, and the job log are deleted after the run
 finishes, including failed runs. Working copies and arranged submissions also
 live inside that temporary run folder and are removed by the same cleanup.
 
+## Plagiarism check
+
+With **Check for plagiarism** turned on (the default), the web interface runs
+`plagiarism.PlagiarismJob` after grading, before the arranged submissions are
+deleted. It compares every pair of students for each question:
+
+- Code is tokenized with identifiers, literals, comments and layout ignored, so
+  renaming variables or rewording comments does not hide copying.
+- Runs of tokens are hashed and sampled with winnowing (the algorithm behind MOSS).
+  Starter code in `plagiarism.template.dir` is ignored.
+- Similarity is the share of the smaller answer found in the other. Pairs at or
+  above `plagiarism.threshold` are listed under **Plagiarism Check**.
+
+**Open the full plagiarism report** shows every listed pair, with a side-by-side
+page per pair that highlights the matching blocks. Reports are kept in
+`plagiarism.dir` (default `output/plagiarism/<timestamp>/`), with a `pairs.csv`
+next to the pages. A high score is a reason to look, not proof of copying.
+
 ## Configuration
 
 Edit `app/backend/config/app.properties` to change the grading settings.
@@ -79,6 +97,9 @@ Edit `app/backend/config/app.properties` to change the grading settings.
 | `arranged.dir` | Default arranged-copy root; uploaded runs use temporary storage |
 | `email.domain` | Domain for exported email addresses, such as `computing.smu.edu.sg` (leading `@` is optional) |
 | `grading.partial.credit` | Whether completed passing tests can earn marks after a timeout or crash |
+| `plagiarism.threshold` | Similarity percentage at which a pair of students is flagged |
+| `plagiarism.template.dir` | Starter code to ignore in the plagiarism check (`none` to turn off) |
+| `plagiarism.dir` | Where plagiarism reports are kept |
 
 Maximum marks are read from tester source files when possible. Optional
 `grading.max.<part>`, `grading.weight.<question>`, and
@@ -99,6 +120,7 @@ its testers. The properties file must still contain valid `questions` and
 | `execution` | Eileen | Compiler/tester processes, timeouts, and output collection |
 | `grading`, `analytics` | Kellysia | Marking rules, result storage, and class statistics |
 | `grader`, `config`, `report` | Tristan | Upload job, pipeline, settings, and reports |
+| `plagiarism` | Eileen | Code-similarity check and side-by-side HTML report |
 | `model`, `csv` | Shared | Submission/execution data and CSV handling |
 
 ## Project structure
