@@ -12,7 +12,8 @@ import config.AppConfig;
  * @param kgram       tokens per fingerprint; smaller finds shorter matches but more noise
  * @param window      winnowing window; any shared run of {@code kgram + window - 1} tokens is found
  * @param threshold   similarity percentage at or above which a pair is flagged
- * @param minTokens   documents with fewer tokens are not compared, so empty work is not "100% similar"
+ * @param minTokens   answers where the student wrote fewer tokens than this, not counting starter code,
+ *                    are not compared, so unattempted work is not "100% similar"
  * @param top         pairs listed per question even when below the threshold
  * @param templateDir starter code with one folder per question, ignored in every student; null for none
  */

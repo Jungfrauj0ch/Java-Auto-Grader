@@ -3,6 +3,7 @@ package plagiarism;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -68,17 +69,40 @@ public final class SimilarityChecker {
         return new SimilarityReport(arranged, settings, compared, skipped, reported);
     }
 
-    /** Every student's answer that is long enough to compare, with starter code removed. */
+    /**
+     * Every student's answer with starter code removed. Answers where the student wrote fewer than
+     * {@code minTokens} tokens of their own are left out, so an unattempted question is not compared.
+     */
     private List<SourceDocument> answers(List<Path> students, String question) throws IOException {
         Set<Long> starterCode = starterHashes(question);
         List<SourceDocument> answers = new ArrayList<>();
         for (Path student : students) {
             SourceDocument answer = loader.load(student.getFileName().toString(), question, student.resolve(question));
-            if (answer != null && answer.tokenCount() >= settings.minTokens()) {
+            if (answer != null && ownTokenCount(answer, starterCode) >= settings.minTokens()) {
                 answers.add(answer.without(starterCode));
             }
         }
         return answers;
+    }
+
+    /** Tokens the student wrote themselves: every token that is not inside a run of starter code. */
+    private int ownTokenCount(SourceDocument answer, Set<Long> starterCode) {
+        int own = 0;
+        for (SourceDocument.SourceFile file : answer.files()) {
+            long[] kgrams = fingerprinter.kgramHashes(file.tokens());
+            boolean[] fromStarter = new boolean[file.tokens().size()];
+            for (int start = 0; start < kgrams.length; start++) {
+                if (starterCode.contains(kgrams[start])) {
+                    Arrays.fill(fromStarter, start, start + settings.kgram(), true);
+                }
+            }
+            for (boolean starter : fromStarter) {
+                if (!starter) {
+                    own++;
+                }
+            }
+        }
+        return own;
     }
 
     /** Every k-gram hash of the starter code for this question; empty when there is no template. */

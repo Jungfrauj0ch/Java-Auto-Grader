@@ -269,6 +269,15 @@ public final class PlagiarismSelfTest {
 
             SimilarityReport with = new SimilarityChecker(settings(template), "Tester.java").check(arranged, List.of("Q1"));
             check("starter code is ignored with a template", with.pairs().isEmpty());
+
+            // Starter code plus a one-line addition: far fewer than 50 tokens of the student's own.
+            write(arranged, "cara.ng.2024", "Q1", "Q1a.java",
+                    ORIGINAL.replace("public class Q1a {", "public class Q1a {\n    static int count = 0;"));
+            SimilarityReport counted = new SimilarityChecker(settings(template), "Tester.java").check(arranged, List.of("Q1"));
+            check("unattempted answers are skipped with a template",
+                    counted.compared().get("Q1") == 1 && counted.skipped().get("Q1") == 2);
+            SimilarityReport noTemplate = new SimilarityChecker(settings(null), "Tester.java").check(arranged, List.of("Q1"));
+            check("every answer counts as written without a template", noTemplate.compared().get("Q1") == 3);
         } finally {
             FileTree.deleteRecursively(root);
         }
