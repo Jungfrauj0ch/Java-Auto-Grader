@@ -30,7 +30,6 @@ public interface TestExecutor {
     // AI-assisted with Codex: preserve lambda/test-executor compatibility while exposing diagnostics.
     default model.ExecutionResult execute(String username, Path questionDir, Path testerFile,
             Consumer<ProcessEvidence> observer) {
-        Objects.requireNonNull(observer, "observer");
         model.ExecutionResult result = execute(username, questionDir, testerFile);
         result.evidence().forEach(observer);
         return result;

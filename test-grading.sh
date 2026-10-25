@@ -10,14 +10,13 @@ rm -f test-sources.txt
 # AI-assisted with Codex: each test has its own JVM; stop on the first failure.
 for test in grading.GradingSelfTest validation.ArrangementSelfTest grading.ResultStoreIntegrityTest grading.ResultStorePublicationTest \
     grading.ResultStoreDiagnosticsTest execution.ExecutionConfigTest execution.ProcessExecutionTest \
-    execution.ExecutionEvidenceTest pipeline.PipelineBoundaryTest \
-    pipeline.PipelinePreflightTest pipeline.PipelineWorkspaceTest pipeline.PipelineLifecycleTest \
-    pipeline.PipelineCancellationTest pipeline.PipelineWorkflowTest pipeline.PipelineDiagnosticsCaptureTest \
-    pipeline.AttemptReportsTest pipeline.PipelineAttemptDiagnosticsTest csv.CsvCodecTest \
+    execution.ExecutionEvidenceTest grader.UploadedGradingJobTest grader.PipelineBoundaryTest \
+    grader.PipelinePreflightTest grader.PipelineWorkspaceTest grader.PipelineLifecycleTest \
+    grader.PipelineCancellationTest grader.PipelineWorkflowTest grader.PipelineDiagnosticsCaptureTest \
+    grader.AttemptReportsTest grader.PipelineAttemptDiagnosticsTest csv.CsvCodecTest \
     report.diagnostics.DiagnosticsModelTest report.diagnostics.DiagnosticsIOTest \
     report.scoresheet.ScoresheetTemplateTest report.scoresheet.ScoresheetReconciliationTest \
-    report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest ui.cli.ScoresheetCliTest \
-    ui.cli.LaunchArgumentsTest ui.cli.DiagnosticsCliTest
+    report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest
 do
     java -cp "$OUT" "$test" || exit "$?"
 done

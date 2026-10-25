@@ -36,7 +36,8 @@ public class TesterRunner {
         List<File> testers = filesWithSuffix(testerFolder, testerSuffix);
 
         for (File tester : testers) {
-            Path questionFolder = studentFolder.resolve(questionName(tester));
+            // Q1aTester.java belongs to question Q1.
+            Path questionFolder = studentFolder.resolve(tester.getName().substring(0, 2));
             if (Files.isDirectory(questionFolder)) {
                 runTest(questionFolder, tester.toPath());
             }
@@ -113,11 +114,6 @@ public class TesterRunner {
                 ? ""
                 : " (partial: only cases that finished before the program stopped)";
         System.out.println("SCORE: " + score.score() + partialNote);
-    }
-
-    private static String questionName(File tester) {
-        // The tester Q1aTester.java belongs to question Q1.
-        return tester.getName().substring(0, 2);
     }
 
     private static List<File> filesWithSuffix(Path folder, String suffix) {

@@ -81,17 +81,15 @@ final class TesterInfoReader {
         Matcher increments = SCORE_INCREMENT.matcher(source);
         while (increments.find()) {
             count++;
-            marks = addIncrement(marks, increments.group(1).trim());
+            String amount = increments.group(1).trim();
+            if (NUMBER.matcher(amount).matches()) {
+                marks += Double.parseDouble(amount);
+            } else {
+                marks = Double.NaN;
+            }
         }
         double maximum = count == 0 ? Double.NaN : marks;
         return new ScoreSummary(count, maximum);
-    }
-
-    private static double addIncrement(double currentTotal, String amount) {
-        if (Double.isNaN(currentTotal) || !NUMBER.matcher(amount).matches()) {
-            return Double.NaN;
-        }
-        return currentTotal + Double.parseDouble(amount);
     }
 
     private record ScoreSummary(int incrementCount, double maximumMarks) { }

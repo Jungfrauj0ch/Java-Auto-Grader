@@ -94,7 +94,7 @@ public final class GradingPipeline {
 
     public Result run(PipelineListener listener, RunControl control) throws IOException {
         Objects.requireNonNull(listener);
-        Objects.requireNonNull(control).start();
+        control.start();
 
         DiagnosticCollector diagnostics = new DiagnosticCollector(config.optional("submissions.dir", ""));
         PipelineEvents events = new PipelineEvents(listener, control, diagnostics);
@@ -152,7 +152,7 @@ public final class GradingPipeline {
         MarkingScheme scheme = prepared.scheme;
         listener.log("Found " + prepared.submissions.size() + " submission(s) in " + config.submissionsDir());
         for (TesterInfo tester : scheme.allParts()) {
-            String maximum = Double.isNaN(tester.maxMarks()) ? "unknown" : fmt(tester.maxMarks());
+            String maximum = Double.isNaN(tester.maxMarks()) ? "unknown" : MarkMath.format(tester.maxMarks());
             listener.log(String.format("  %-6s %-12s %d test(s), %s mark(s)", tester.part(), tester.testerName(),
                     tester.testCount(), maximum));
         }
@@ -160,7 +160,7 @@ public final class GradingPipeline {
             listener.warn("UNKNOWN_MAXIMUM", "Maximum marks for " + tester.part() + " could not be read from "
                     + tester.testerFile().getFileName() + "; set grading.max." + tester.part() + " in the config");
         }
-        listener.log("Marking scheme: " + scheme.allParts().size() + " tester(s), " + fmt(scheme.maxTotal())
+        listener.log("Marking scheme: " + scheme.allParts().size() + " tester(s), " + MarkMath.format(scheme.maxTotal())
                 + " marks in total");
     }
 
@@ -481,10 +481,6 @@ public final class GradingPipeline {
             return model.ExecutionResult.notRun(user, spec.testerName(), ExecutionStatus.MISSING_SOURCE, reason);
         }
         return executor().execute(user, submission.getArrangedDir().resolve(spec.question()), spec.testerFile());
-    }
-
-    private static String fmt(double marks) {
-        return MarkMath.format(marks);
     }
 
 }

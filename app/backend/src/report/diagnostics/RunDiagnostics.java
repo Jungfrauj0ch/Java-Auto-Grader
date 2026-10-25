@@ -27,10 +27,7 @@ public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Co
             throw new IllegalArgumentException("Diagnostic finish time precedes its start");
         }
         source = source == null ? "" : source;
-        List<DiagnosticEntry> sorted = new ArrayList<>();
-        for (DiagnosticEntry entry : Objects.requireNonNull(entries, "entries")) {
-            sorted.add(Objects.requireNonNull(entry, "diagnostic entry"));
-        }
+        List<DiagnosticEntry> sorted = new ArrayList<>(List.copyOf(entries));
         sorted.sort(DiagnosticEntry.ordering());
         entries = List.copyOf(sorted);
     }

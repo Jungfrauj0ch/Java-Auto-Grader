@@ -110,7 +110,7 @@ public final class AppConfig {
         return value == null || value.isBlank() ? defaultValue : value.trim();
     }
 
-    /** A copy of this config with one key replaced, used for command-line overrides. */
+    /** A copy of this config with one setting replaced for the current grading run. */
     public AppConfig with(String key, String value) {
         Properties copy = new Properties();
         copy.putAll(props);

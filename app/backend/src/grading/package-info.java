@@ -11,6 +11,6 @@
  * </ul>
  *
  * Input is {@link model.ExecutionResult} from the execution stage; output feeds analytics, reports,
- * the command-line interface and the Javelit web frontend.
+ * and the Javelit web frontend.
  */
 package grading;

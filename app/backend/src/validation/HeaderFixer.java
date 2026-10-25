@@ -56,9 +56,6 @@ public class HeaderFixer {
     }
 
     private String firstLines(String content) {
-        if (scanLines < 0) {
-            throw new IllegalArgumentException("scanLines must not be negative");
-        }
         String[] lines = content.split("\\r\\n|\\r|\\n", -1);
         int count = lines.length;
         if (lines[count - 1].isEmpty()) {

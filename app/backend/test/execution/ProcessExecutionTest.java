@@ -41,23 +41,43 @@ public final class ProcessExecutionTest {
     private static void runner(Path root) throws Exception {
         check(!new ExecutionResult(0, "", "", false, 1).outputTruncated(),
                 "original five-argument result constructor remains compatible");
-        var regular = new ProcessRunner(Duration.ofSeconds(10), 4096).run(command("streams"), root);
+        List<String> outcomes = new ArrayList<>();
+        List<ExecutionResult> observed = new ArrayList<>();
+        var regular = new ProcessRunner(Duration.ofSeconds(10), 4096).run(command("streams"), root,
+                (outcome, result) -> {
+                    outcomes.add(outcome);
+                    observed.add(result);
+                });
         check(regular.succeeded(), "regular subprocess completes");
         check(regular.stdout().equals("stdout:-1"), "stdout is captured and stdin is closed");
         check(regular.stderr().equals("stderr"), "stderr remains separate");
         check(!regular.outputTruncated(), "small output is complete");
+        check(outcomes.equals(List.of("COMPLETED")) && observed.equals(List.of(regular)),
+                "observer receives the completed result exactly once");
         var noisy = new ProcessRunner(Duration.ofSeconds(10), 4096).run(command("spam"), root);
         check(noisy.succeeded(), "draining continues beyond limit without blocking the child");
         check(noisy.stdout().length() == 4096 && noisy.stderr().length() == 4096,
                 "both streams retain only the configured prefix");
         check(noisy.outputTruncated(), "truncation is explicitly reported");
+        outcomes.clear();
+        observed.clear();
+        IllegalArgumentException observerFailure = new IllegalArgumentException("observer failed");
         try {
             new ProcessRunner(Duration.ofSeconds(1), 4096).run(
-                    List.of(root.resolve("missing-executable").toString()), root);
+                    List.of(root.resolve("missing-executable").toString()), root, (outcome, result) -> {
+                        outcomes.add(outcome);
+                        observed.add(result);
+                        throw observerFailure;
+                    });
             throw new AssertionError("launch infrastructure failure must abort rather than produce student marks");
         } catch (IllegalStateException expected) {
             check(expected.getMessage().contains("Could not launch"),
                     "launch infrastructure failure propagates with a clear message");
+            check(outcomes.equals(List.of("NOT_STARTED")) && observed.size() == 1
+                    && observed.get(0).exitCode() == -1 && observed.get(0).stdout().isEmpty(),
+                    "observer receives empty output when a command cannot start");
+            check(Arrays.asList(expected.getSuppressed()).contains(observerFailure),
+                    "observer failure does not replace the original launch error");
         }
 
         Path parentPid = root.resolve("timeout-parent.pid");
@@ -84,11 +104,17 @@ public final class ProcessExecutionTest {
         Path parentPid = root.resolve("cancel-parent.pid");
         Path childPid = root.resolve("cancel-child.pid");
         AtomicReference<Throwable> failure = new AtomicReference<>();
+        AtomicReference<String> outcome = new AtomicReference<>();
+        AtomicReference<ExecutionResult> observed = new AtomicReference<>();
         AtomicBoolean interruptPreserved = new AtomicBoolean();
         Thread worker = new Thread(() -> {
             try {
                 new ProcessRunner(Duration.ofSeconds(45), 4096)
-                        .run(command("tree", parentPid.toString(), childPid.toString()), root);
+                        .run(command("tree", parentPid.toString(), childPid.toString()), root,
+                                (status, result) -> {
+                                    outcome.set(status);
+                                    observed.set(result);
+                                });
             } catch (Throwable e) {
                 failure.set(e);
                 interruptPreserved.set(Thread.currentThread().isInterrupted());
@@ -104,6 +130,8 @@ public final class ProcessExecutionTest {
         check(!worker.isAlive(), "cancellation returns promptly after cleanup");
         check(failure.get() instanceof CancellationException, "interruption propagates as cancellation");
         check(interruptPreserved.get(), "cancellation preserves caller interrupt status");
+        check("CANCELLED".equals(outcome.get()) && observed.get() != null && !observed.get().timedOut(),
+                "observer receives a cancelled result before cancellation propagates");
         check(stopped(parentPid) && stopped(childPid), "cancelled process tree is stopped before return");
     }
 

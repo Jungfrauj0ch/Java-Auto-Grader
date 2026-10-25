@@ -1,4 +1,4 @@
 /**
- * Components used by the grading workflow and command-line interface.
+ * Components used by the grading workflow and Javelit upload jobs.
  */
 package grader;

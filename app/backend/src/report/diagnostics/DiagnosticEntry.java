@@ -20,7 +20,6 @@ public record DiagnosticEntry(String stage, String code, Severity severity, Stri
 
     public DiagnosticEntry {
         stage = text(stage);
-        code = Objects.requireNonNull(code, "code");
         if (code.isBlank()) {
             throw new IllegalArgumentException("Diagnostic code must not be blank");
         }
@@ -37,7 +36,7 @@ public record DiagnosticEntry(String stage, String code, Severity severity, Stri
             throw new IllegalArgumentException("Diagnostic duration must not be negative");
         }
         TreeMap<String, String> copied = new TreeMap<>();
-        Objects.requireNonNull(evidence, "evidence").forEach((channel, contents) -> {
+        evidence.forEach((channel, contents) -> {
             if (channel == null || !channel.matches("[A-Za-z][A-Za-z0-9_.-]*")) {
                 throw new IllegalArgumentException("Evidence channel must be a simple name: " + channel);
             }

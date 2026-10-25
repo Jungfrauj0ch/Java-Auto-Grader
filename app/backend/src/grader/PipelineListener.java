@@ -6,7 +6,7 @@ import java.util.concurrent.CancellationException;
 
 /**
  * Progress callbacks from {@link GradingPipeline}. Methods may be called from
- * worker threads, so implementations must be thread-safe (the CLI synchronises its printing).
+ * worker threads, so implementations must be thread-safe.
  */
 public interface PipelineListener {
 
@@ -30,10 +30,14 @@ public interface PipelineListener {
     }
 
     /** A stable diagnostic code; old UI listeners still receive the readable message. */
-    default void warn(String code, String message) { warn(message); }
+    default void warn(String code, String message) {
+        warn(message);
+    }
 
     /** A completed report folder, including diagnostic-only failed/cancelled attempts. */
-    default void diagnosticsSaved(Path folder) { log("Diagnostics saved to " + folder.toAbsolutePath()); }
+    default void diagnosticsSaved(Path folder) {
+        log("Diagnostics saved to " + folder.toAbsolutePath());
+    }
 
     /** A student finished grading. */
     default void graded(StudentResult result, int done, int total) {

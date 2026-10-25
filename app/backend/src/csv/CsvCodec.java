@@ -42,7 +42,6 @@ public final class CsvCodec {
      */
     // AI-assisted with Codex: strict CSV parsing while preserving raw cell values.
     public static List<List<String>> parse(String text) {
-        Objects.requireNonNull(text, "text");
         List<List<String>> records = new ArrayList<>();
         List<String> record = new ArrayList<>();
         StringBuilder field = new StringBuilder();
@@ -104,7 +103,6 @@ public final class CsvCodec {
     /** Encodes a record without a terminating newline; null cells become empty. */
     // AI-assisted with Codex: raw CSV record encoding without spreadsheet guards.
     public static String row(List<String> values) {
-        Objects.requireNonNull(values, "values");
         StringBuilder line = new StringBuilder();
         for (int i = 0; i < values.size(); i++) {
             if (i > 0) {

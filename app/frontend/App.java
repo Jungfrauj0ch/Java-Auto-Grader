@@ -98,6 +98,12 @@ public final class App {
 
         Path run = null;
         try {
+            String testerSuffix = configuredTesterSuffix();
+            if (!containsTesterSource(testers, testerSuffix)) {
+                Jt.warning("Upload the correct tester folders").use();
+                return;
+            }
+
             run = Files.createTempDirectory("autograder-ui-");
 
             Path submissionDir = Files.createDirectories(run.resolve("submissions"));
@@ -128,6 +134,11 @@ public final class App {
             Thread.currentThread().interrupt();
             Jt.error("Grading interrupted.").use();
 
+        } catch (BackendFailure e) {
+            Jt.error(e.getMessage()).use();
+            Jt.subheader("Technical details").use();
+            Jt.code(e.log).use();
+
         } catch (IOException e) {
             Jt.error("Grading failed: " + e.getMessage()).use();
         } finally {
@@ -139,6 +150,24 @@ public final class App {
                 }
             }
         }
+    }
+
+    private static String configuredTesterSuffix() throws IOException {
+        Properties settings = new Properties();
+        try (Reader reader = Files.newBufferedReader(CONFIG)) {
+            settings.load(reader);
+        }
+        return settings.getProperty("tester.suffix", "Tester.java").trim();
+    }
+
+    private static boolean containsTesterSource(List<JtUploadedFile> testers, String suffix) {
+        for (JtUploadedFile tester : testers) {
+            String filename = tester.filename();
+            if (filename != null && filename.endsWith(suffix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void deleteRun(Path run) throws IOException {
@@ -206,11 +235,8 @@ public final class App {
                 .info().command().orElse("java");
 
         Process process = new ProcessBuilder(
-                java, "-cp", CLASSES.toString(), "Main", "run",
-                "--config", CONFIG.toString(),
-                "--submissions", submissions.toString(),
-                "--testers", testers.toString(),
-                "--results", results.toString())
+                java, "-cp", CLASSES.toString(), "grader.UploadedGradingJob",
+                CONFIG.toString(), submissions.toString(), testers.toString(), results.toString())
                 .directory(ROOT.toFile())
                 .redirectErrorStream(true)
                 .redirectOutput(logFile.toFile())
@@ -224,7 +250,7 @@ public final class App {
             String log = Files.readString(logFile, StandardCharsets.UTF_8);
 
             if (process.exitValue() != 0) {
-                throw new IOException("Backend failed:\n" + log);
+                throw new BackendFailure(log);
             }
 
             return log;
@@ -233,6 +259,27 @@ public final class App {
                 process.destroyForcibly().onExit().join();
             }
         }
+    }
+
+    private static final class BackendFailure extends IOException {
+        private final String log;
+
+        BackendFailure(String log) {
+            super(gradingFailureMessage(log));
+            this.log = log;
+        }
+    }
+
+    private static String gradingFailureMessage(String log) {
+        if (log.contains("No *") && log.contains(" files in ")) {
+            return "No tester source files were found in the uploaded tester folder. "
+                    + "Choose the folder containing your tester source files and try again.";
+        }
+        if (log.contains("No submission files in ")) {
+            return "No student submissions were found in the uploaded folder. "
+                    + "Choose the folder containing your student submissions and try again.";
+        }
+        return "Grading could not be completed. See the technical details below for the cause.";
     }
 
     private static Path findScores(Path results) throws IOException {

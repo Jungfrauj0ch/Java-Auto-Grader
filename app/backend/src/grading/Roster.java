@@ -52,14 +52,12 @@ public final class Roster {
         if (exact != null) {
             return exact;
         }
-        String match = null;
         for (Map.Entry<String, String> entry : sections.entrySet()) {
             if (key.endsWith("-" + entry.getKey())) {
-                match = entry.getValue();
-                break;
+                return entry.getValue();
             }
         }
-        return match == null ? UNASSIGNED : match;
+        return UNASSIGNED;
     }
 
     public int size() {

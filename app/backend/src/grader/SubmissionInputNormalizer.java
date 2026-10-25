@@ -11,9 +11,10 @@ final class SubmissionInputNormalizer {
     }
 
     static List<Path> findSubmissions(Path source, Collection<String> questions) throws IOException {
-        List<Path> extractedRoots = findExtractedRoots(source, questions);
+        List<Path> paths = FileTree.walk(source);
+        List<Path> extractedRoots = findExtractedRoots(paths, questions);
         List<Path> submissions = new ArrayList<>(extractedRoots);
-        for (Path path : FileTree.walk(source)) {
+        for (Path path : paths) {
             if (Files.isRegularFile(path) && PreparedInputs.isZip(path) && !isWithin(path, extractedRoots)) {
                 submissions.add(path);
             }
@@ -22,13 +23,13 @@ final class SubmissionInputNormalizer {
         return List.copyOf(submissions);
     }
 
-    private static List<Path> findExtractedRoots(Path source, Collection<String> questions) throws IOException {
+    private static List<Path> findExtractedRoots(List<Path> paths, Collection<String> questions) throws IOException {
         Set<String> expected = new HashSet<>();
         for (String question : questions) {
             expected.add(normalizedName(question));
         }
         List<Path> candidates = new ArrayList<>();
-        for (Path path : FileTree.walk(source)) {
+        for (Path path : paths) {
             if (Files.isDirectory(path)) {
                 candidates.add(path);
             }
@@ -36,7 +37,7 @@ final class SubmissionInputNormalizer {
         candidates.sort(Comparator.comparingInt(Path::getNameCount).thenComparing(Path::toString));
         List<Path> roots = new ArrayList<>();
         for (Path directory : candidates) {
-            if (hasQuestionFolder(directory, expected) && !isWithin(directory, roots)) {
+            if (!isWithin(directory, roots) && hasQuestionFolder(directory, expected)) {
                 roots.add(directory);
             }
         }

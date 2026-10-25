@@ -96,7 +96,7 @@ public final class DiagnosticsFormatter {
         return out.toString();
     }
 
-    /** Full selected-record view for CLI inspection, including every captured evidence channel. */
+    /** Full selected-record view, including every captured evidence channel. */
     public static String entryDetails(DiagnosticEntry entry) {
         StringBuilder out = new StringBuilder();
         field(out, "Severity", entry.severity().name());
