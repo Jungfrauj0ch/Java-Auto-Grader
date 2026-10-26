@@ -61,6 +61,7 @@ public final class FrontendStateTest {
             check(client.send(HttpRequest.newBuilder(absent).GET().build(), HttpResponse.BodyHandlers.ofString())
                     .statusCode() == 404, "unknown download tokens expose no content");
             checkGeneratedCsvReports(root, client);
+            checkLegacyScoreDownloads(root, client);
             checkMissingReportMetadata(root);
             checkPlagiarismReports(root, client);
 
@@ -115,25 +116,33 @@ public final class FrontendStateTest {
 
     private static void checkScoreSchemas() {
         String course = "\uFEFFOrgDefinedId,Username,Last Name,First Name,Email,Calculated Final Grade Numerator,"
-                + "Calculated Final Grade Denominator,section,Q1 total,penalty,status,flags\n"
-                + "id-1,#amy.tan.2025,,Amy,amy@example.invalid,9,10,G1,9,0,REVIEW,\"<script>bad</script>\nReview manually\"\n"
-                + "id-2,#zoe.lim.2025,,Zoe,zoe@example.invalid,10,10,G2,10,0,OK,\n";
+                + "Calculated Final Grade Denominator,Q1 total,penalty,status,flags\n"
+                + "id-1,#amy.tan.2025,,Amy,amy@example.invalid,9,10,9,0,REVIEW,\"<script>bad</script>\nReview manually\"\n"
+                + "id-2,#zoe.lim.2025,,Zoe,zoe@example.invalid,10,10,10,0,OK,\n";
         check(App.studentNames(course).equals(List.of("amy.tan.2025", "zoe.lim.2025")),
                 "course-format scores with BOM remove the export-only # prefix for AI selection");
         check(App.studentNames("username,total\n#actual-user,1\n").equals(List.of("#actual-user")),
                 "legacy saved usernames preserve a literal leading #");
         String rendered = App.scoresTable(course);
         check(rendered.contains("Calculated Final Grade Numerator") && rendered.contains("Amy")
-                        && rendered.contains("Q1 total") && !rendered.contains("missing a required column"),
-                "new course scores render without requiring removed legacy columns");
+                        && rendered.contains("amy@example.invalid") && rendered.contains("Q1 total")
+                        && !rendered.contains("missing a required column") && !rendered.contains(">section<"),
+                "course scores render student identity and marks without a section column");
         check(!rendered.contains("<script>") && rendered.contains("&lt;script&gt;")
                         && rendered.contains("<br>Review manually") && rendered.contains("#fecaca"),
                 "new score columns retain escaping, multiline flags and review highlights");
         String legacy = "username,section,Q1 total,penalty,total,max,percent,status,flags\n"
                 + "amy,G1,9,0,9,10,90.0,OK,\n";
-        check(App.scoresTable(legacy).contains("percent")
-                        && !App.scoresTable(legacy).contains("missing a required column"),
-                "previous saved scores continue to render with their original percentage column");
+        String legacyRendered = App.scoresTable(legacy);
+        check(legacyRendered.contains("percent") && legacyRendered.contains(">amy<")
+                        && !legacyRendered.contains("missing a required column")
+                        && !legacyRendered.contains(">section<") && !legacyRendered.contains(">G1<"),
+                "previous saved scores retain marks and percentage without displaying saved section assignments");
+        String oldCourse = course.replace("Denominator,Q1 total", "Denominator,section,Q1 total")
+                .replace(",9,10,9,0,REVIEW,", ",9,10,G1,9,0,REVIEW,")
+                .replace(",10,10,10,0,OK,", ",10,10,G2,10,0,OK,");
+        check(App.scoresTable(oldCourse).equals(rendered),
+                "historical course scores ignore their section field and render the same identity and marks");
         check(App.studentNames(course).stream().allMatch(student ->
                         App.aiArguments(Path.of("saved"), "student", student, Path.of("context.txt"), null)
                                 .contains("--student=" + student)),
@@ -230,15 +239,15 @@ public final class FrontendStateTest {
             Files.writeString(run.resolve(original.getKey()), original.getValue(), StandardCharsets.UTF_8);
         }
 
-        List<App.GeneratedCsvReport> reports = App.generatedCsvReports(run);
-        check(reports.stream().map(App.GeneratedCsvReport::filename).toList().equals(List.copyOf(originals.keySet())),
+        List<ui.javelit.ReportFiles.Report> reports = App.generatedCsvReports(run);
+        check(reports.stream().map(ui.javelit.ReportFiles.Report::filename).toList().equals(List.copyOf(originals.keySet())),
                 "generated report downloads include all five files with scores first");
-        for (App.GeneratedCsvReport report : reports) {
+        for (ui.javelit.ReportFiles.Report report : reports) {
             byte[] expected = Files.readAllBytes(run.resolve(report.filename()));
             check(report.available() && report.error().isEmpty()
                             && Arrays.equals(report.content().getBytes(StandardCharsets.UTF_8), expected),
                     report.filename() + " preserves the saved UTF-8 CSV without rewriting formatting");
-            String link = App.downloadLink(report.content(), report.filename(), "text/csv");
+            String link = App.reportDownloadLink(report);
             URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("'>Download")));
             var response = client.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
             check(response.statusCode() == 200 && Arrays.equals(response.body(), expected)
@@ -250,7 +259,7 @@ public final class FrontendStateTest {
         Path otherRun = fixtureRun(root.resolve("generated-reports-two"));
         String otherScores = "username,total\r\nbob,7\r\n";
         Files.writeString(otherRun.resolve("scores.csv"), otherScores, StandardCharsets.UTF_8);
-        App.GeneratedCsvReport other = reportNamed(App.generatedCsvReports(otherRun), "scores.csv");
+        ui.javelit.ReportFiles.Report other = reportNamed(App.generatedCsvReports(otherRun), "scores.csv");
         check(other.available() && other.content().equals(otherScores)
                         && reportNamed(reports, "scores.csv").content().equals(originals.get("scores.csv")),
                 "changing the selected run reads that run's scores without replacing previous report content");
@@ -259,23 +268,75 @@ public final class FrontendStateTest {
         Files.write(run.resolve("tests.csv"), new byte[2 * 1024 * 1024 + 1]);
         Files.delete(run.resolve("parts.csv"));
         Files.createDirectory(run.resolve("parts.csv"));
-        List<App.GeneratedCsvReport> partial = App.generatedCsvReports(run);
-        for (String filename : List.of("diagnostics.csv", "tests.csv", "parts.csv")) {
-            App.GeneratedCsvReport unavailable = reportNamed(partial, filename);
+        List<ui.javelit.ReportFiles.Report> partial = App.generatedCsvReports(run);
+        for (String filename : List.of("diagnostics.csv", "parts.csv")) {
+            ui.javelit.ReportFiles.Report unavailable = reportNamed(partial, filename);
             check(!unavailable.available() && !unavailable.error().isBlank()
                             && (unavailable.content() == null || unavailable.content().isEmpty()),
                     filename + " is reported unavailable rather than offered as a fabricated empty CSV");
         }
-        check(reportNamed(partial, "tests.csv").error().contains("2 MiB"),
-                "an oversized CSV explains the display/download size limit");
+        var large = reportNamed(partial, "tests.csv");
+        check(large.available() && !large.previewAvailable() && large.previewNotice().contains("2 MiB"),
+                "a large report remains downloadable while its preview is bounded");
+        String largeLink = App.reportDownloadLink(large);
+        URI largeUri = URI.create(largeLink.substring(largeLink.indexOf("href='") + 6, largeLink.indexOf("'>Download")));
+        var largeResponse = client.send(HttpRequest.newBuilder(largeUri).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        check(largeResponse.statusCode() == 200 && largeResponse.body().length == 2 * 1024 * 1024 + 1,
+                "the frontend downloads a complete report above the preview limit");
         check(List.of("scores.csv", "arrangement-report.csv").stream().allMatch(filename -> {
-            App.GeneratedCsvReport available = reportNamed(partial, filename);
+            ui.javelit.ReportFiles.Report available = reportNamed(partial, filename);
             return available.available() && available.content().equals(originals.get(filename));
         }), "missing, unreadable and oversized reports do not hide the other saved CSV downloads");
     }
 
-    private static App.GeneratedCsvReport reportNamed(List<App.GeneratedCsvReport> reports, String filename) {
+    private static ui.javelit.ReportFiles.Report reportNamed(List<ui.javelit.ReportFiles.Report> reports, String filename) {
         return reports.stream().filter(report -> report.filename().equals(filename)).findFirst().orElseThrow();
+    }
+
+    private static void checkLegacyScoreDownloads(Path root, HttpClient client) throws Exception {
+        List<String> sources = List.of(
+                "\uFEFFusername,section,Q1 total,penalty,total,max,percent,status,flags\r\n"
+                        + "\"amy, tan\",G1,9.5,0,9.5,10,95.0,REVIEW,\"First line\r\nSecond \"\"quoted\"\" line\"\r\n"
+                        + "'@bob,G2,8,0.5,7.5,10,75.0,REVIEW,'=formula guard\r\n",
+                "OrgDefinedId,Username,Last Name,First Name,Email,Calculated Final Grade Numerator,"
+                        + "Calculated Final Grade Denominator,section,Q1 total,penalty,status,flags\n"
+                        + "id-1,#amy.tan.2025,\"Tan, Jr.\",Amy,amy@example.invalid,9.5,10,G1,9.5,0,OK,\n");
+        for (int example = 0; example < sources.size(); example++) {
+            Path run = fixtureRun(root.resolve("legacy-score-download-" + example));
+            String source = sources.get(example);
+            Path scores = run.resolve("scores.csv");
+            Files.writeString(scores, source, StandardCharsets.UTF_8);
+            ui.javelit.ReportFiles.Report report = reportNamed(App.generatedCsvReports(run), "scores.csv");
+            check(report.available(), "historical score download is available for schema " + example);
+            List<List<String>> originalRows = csv.CsvCodec.parse(source);
+            List<List<String>> downloadedRows = csv.CsvCodec.parse(report.content());
+            int section = originalRows.get(0).indexOf("section");
+            List<List<String>> expected = new java.util.ArrayList<>();
+            for (List<String> row : originalRows) {
+                List<String> withoutSection = new java.util.ArrayList<>(row);
+                withoutSection.remove(section);
+                expected.add(withoutSection);
+            }
+            check(downloadedRows.equals(expected),
+                    "historical score export removes only section and preserves every identity, mark and quoted flag: "
+                            + example);
+            check(Files.readString(scores, StandardCharsets.UTF_8).equals(source),
+                    "historical scores remain unchanged on disk for schema " + example);
+            String link = App.reportDownloadLink(report);
+            URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("'>Download")));
+            var response = client.send(HttpRequest.newBuilder(uri).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            check(response.statusCode() == 200 && response.body().equals(report.content()),
+                    "historical scores download serves the section-free export for schema " + example);
+        }
+        Path malformedRun = fixtureRun(root.resolve("malformed-legacy-score-download"));
+        for (String row : List.of("\"amy,G1,10", "a\"my,G1,10", "\"amy\"extra,G1,10")) {
+            String malformed = "username,section,total\n" + row + "\n";
+            Files.writeString(malformedRun.resolve("scores.csv"), malformed);
+            ui.javelit.ReportFiles.Report report = reportNamed(App.generatedCsvReports(malformedRun), "scores.csv");
+            check(!report.available() && report.error().contains("malformed CSV") && report.content().isEmpty(),
+                    "malformed score quoting is rejected before creating a changed download");
+        }
     }
 
     private static void checkMissingReportMetadata(Path root) throws Exception {
@@ -283,8 +344,8 @@ public final class FrontendStateTest {
         Path versionThree = fixtureRun(root.resolve("reports-version-three"));
         Files.writeString(versionTwo.resolve("run.properties"), "storage.version=2\n");
         Files.writeString(versionThree.resolve("run.properties"), "storage.version=3\n");
-        List<App.GeneratedCsvReport> older = App.generatedCsvReports(versionTwo);
-        List<App.GeneratedCsvReport> current = App.generatedCsvReports(versionThree);
+        List<ui.javelit.ReportFiles.Report> older = App.generatedCsvReports(versionTwo);
+        List<ui.javelit.ReportFiles.Report> current = App.generatedCsvReports(versionThree);
         check(reportNamed(older, "diagnostics.csv").error().contains("not recorded")
                         && reportNamed(current, "diagnostics.csv").error().contains("Expected report is missing"),
                 "missing diagnostics distinguishes older runs from an incomplete current run");
@@ -311,12 +372,13 @@ public final class FrontendStateTest {
             Files.writeString(oversizedScores.resolve(filename), "username,value\namy,example\n");
         }
         Files.write(oversizedScores.resolve("scores.csv"), new byte[2 * 1024 * 1024 + 1]);
-        List<App.GeneratedCsvReport> reports = App.generatedCsvReports(oversizedScores);
-        check(!reportNamed(reports, "scores.csv").available()
-                        && reportNamed(reports, "scores.csv").error().contains("2 MiB")
+        List<ui.javelit.ReportFiles.Report> reports = App.generatedCsvReports(oversizedScores);
+        check(reportNamed(reports, "scores.csv").available()
+                        && !reportNamed(reports, "scores.csv").previewAvailable()
+                        && reportNamed(reports, "scores.csv").previewNotice().contains("2 MiB")
                         && reports.stream().filter(report -> !report.filename().equals("scores.csv"))
-                                .allMatch(App.GeneratedCsvReport::available),
-                "an oversized primary scores file leaves all four supporting reports available");
+                                .allMatch(ui.javelit.ReportFiles.Report::available),
+                "large scores remain downloadable and leave all supporting reports available");
     }
 
     private static Path fixtureRun(Path path) throws IOException {

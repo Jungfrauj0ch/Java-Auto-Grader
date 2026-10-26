@@ -293,6 +293,16 @@ public final class ResultStoreDiagnosticsTest {
     private static void legacyAbsence(Path root) throws IOException {
         ResultStore store = new ResultStore(root);
         Path saved = store.save(run("legacy"));
+        // Older bundles stored scopes in scores.csv, including when metadata was absent.
+        List<List<String>> legacyRows = Csv.read(saved.resolve("scores.csv"));
+        List<String> legacyLines = new ArrayList<>();
+        for (int i = 0; i < legacyRows.size(); i++) {
+            List<String> row = new ArrayList<>(legacyRows.get(i));
+            row.add(i == 0 ? "section" : run("legacy").students().get(i - 1).section());
+            legacyLines.add(Csv.row(row));
+        }
+        Files.write(saved.resolve("scores.csv"), legacyLines, StandardCharsets.UTF_8);
+        editMetadata(saved, meta -> meta.keySet().removeIf(key -> key.toString().startsWith("student.section.")));
         check(metadata(saved).getProperty("storage.version").equals("2"), "old overload still writes v2");
         check(Files.isRegularFile(saved.resolve("raw/legacy/Q1a.txt")), "legacy raw output is present without implying v3 diagnostics");
         for (int mode = 0; mode < 3; mode++) {

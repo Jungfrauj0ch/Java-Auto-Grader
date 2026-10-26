@@ -167,6 +167,14 @@ public final class ResultStore {
                 meta.setProperty("created", run.createdAt().toString());
                 meta.setProperty("source", run.source() == null ? "" : run.source());
                 meta.setProperty("students", String.valueOf(run.students().size()));
+                // Keep explicitly supplied legacy access scopes out of the course scoresheet.
+                for (StudentResult student : run.students()) {
+                    String section = student.section();
+                    if (section != null && !section.isBlank()
+                            && !StudentResult.UNASSIGNED_SECTION.equals(section)) {
+                        meta.setProperty("student.section." + student.username(), section);
+                    }
+                }
                 meta.setProperty("storage.version", diagnostics == null ? STORAGE_VERSION : DIAGNOSTICS_STORAGE_VERSION);
                 meta.setProperty("storage.state", "complete");
                 if (hasReport) { meta.setProperty("arrangement.report", "arrangement-report.csv"); }
@@ -227,7 +235,7 @@ public final class ResultStore {
         List<String> questions = run.questions();
 
         List<String> header = new ArrayList<>(List.of("OrgDefinedId", "Username", "Last Name", "First Name",
-                "Email", "Calculated Final Grade Numerator", "Calculated Final Grade Denominator", "section"));
+                "Email", "Calculated Final Grade Numerator", "Calculated Final Grade Denominator"));
         header.addAll(parts);
         for (String question : questions) {
             header.add(question + " total");
@@ -239,8 +247,7 @@ public final class ResultStore {
         for (StudentResult s : run.students()) {
             StudentDetails details = s.details();
             List<String> row = new ArrayList<>(List.of(details.orgDefinedId(), "#" + s.username(), details.lastName(),
-                    details.firstName(), details.email(), MarkMath.format(s.total()), MarkMath.format(s.maxTotal()),
-                    s.section()));
+                    details.firstName(), details.email(), MarkMath.format(s.total()), MarkMath.format(s.maxTotal())));
             for (String part : parts) {
                 Optional<PartResult> result = s.part(part);
                 row.add(result.isPresent() ? MarkMath.format(result.get().awarded()) : "");
@@ -357,7 +364,9 @@ public final class ResultStore {
                 double weight = weights.get(user + "\u0000" + entry.getKey());
                 questions.add(new QuestionResult(entry.getKey(), weight, entry.getValue()));
             }
-            StudentResult student = new StudentResult(user, r.getOrDefault("section", StudentResult.UNASSIGNED_SECTION), questions,
+            String section = r.getOrDefault("section",
+                    meta.getProperty("student.section." + user, StudentResult.UNASSIGNED_SECTION));
+            StudentResult student = new StudentResult(user, section, questions,
                     r.containsKey("penalty") ? requiredNumber(r, "penalty", scoresFile) : 0,
                     splitLines(r.get("penalty_reasons")), splitLines(r.get("flags")),
                     new StudentDetails(r.getOrDefault("OrgDefinedId", ""), r.getOrDefault("Last Name", ""),

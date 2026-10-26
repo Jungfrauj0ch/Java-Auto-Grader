@@ -18,6 +18,7 @@ public final class ResultStoreIntegrityTest {
         try {
             roundTrip(root.resolve("round-trip"));
             identityDetails(root.resolve("identity"));
+            sectionFreeScores(root.resolve("no-section"));
             legacyScoresSchema(root.resolve("legacy-schema"));
             invalidSavedNumbers(root.resolve("invalid-saved"));
             mismatchedMarks(root.resolve("mismatches"));
@@ -70,7 +71,7 @@ public final class ResultStoreIntegrityTest {
         check(after.total() == before.total() && after.maxTotal() == before.maxTotal(), "marks survive reopening");
         List<String> scoresHeader = Csv.read(saved.resolve("scores.csv")).get(0);
         check(scoresHeader.equals(List.of("OrgDefinedId", "Username", "Last Name", "First Name", "Email",
-                "Calculated Final Grade Numerator", "Calculated Final Grade Denominator", "section",
+                "Calculated Final Grade Numerator", "Calculated Final Grade Denominator",
                 "Q1a", "Q2a", "Q2b", "Q1 total", "Q2 total", "penalty", "status", "flags", "penalty_reasons")),
                 "course scores schema includes identity fields and diagnostic columns");
         check(Csv.read(saved.resolve("parts.csv")).get(0).equals(List.of("username", "question", "weight", "part",
@@ -97,10 +98,41 @@ public final class ResultStoreIntegrityTest {
                 "course export prefixes usernames without changing the stored model identity");
     }
 
+    private static void sectionFreeScores(Path root) throws IOException {
+        ResultStore store = new ResultStore(root);
+        StudentResult fixture = preciseRun().students().get(0);
+        StudentResult unassigned = new StudentResult(fixture.username(), StudentResult.UNASSIGNED_SECTION,
+                fixture.questions(), fixture.penalty(), fixture.penaltyReasons(), fixture.flags(), fixture.details());
+        Path saved = store.save(run(unassigned));
+        check(store.load(saved).students().get(0).equals(unassigned),
+                "a run without supplied sections reloads without inventing assignments");
+        check(!Files.readString(saved.resolve("run.properties")).contains("student.section."),
+                "unassigned students need no section metadata");
+        List<List<String>> rows = Csv.read(saved.resolve("scores.csv"));
+        check(!rows.get(0).contains("section") && !rows.get(1).contains(StudentResult.UNASSIGNED_SECTION),
+                "generated scores contain neither a section column nor an invented section value");
+
+        // Simulate the previous course schema, with section data only in its CSV.
+        Path legacy = store.save(preciseRun());
+        addLegacySections(legacy, preciseRun());
+        check(store.load(legacy).students().equals(preciseRun().students()),
+                "previous course scores with a section column remain readable");
+        Path exported = root.resolve("re-exported.csv");
+        store.writeScores(store.load(legacy), exported);
+        List<List<String>> exportedRows = Csv.read(exported);
+        check(!exportedRows.get(0).contains("section") && !exportedRows.get(1).contains("G1"),
+                "re-exporting a historical run omits its stored section");
+        check(exportedRows.get(1).get(exportedRows.get(0).indexOf("Username")).equals("#amy")
+                && exportedRows.get(1).get(exportedRows.get(0).indexOf("Calculated Final Grade Numerator"))
+                        .equals(MarkMath.format(fixture.total())),
+                "section-free re-export preserves student identity and grade");
+    }
+
     private static void legacyScoresSchema(Path root) throws IOException {
         ResultStore store = new ResultStore(root);
         GradingRun original = preciseRun();
         Path saved = store.save(original);
+        addLegacySections(saved, original);
         Path scores = saved.resolve("scores.csv");
         List<List<String>> rows = mutableRows(scores);
         List<String> header = rows.get(0);
@@ -120,6 +152,25 @@ public final class ResultStoreIntegrityTest {
                 "saved legacy username/total/max columns reload without identity metadata");
         replaceCell(scores, 1, "total", "19");
         rejects(() -> store.load(saved), "'total'", "reconstructs", "regrade");
+    }
+
+    private static void addLegacySections(Path saved, GradingRun run) throws IOException {
+        Path scores = saved.resolve("scores.csv");
+        List<List<String>> rows = mutableRows(scores);
+        rows.get(0).add("section");
+        for (int i = 0; i < run.students().size(); i++) {
+            rows.get(i + 1).add(run.students().get(i).section());
+        }
+        writeRows(scores, rows);
+        Path metadata = saved.resolve("run.properties");
+        Properties properties = new Properties();
+        try (var reader = Files.newBufferedReader(metadata, StandardCharsets.UTF_8)) {
+            properties.load(reader);
+        }
+        properties.keySet().removeIf(key -> key.toString().startsWith("student.section."));
+        try (var writer = Files.newBufferedWriter(metadata, StandardCharsets.UTF_8)) {
+            properties.store(writer, "Legacy section fixture");
+        }
     }
 
     private static void invalidSavedNumbers(Path root) throws IOException {

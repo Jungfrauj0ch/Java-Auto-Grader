@@ -73,7 +73,11 @@ export function signedIn() {
 }
 
 export function can(permission) {
-    return state.me !== null && state.me.permissions.has(permission);
+    if (state.me === null || !state.me.permissions.has(permission)) {
+        return false;
+    }
+    // Grading jobs cover the whole class; the server enforces the same scope check.
+    return !['RUN_GRADING', 'CANCEL_GRADING'].includes(permission) || state.me.scope.allSections;
 }
 
 /** True for anyone who sees other students (staff); false for a student limited to themselves. */

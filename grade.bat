@@ -9,5 +9,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-java -cp "app\backend\classes" ui.cli.GraderCli %*
+set "APP_CLASSES=app\backend\classes"
+if exist "src\frontend\App.java" set "APP_CLASSES=classes"
+java -cp "%APP_CLASSES%" ui.cli.GraderCli %*
 exit /b %errorlevel%

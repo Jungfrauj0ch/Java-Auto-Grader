@@ -426,8 +426,9 @@ public final class GradingSelfTest {
         store.writeScores(loaded, sheet);
         List<List<String>> rows = Csv.read(sheet);
         check(rows.get(0).containsAll(List.of("OrgDefinedId", "Username", "Last Name", "First Name", "Email",
-                "Calculated Final Grade Numerator", "Calculated Final Grade Denominator", "section", "Q1a", "Q1 total")),
+                "Calculated Final Grade Numerator", "Calculated Final Grade Denominator", "Q1a", "Q1 total")),
                 "course marks sheet header");
+        check(!rows.get(0).contains("section"), "course marks sheet excludes legacy tutorial sections");
         check(rows.size() == 3, "marks sheet has one row per student");
 
         boolean threw = false;

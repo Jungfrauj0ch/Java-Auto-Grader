@@ -1,10 +1,4 @@
-# Sample roster for the six example submissions. Replace with the real class list.
-# username,section  (zip names with a term prefix such as 2023-2024-<username> also match)
-# Section ids must also appear in sections.csv so staff can be assigned to them.
+# No student section assignments were supplied with the project materials.
+# Leave empty unless an instructor provides a real roster for the legacy web dashboard.
+# This file is disabled by default; generated scoresheets do not include sections.
 username,section
-chee.teo.2022,G1
-fen.lai.2022,G1
-jing.lim.2021,G2
-ping.lee.2023,G2
-david.2024,G3
-xing.yan.2023,G3

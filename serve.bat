@@ -10,5 +10,7 @@ if errorlevel 1 (
 )
 
 echo Starting the web dashboard; its address is printed below once it is ready.
-java -cp "app\backend\classes" ui.cli.ServeLauncher %*
+set "APP_CLASSES=app\backend\classes"
+if exist "src\frontend\App.java" set "APP_CLASSES=classes"
+java -cp "%APP_CLASSES%" ui.cli.ServeLauncher %*
 exit /b %errorlevel%

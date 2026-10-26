@@ -675,6 +675,12 @@ public final class WebServerTest {
 
     private static void gradingJobs(URI base) throws Exception {
         Client prof = signedIn(base, "prof.all", PASSWORD);
+        Client partial = signedIn(base, "prof.two", PASSWORD);
+        check(partial.get("api/jobs").status() == 403 && partial.post("api/jobs", "{}").status() == 403,
+                "a section-limited professor cannot list or start whole-class jobs");
+        check(partial.get("api/runs/" + RUN + "/students/" + BETA).status() == 200
+                && partial.get("api/runs/" + RUN + "/students/" + ALPHA).status() == 403,
+                "restricting job access preserves the professor's existing result scope");
         check(list(prof.get("api/runs").json().get("runs")).size() == 1, "one run before grading (and now cached)");
         Map<String, Object> idle = prof.get("api/jobs").json();
         check(idle.get("current") == null && list(idle.get("jobs")).isEmpty(), "no jobs yet");
@@ -688,6 +694,14 @@ public final class WebServerTest {
         check(done.get("runId").equals(SECOND_RUN) && done.get("finishedAt") instanceof String && done.get("error") == null,
                 "a finished job names its run");
         Resp events = prof.get("api/jobs/job-1?after=0");
+        Resp restrictedJob = partial.get("api/jobs/job-1");
+        Resp restrictedEvents = partial.get("api/jobs/job-1/events?after=0");
+        check(restrictedJob.status() == 403 && restrictedEvents.status() == 403
+                && !restrictedEvents.body().contains("stu.new"),
+                "knowing a completed job id cannot expose other sections' progress or marks");
+        Client admin = signedIn(base, "root.admin", PASSWORD);
+        check(admin.get("api/jobs").status() == 200 && admin.get("api/jobs/job-1/events").status() == 200,
+                "administrators retain whole-class job visibility");
         List<Object> eventList = list(events.json().get("events"));
         check(!eventList.isEmpty() && obj(eventList.get(0)).get("seq").equals(1L), "events are numbered from 1");
         check(eventList.stream().map(e -> obj(e).get("type")).toList().containsAll(List.of("stage", "log", "progress")),
@@ -707,6 +721,10 @@ public final class WebServerTest {
         Resp busy = prof.post("api/jobs", "{}");
         check(busy.status() == 409 && busy.code().equals("conflict"), "one job at a time");
         check(obj(prof.get("api/jobs").json().get("current")).get("id").equals("job-2"), "the running job is current");
+        check(partial.post("api/jobs/job-2/cancel", "{}").status() == 403,
+                "a section-limited professor cannot cancel a running whole-class job");
+        check(obj(prof.get("api/jobs/job-2").json().get("job")).get("state").equals("RUNNING"),
+                "denied cancellation does not change the coordinator's job");
         Resp cancel = prof.post("api/jobs/job-2/cancel", "{}");
         check(cancel.status() == 200, "a running job can be cancelled");
         await(prof, "job-2", "CANCELLED");

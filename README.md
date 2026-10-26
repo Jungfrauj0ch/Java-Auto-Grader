@@ -49,6 +49,8 @@ Needs a JDK 17 or newer (`javac` on the PATH). Run everything from the project f
 | Self-test                    | `test-grading.bat` | `./test-grading.sh` |
 
 Each script compiles first. `run.bat` / `run.sh` now open the Javelit frontend.
+`dashboard.bat` / `dashboard.sh` are aliases for the same application. The launchers
+pass the compiled backend on Javelit's classpath; use them instead of launching `App.java` alone.
 Use `.\grade.bat run --config "path with spaces/app.properties"` for a command-line batch;
 the legacy `Main` class also remains available for CLI, AI and export integrations.
 CLI options include `--config custom.properties --submissions inputs --testers testers`.
@@ -101,6 +103,8 @@ terminal to stop it. `--port <n>` picks another port (`--port 0` takes any free 
   section, **Course scoresheet** (see [Course scoresheet export](#course-scoresheet-export)).
 - **Runs**: choose which saved run the other pages show; professors and admins can start a
   grading job (the configured submissions and testers) and follow or cancel it.
+  Whole-class job controls require access to all sections; section-limited staff retain
+  their permitted saved results but cannot list, inspect, start or cancel these jobs.
 - **Diagnostics**: the saved run's records, with captured evidence for professors and admins.
 - **Sections**: each course section with its professors, TAs and latest class mean.
 - **My results** (students): their own marks and test outcomes against the class mean and
@@ -135,20 +139,33 @@ Use JDK 21 or newer for Javelit 0.86.0, and run from the repository root:
 
 New `scores.csv` files begin with course identity columns (`OrgDefinedId`, `Username`,
 `Last Name`, `First Name`, `Email`) and `Calculated Final Grade Numerator` / `Denominator`.
-The remaining columns include section, part/question marks, penalties and review details.
+The remaining columns include part/question marks, penalties and review details. Student
+sections are not included in the marks overview or generated scoresheets: the supplied
+project materials contain no student section assignments, so none are assumed.
 Usernames have a leading `#` in this CSV; an academic-year upload prefix is removed.
 Header names and email IDs are read before missing headers are repaired. Missing names
 are derived from the account name; emails use the configured `email.domain`.
-`OrgDefinedId` is a stable application-generated UUID, not a school-issued ID. Existing
-roster sections remain supported. Saved runs in the previous CSV format can still be
+`OrgDefinedId` is a stable application-generated UUID, not a school-issued ID.
+Saved runs in the previous CSV format can still be
 reopened, exported and used with the AI Review Assistant.
 
-The same downloads are available when selecting an existing **Saved grading run**. Files
-are served as saved, with their original CSV formatting and formula guards. An unavailable
+The same downloads are available when selecting an existing **Saved grading run**. A legacy
+`section` column is omitted from downloaded `scores.csv` files; the original saved files
+remain untouched, and other field values and formula guards are preserved. Reports that
+do not need this compatibility adjustment are served as saved. An unavailable
 report is explained separately and does not hide other downloads. Older runs may not have
 all supporting reports; missing files expected by a newer run are identified as missing.
-The local frontend limits each report download to 2 MiB; a larger report remains available
-in the saved run folder and is never silently truncated.
+Saved CSV reports stream directly from disk without a 2 MiB download limit. On-screen
+previews remain bounded at 2 MiB; larger scoresheets show a download notice instead of a
+partial marks table or partial AI student selection. Legacy section removal also streams
+one CSV record at a time. Download links expire after 30 minutes and can be refreshed.
+
+There is no fixed deadline for the whole grading batch. Individual compilation and tester
+timeouts still apply. The backend compiles once when the application launches, rather than
+on each grading click. Full backend logs stay on disk; only their last 2 MiB are shown when
+they exceed the preview limit. Auxiliary AI/export/similarity commands keep their own limits.
+This remains a synchronous grading flow with stage messages; it does not promise live
+per-student progress, a cancel button, or crash recovery.
 
 **Optional roster export:** open the collapsed **Optional: export using an existing course
 scoresheet** section below the marks overview. Upload `IS442-ScoreSheet.csv` (one CSV, up
@@ -158,7 +175,8 @@ section starts collapsed and stays open through actions while a template is uplo
 Filling a template does not execute student code again. If a template is uploaded before starting a new batch,
 its completed copy is prepared automatically afterward in the same optional section.
 Changing the run, replacing/removing the upload, clicking
-**Clear scoresheet template**, or starting a new attempt clears the previous course download.
+**Clear scoresheet template**, or starting a new attempt clears the displayed course download.
+Previously issued links keep their original contents until they expire.
 
 The original template and saved grading results remain unchanged. Identity cells, row order,
 denominators and the final `#` are preserved; only matched blank final marks are filled.
@@ -171,6 +189,51 @@ saved run. See [course export rules](#course-scoresheet-export) for the full val
 Run `.\test-frontend.bat` (or `./test-frontend.sh`) to compile the backend and check the
 frontend state helpers, generated report downloads, real saved-run course exports and
 CSV download responses.
+
+### Frontend code responsibilities
+
+The dashboard layout stays in `app/frontend/App.java`. Three small helpers under
+`app/backend/src/ui/javelit` handle non-visual work:
+
+- `BackendRunner`: launch the compiled backend, wait, clean up interrupted processes and preview logs.
+- `ReportFiles`: discover saved reports, explain missing files and prepare bounded previews.
+- `ReportDownloads`: serve complete CSV files and similarity reports through local download links.
+
+The existing `CsvCodec` handles CSV syntax. The helpers have no Javelit dependency, so they
+can be tested separately. Dashboard changes can use the existing App wrapper methods;
+there is no new job framework or change to grading rules.
+
+Verification on Windows, 26 October 2026: all 41 backend suites and 107 frontend checks
+passed. The optional `ui.javelit.BackendRunnerTest --long-run` check also completed a
+125-second process through the unrestricted grading wait. This proves the process wait
+exceeds the old cutoff; it is not a claim that a large real cohort was manually tested.
+The HTTP checks include complete CSV downloads above 2 MiB, legacy section removal and
+job-access restrictions. Evidence is under `output/final-readiness-2026-10-26/` and
+`output/section-removal-2026-10-26/` (ignored local outputs).
+
+### Clean submission and rehearsal
+
+Build a release ZIP from the active source files after reviewing the presentation draft:
+
+```powershell
+python tools/package_submission.py --slides output/presentation/deliverables/presentation-draft.pptx --team GX-TY
+python tools/verify_submission.py output/submission/Java-Auto-Grader-submission.zip
+```
+
+Replace `GX-TY` with your actual group/team identifier. Add `--replace` only when deliberately
+rebuilding an existing ZIP. Python is a packaging tool; the released application needs only
+JDK 21 or newer. The ZIP contains `src/backend`, `src/frontend`, empty `classes` and `media`
+directories, `lib/javelit.jar`, configuration, sample resources and the presentation. It
+excludes obsolete applications, backups, generated application binaries and local results.
+Provided exercise `.class` dependencies remain included. Nothing is deleted from the development repository.
+
+`verify_submission.py` extracts into a new directory, compiles every release Java source,
+grades the seven local sample ZIPs, checks expected marks and five reports, and verifies the
+input hashes are unchanged. It does not substitute for another teammate's installation or
+a presentation rehearsal. Follow `SUBMISSION_README.txt` inside the ZIP for its paths.
+Use [the presentation guide](docs/PRESENTATION_GUIDE.md) for the timed demonstration,
+class map, library inventory, Q&A and the remaining manual checks. The deck remains a draft
+until the team reviews its content, fills in presenters/team ID, and rehearses.
 
 ### Similarity reports
 
@@ -222,9 +285,10 @@ arrangement step found a problem it could not fix.
 `app/backend/config/app.properties` holds the arrangement settings plus:
 
 ```properties
-# One folder per graded run; optional username,section roster.
+# One folder per graded run; no student section assignments by default.
 results.dir=output/results
-roster.file=app/backend/config/roster.csv
+# Only set this for a real instructor-provided roster used by the legacy web dashboard.
+roster.file=
 # Credit passed tests when a tester times out or crashes.
 grading.partial.credit=true
 # Optional tester maximum, question weight and per-anomaly penalty:
@@ -285,9 +349,13 @@ web.demo.logins=true                               # LOCAL DEMO ONLY
 web.demo.password=Grader!Demo442
 ```
 
-- **Sections**: ids in `sections.csv` must match the section names in `roster.csv`. Each
-  saved run keeps the section every student had when it was graded, so after changing the
-  roster, grade again for the new sections to apply.
+- **Sections (legacy web dashboard)**: `roster.file` is blank by default and the bundled
+  `roster.csv` has no student assignments. The sample section catalogue and staff scopes
+  are demonstration access-control settings, not evidence of any student's actual section.
+  Only enable a roster when an instructor provides real assignments; its section IDs must
+  match `sections.csv`. Explicit assignments are stored privately in run metadata for access
+  control, never in generated scoresheets. Older saved runs retain their original scopes;
+  grade again without a roster to remove old demo assignments from a new run.
 - **Accounts** live in `users.csv` (`username,name,role,sections,active,password_hash`, with
   sections separated by `;` or `*` for all). Administrators manage them from the dashboard's
   Admin page; edits are written atomically. To set a hash by hand, run

@@ -28,7 +28,7 @@ final class JobEndpoints {
     }
 
     private Reply list(ApiRequest request) {
-        ctx.policy.require(request.user(), Permission.RUN_GRADING);
+        requireWholeClass(request.user(), Permission.RUN_GRADING);
         List<Json.Obj> jobs = ctx.jobs.recent().stream().map(j -> JsonViews.job(j.view())).toList();
         return Reply.json(Json.obj()
                 .put("current", ctx.jobs.active().map(j -> JsonViews.job(j.view())).orElse(null))
@@ -37,7 +37,7 @@ final class JobEndpoints {
 
     private Reply start(ApiRequest request) {
         User user = request.user();
-        ctx.policy.require(user, Permission.RUN_GRADING);
+        requireWholeClass(user, Permission.RUN_GRADING);
         // Nothing in the request may choose inputs or outputs: the body must be {}.
         request.allowOnly(Set.of());
         GradingJobs.Job job = ctx.jobs.submit(user.username());
@@ -46,7 +46,7 @@ final class JobEndpoints {
     }
 
     private Reply job(ApiRequest request) {
-        ctx.policy.require(request.user(), Permission.RUN_GRADING);
+        requireWholeClass(request.user(), Permission.RUN_GRADING);
         GradingJobs.Job job = find(request);
         long after = after(request);
         List<GradingJobs.Event> events = job.eventsAfter(after);
@@ -59,7 +59,7 @@ final class JobEndpoints {
 
     private Reply cancel(ApiRequest request) {
         User user = request.user();
-        ctx.policy.require(user, Permission.CANCEL_GRADING);
+        requireWholeClass(user, Permission.CANCEL_GRADING);
         GradingJobs.Job job = find(request);
         GradingJobs.CancelResult result = ctx.jobs.cancel(job);
         ctx.audit.record(user.username(), "job.cancel", job.id(), result.name().toLowerCase(Locale.ROOT));
@@ -70,6 +70,14 @@ final class JobEndpoints {
             throw ApiException.conflict("This job has already finished.");
         }
         return Reply.json(Json.obj().put("job", JsonViews.job(job.view())));
+    }
+
+    // Jobs use the complete configured class, so their logs and cancellation share that scope.
+    private void requireWholeClass(User user, Permission permission) {
+        ctx.policy.require(user, permission);
+        if (!ctx.policy.scopeOf(user).allSections()) {
+            throw ApiException.forbidden("Whole-class grading jobs require access to all sections.");
+        }
     }
 
     private GradingJobs.Job find(ApiRequest request) {
