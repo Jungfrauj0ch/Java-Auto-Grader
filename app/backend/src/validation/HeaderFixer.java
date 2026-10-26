@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.regex.*;
-import java.util.stream.Collectors;
 
 public class HeaderFixer {
 
@@ -38,7 +37,9 @@ public class HeaderFixer {
 
     private void checkFile(Path file, String label, Submission submission) throws IOException {
         byte[] original = Files.readAllBytes(file);
-        String head = firstLines(new String(original, StandardCharsets.ISO_8859_1)).toLowerCase(Locale.ROOT);
+        String originalHeader = firstLines(new String(original, StandardCharsets.UTF_8));
+        readStudentDetails(originalHeader, submission);
+        String head = originalHeader.toLowerCase(Locale.ROOT);
         String username = submission.getUsername().toLowerCase(Locale.ROOT);
 
         if (head.contains(username) || containsAllNameParts(head, username)) {
@@ -56,8 +57,57 @@ public class HeaderFixer {
         submission.addAnomaly(AnomalyType.MISSING_HEADER, label, true);
     }
 
+    /* Reads actual comment fields before a missing header is filled in. */
+    private static void readStudentDetails(String header, Submission submission) {
+        if (header.contains("[Header auto-inserted by Auto Grading System:")) {
+            return;
+        }
+        boolean blockComment = false;
+        for (String line : header.split("\\R")) {
+            String text = line.trim();
+            if (text.startsWith("/*")) {
+                blockComment = true;
+                text = text.substring(2).trim();
+            } else if (text.startsWith("//")) {
+                text = text.substring(2).trim();
+            } else if (!blockComment) {
+                continue;
+            }
+            int end = text.indexOf("*/");
+            if (end >= 0) {
+                blockComment = false;
+                text = text.substring(0, end).trim();
+            }
+            if (text.startsWith("*")) {
+                text = text.substring(1).trim();
+            }
+            int colon = text.indexOf(':');
+            if (colon < 0) {
+                continue;
+            }
+            String label = text.substring(0, colon).trim();
+            String value = text.substring(colon + 1).trim();
+            if (label.equalsIgnoreCase("Name") && submission.getStudentName().isBlank()) {
+                submission.setStudentName(value);
+            }
+            if ((label.equalsIgnoreCase("Email") || label.equalsIgnoreCase("Email ID"))
+                    && submission.getStudentEmail().isBlank()) {
+                submission.setStudentEmail(value);
+            }
+        }
+    }
+
     private String firstLines(String content) {
-        return content.lines().limit(scanLines).collect(Collectors.joining("\n"));
+        String[] lines = content.split("\\r\\n|\\r|\\n", -1);
+        int count = lines.length;
+        if (lines[count - 1].isEmpty()) {
+            count--;
+        }
+        StringJoiner head = new StringJoiner("\n");
+        for (int i = 0; i < Math.min(scanLines, count); i++) {
+            head.add(lines[i]);
+        }
+        return head.toString();
     }
 
     private static boolean containsAllNameParts(String head, String username) {

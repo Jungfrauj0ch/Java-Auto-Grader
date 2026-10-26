@@ -366,8 +366,11 @@ public final class GradingPipeline {
                         }
                     }
                     listener.checkCancelled();
+                    StudentDetails details = StudentDetails.fromSubmission(submission.getUsername(),
+                            submission.getStudentName(), submission.getStudentEmail(), config.emailDomain());
                     StudentResult result = engine.grade(submission.getUsername(),
-                            roster.sectionOf(submission.getUsername()), runs, submission.getAnomalies());
+                            roster.sectionOf(submission.getUsername()), runs, submission.getAnomalies())
+                            .withDetails(details);
                     diagnostics.graded(result);
                     listener.graded(result, progress.nextStudent(), submissions.size());
                     return result;

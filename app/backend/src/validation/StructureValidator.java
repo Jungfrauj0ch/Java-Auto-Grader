@@ -1,10 +1,11 @@
 package validation;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import model.*;
 
 import java.nio.file.*;
-import java.util.stream.Stream;
 
 public class StructureValidator {
 
@@ -21,8 +22,9 @@ public class StructureValidator {
                 submission.addAnomaly(AnomalyType.MISSING_QUESTION_FOLDER, entry.getKey(), false);
                 continue;
             }
-            try (Stream<Path> files = Files.list(questionDir)) {
-                if (!files.findAny().isPresent()) {
+            try {
+                var files = FileTree.list(questionDir);
+                if (files.isEmpty()) {
                     submission.addAnomaly(AnomalyType.EMPTY_QUESTION_FOLDER, entry.getKey(), false);
                     continue;
                 }

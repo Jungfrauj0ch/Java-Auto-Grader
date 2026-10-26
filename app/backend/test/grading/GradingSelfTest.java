@@ -425,8 +425,9 @@ public final class GradingSelfTest {
         Path sheet = root.resolve("marks.csv");
         store.writeScores(loaded, sheet);
         List<List<String>> rows = Csv.read(sheet);
-        check(rows.get(0).containsAll(List.of("username", "section", "Q1a", "Q1 total", "total", "percent")),
-                "marks sheet header");
+        check(rows.get(0).containsAll(List.of("OrgDefinedId", "Username", "Last Name", "First Name", "Email",
+                "Calculated Final Grade Numerator", "Calculated Final Grade Denominator", "section", "Q1a", "Q1 total")),
+                "course marks sheet header");
         check(rows.size() == 3, "marks sheet has one row per student");
 
         boolean threw = false;

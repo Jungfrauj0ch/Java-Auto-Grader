@@ -3,11 +3,11 @@ package analytics;
 import java.util.*;
 
 
-/**
+/*
  * Descriptive statistics for a set of marks. Every value is NaN for an empty set.
  *
- * <p>Standard deviation is the population form (the class is the whole
- * population, not a sample); {@link #sampleStdDev()} is there if a sample
+ * Standard deviation is the population form (the class is the whole
+ * population, not a sample); sampleStdDev() is there if a sample
  * estimate is wanted. Percentiles use linear interpolation between closest
  * ranks, the same method as Excel's PERCENTILE.INC.
  */
@@ -37,7 +37,12 @@ public final class Statistics {
     }
 
     public static Statistics of(Collection<? extends Number> values) {
-        return new Statistics(values.stream().mapToDouble(Number::doubleValue).toArray());
+        double[] numbers = new double[values.size()];
+        int index = 0;
+        for (Number value : values) {
+            numbers[index++] = value.doubleValue();
+        }
+        return new Statistics(numbers);
     }
 
     public int count() {
@@ -88,7 +93,7 @@ public final class Statistics {
         return q3() - q1();
     }
 
-    /** @param p percentile in 0..100 */
+    /* p is a percentile from 0 to 100. */
     public double percentile(double p) {
         if (isEmpty()) {
             return Double.NaN;
@@ -102,7 +107,7 @@ public final class Statistics {
         return sorted[lower] + (rank - lower) * (sorted[upper] - sorted[lower]);
     }
 
-    /**
+    /*
      * Skewness (population, Fisher-Pearson). Negative means a long tail of low
      * marks, i.e. most of the class did well; positive means the opposite.
      * 0 when every mark is the same.
@@ -122,25 +127,29 @@ public final class Statistics {
         return cubes / sorted.length;
     }
 
-    /** Most frequent values (after rounding to 2 dp). Empty when every value occurs once. */
+    /* Most frequent values (after rounding to 2 dp). Empty when every value occurs once. */
     public List<Double> modes() {
-        Map<Double, Integer> counts = new TreeMap<>();
+        Map<Double, Integer> counts = new LinkedHashMap<>();
         for (double v : sorted) {
-            counts.merge(Math.round(v * 100) / 100.0, 1, Integer::sum);
+            double rounded = Math.round(v * 100) / 100.0;
+            counts.put(rounded, counts.getOrDefault(rounded, 0) + 1);
         }
-        int best = counts.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        int best = 0;
+        for (int count : counts.values()) {
+            best = Math.max(best, count);
+        }
         List<Double> modes = new ArrayList<>();
         if (best > 1) {
-            counts.forEach((value, n) -> {
-                if (n == best) {
-                    modes.add(value);
+            for (var entry : counts.entrySet()) {
+                if (entry.getValue() == best) {
+                    modes.add(entry.getKey());
                 }
-            });
+            }
         }
         return modes;
     }
 
-    /** z-score of {@code value} against this distribution; 0 when there is no spread. */
+    /* z-score of value against this distribution; 0 when there is no spread. */
     public double zScore(double value) {
         double sd = stdDev();
         return sd == 0 || Double.isNaN(sd) ? 0 : (value - mean) / sd;

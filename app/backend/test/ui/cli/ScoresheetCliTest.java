@@ -80,8 +80,9 @@ public final class ScoresheetCliTest {
         Path detailed = root.resolve("detailed.csv");
         Result detail = invoke(invalidDefault, "export", detailed.toString());
         List<String> header = CsvCodec.read(detailed).get(0);
-        check(detail.code() == 0 && header.containsAll(List.of("username", "section", "Q1a", "total", "max")),
-                "detailed export ignores the course setting and keeps its columns");
+        check(detail.code() == 0 && header.containsAll(List.of("Username", "section", "Q1a", "Q1 total",
+                        "Calculated Final Grade Numerator", "Calculated Final Grade Denominator")),
+                "generated export ignores the optional template setting and includes course totals and part marks");
 
         Result missingTemplate = invoke(config, "export-scoresheet", root.resolve("missing.csv").toString());
         check(missingTemplate.code() == 2 && missingTemplate.err().contains("--template"),

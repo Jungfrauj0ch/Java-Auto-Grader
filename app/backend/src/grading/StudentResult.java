@@ -2,16 +2,17 @@ package grading;
 
 import java.util.*;
 
-
-/**
+/*
  * Final marks for one student.
  *
- * @param username       student username
- * @param section        tutorial section from the roster, or {@link Roster#UNASSIGNED}
- * @param questions      per-question results in marking-scheme order
- * @param penalty        marks deducted for structural problems (never negative)
- * @param penaltyReasons one line per deduction
- * @param flags          reasons a marker should review this student, empty if none
+ * username: student username
+ * section: tutorial section, or UNASSIGNED_SECTION when unavailable
+ * questions: per-question results in marking-scheme order
+ * penalty: marks deducted for structural problems (never negative)
+ * penaltyReasons: one line per deduction
+ * flags: reasons a marker should review this student, empty if
+ *                       none
+ * details: student identity fields from source comments or the submission name
  */
 public record StudentResult(
         String username,
@@ -19,7 +20,10 @@ public record StudentResult(
         List<QuestionResult> questions,
         double penalty,
         List<String> penaltyReasons,
-        List<String> flags) {
+        List<String> flags,
+        StudentDetails details) {
+
+    public static final String UNASSIGNED_SECTION = "Unassigned";
 
     public StudentResult {
         questions = List.copyOf(questions);
@@ -27,17 +31,33 @@ public record StudentResult(
         flags = List.copyOf(flags);
     }
 
-    /** Sum of question marks minus penalties, never below zero. */
+    public StudentResult(String username, String section, List<QuestionResult> questions, double penalty,
+            List<String> penaltyReasons, List<String> flags) {
+        this(username, section, questions, penalty, penaltyReasons, flags, StudentDetails.EMPTY);
+    }
+
+    public StudentResult withDetails(StudentDetails studentDetails) {
+        return new StudentResult(username, section, questions, penalty, penaltyReasons, flags, studentDetails);
+    }
+
+    /* Sum of question marks minus penalties, never below zero. */
     public double total() {
-        double raw = questions.stream().mapToDouble(QuestionResult::awarded).sum();
-        return MarkMath.round(Math.max(0, raw - penalty));
+        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
+        for (QuestionResult question : questions) {
+            marks.accept(question.awarded());
+        }
+        return MarkMath.round(Math.max(0, marks.getSum() - penalty));
     }
 
     public double maxTotal() {
-        return MarkMath.round(questions.stream().mapToDouble(QuestionResult::maxMarks).sum());
+        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
+        for (QuestionResult question : questions) {
+            marks.accept(question.maxMarks());
+        }
+        return MarkMath.round(marks.getSum());
     }
 
-    /** Total as a percentage of the maximum, 0..100. */
+    /* Total as a percentage of the maximum, 0..100. */
     public double percent() {
         double max = maxTotal();
         return max > 0 ? total() / max * 100.0 : 0;

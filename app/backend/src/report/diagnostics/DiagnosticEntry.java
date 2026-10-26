@@ -3,11 +3,11 @@ package report.diagnostics;
 import java.util.*;
 
 
-/**
+/*
  * An immutable diagnostic. Null optional values mean unavailable, never a
  * successful zero/false.
  */
-// AI-assisted with Codex: keep diagnostic evidence separate from grading
+// Keep diagnostic evidence separate from grading
 // decisions and mutable workers.
 public record DiagnosticEntry(String stage, String code, Severity severity, String student,
         String question, String part, String tester, String source, String detail, Boolean autoFixed,
@@ -20,7 +20,6 @@ public record DiagnosticEntry(String stage, String code, Severity severity, Stri
 
     public DiagnosticEntry {
         stage = text(stage);
-        code = Objects.requireNonNull(code, "code");
         if (code.isBlank()) {
             throw new IllegalArgumentException("Diagnostic code must not be blank");
         }
@@ -36,13 +35,17 @@ public record DiagnosticEntry(String stage, String code, Severity severity, Stri
         if (durationMillis != null && durationMillis < 0) {
             throw new IllegalArgumentException("Diagnostic duration must not be negative");
         }
-        TreeMap<String, String> copied = new TreeMap<>();
-        Objects.requireNonNull(evidence, "evidence").forEach((channel, contents) -> {
+        Map<String, String> copied = new LinkedHashMap<>();
+        List<String> channels = new ArrayList<>(evidence.keySet());
+        for (String channel : channels) {
             if (channel == null || !channel.matches("[A-Za-z][A-Za-z0-9_.-]*")) {
                 throw new IllegalArgumentException("Evidence channel must be a simple name: " + channel);
             }
-            copied.put(channel, Objects.requireNonNull(contents, "evidence contents"));
-        });
+        }
+        Collections.sort(channels);
+        for (String channel : channels) {
+            copied.put(channel, Objects.requireNonNull(evidence.get(channel), "evidence contents"));
+        }
         evidence = Collections.unmodifiableMap(copied);
     }
 
@@ -61,24 +64,59 @@ public record DiagnosticEntry(String stage, String code, Severity severity, Stri
                 .outputTruncated(outputTruncated).evidence(evidence);
     }
 
-    /**
+    /*
      * Stable ordering includes evidence, so parallel completion order never changes
      * the saved report.
      */
     public static Comparator<DiagnosticEntry> ordering() {
-        Comparator<String> strings = Comparator.naturalOrder();
-        return Comparator.comparingInt((DiagnosticEntry e) -> stageOrder(e.stage))
-                .thenComparing(DiagnosticEntry::stage).thenComparing(DiagnosticEntry::student)
-                .thenComparing(DiagnosticEntry::question).thenComparing(DiagnosticEntry::part)
-                .thenComparing(DiagnosticEntry::tester).thenComparing(DiagnosticEntry::code)
-                .thenComparing(DiagnosticEntry::severity).thenComparing(DiagnosticEntry::source)
-                .thenComparing(DiagnosticEntry::detail)
-                .thenComparing(e -> nullable(e.autoFixed), strings)
-                .thenComparing(DiagnosticEntry::executionStatus).thenComparing(DiagnosticEntry::gradeStatus)
-                .thenComparing(e -> e.exitCode, Comparator.nullsFirst(Comparator.naturalOrder()))
-                .thenComparing(e -> e.durationMillis, Comparator.nullsFirst(Comparator.naturalOrder()))
-                .thenComparing(e -> nullable(e.outputTruncated), strings)
-                .thenComparing(DiagnosticEntry::evidence, DiagnosticEntry::compareEvidence);
+        return new Comparator<DiagnosticEntry>() {
+            @Override
+            public int compare(DiagnosticEntry first, DiagnosticEntry second) {
+                int order = Integer.compare(stageOrder(first.stage), stageOrder(second.stage));
+                if (order != 0) {
+                    return order;
+                }
+                String[] firstNames = { first.stage, first.student, first.question, first.part,
+                        first.tester, first.code };
+                String[] secondNames = { second.stage, second.student, second.question, second.part,
+                        second.tester, second.code };
+                for (int i = 0; i < firstNames.length; i++) {
+                    order = firstNames[i].compareTo(secondNames[i]);
+                    if (order != 0) {
+                        return order;
+                    }
+                }
+                order = first.severity.compareTo(second.severity);
+                if (order != 0) {
+                    return order;
+                }
+                String[] firstDetails = { first.source, first.detail, nullable(first.autoFixed),
+                        first.executionStatus, first.gradeStatus };
+                String[] secondDetails = { second.source, second.detail, nullable(second.autoFixed),
+                        second.executionStatus, second.gradeStatus };
+                for (int i = 0; i < firstDetails.length; i++) {
+                    order = firstDetails[i].compareTo(secondDetails[i]);
+                    if (order != 0) {
+                        return order;
+                    }
+                }
+                order = Comparator.nullsFirst(Comparator.<Integer>naturalOrder())
+                        .compare(first.exitCode, second.exitCode);
+                if (order != 0) {
+                    return order;
+                }
+                order = Comparator.nullsFirst(Comparator.<Long>naturalOrder())
+                        .compare(first.durationMillis, second.durationMillis);
+                if (order != 0) {
+                    return order;
+                }
+                order = nullable(first.outputTruncated).compareTo(nullable(second.outputTruncated));
+                if (order != 0) {
+                    return order;
+                }
+                return compareEvidence(first.evidence, second.evidence);
+            }
+        };
     }
 
     private static int stageOrder(String stage) {
@@ -128,7 +166,7 @@ public record DiagnosticEntry(String stage, String code, Severity severity, Stri
         private Boolean autoFixed, outputTruncated;
         private Integer exitCode;
         private Long durationMillis;
-        private final Map<String, String> evidence = new TreeMap<>();
+        private final Map<String, String> evidence = new LinkedHashMap<>();
 
         private Builder(String stage, String code, Severity severity) {
             this.stage = stage;

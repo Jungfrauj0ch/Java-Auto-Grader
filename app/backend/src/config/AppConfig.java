@@ -3,7 +3,6 @@ package config;
 import java.util.*;
 import java.io.*;
 import java.nio.file.*;
-import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 public final class AppConfig {
@@ -64,7 +63,7 @@ public final class AppConfig {
     }
 
     public int maxOutputBytes() {
-        // AI-assisted with Codex: use one cap for both execution paths and retain legacy configs.
+        // Use one cap for both execution paths and retain legacy configs.
         if (!optional("tester.max.output.bytes", "").isEmpty()) {
             return positiveInt("tester.max.output.bytes", 512 * 1024);
         }
@@ -85,49 +84,64 @@ public final class AppConfig {
     }
 
     public String emailDomain() {
-        return required("email.domain");
+        String domain = required("email.domain");
+        return domain.startsWith("@") ? domain.substring(1) : domain;
     }
 
     public int headerScanLines() {
         return Integer.parseInt(required("header.scan.lines"));
     }
 
+    public List<String> questions() {
+        return requiredList("questions");
+    }
+
     public Map<String, List<String>> expectedFiles() {
         Map<String, List<String>> filesByQuestion = new LinkedHashMap<>();
-        for (String question : required("questions").split(",")) {
-            String name = question.trim();
-            if (!name.isEmpty()) {
-                List<String> files = Arrays.stream(required("question." + name).split(","))
-                        .map(String::trim)
-                        .filter(file -> !file.isEmpty())
-                        .collect(Collectors.toList());
-                filesByQuestion.put(name, files);
-            }
+        for (String question : questions()) {
+            filesByQuestion.put(question, requiredList("question." + question));
         }
         return Map.copyOf(filesByQuestion);
     }
 
-    /** Value for an optional key, or {@code defaultValue} when it is absent or blank. */
+    /* Value for an optional key, or defaultValue when it is absent or blank. */
     public String optional(String key, String defaultValue) {
         String value = props.getProperty(key);
         return value == null || value.isBlank() ? defaultValue : value.trim();
     }
 
-    /** A copy of this config with one key replaced, used for command-line overrides. */
+    /* Compatibility for CLI and per-run overrides. */
     public AppConfig with(String key, String value) {
+        return with(Map.of(key, value));
+    }
+
+    /* Copies the configuration once and applies the settings for the current run. */
+    public AppConfig with(Map<String, String> settings) {
         Properties copy = new Properties();
         copy.putAll(props);
-        copy.setProperty(key, value);
+        copy.putAll(settings);
         return new AppConfig(copy);
     }
 
-    /** Uses the uploaded tester suite as the source of required question files for this run. */
+    /* Uses the uploaded tester suite as the source of required question files for this run. */
     public AppConfig withExpectedFiles(Map<String, List<String>> expectedFiles) {
-        AppConfig copy = with("questions", String.join(",", expectedFiles.keySet()));
+        Map<String, String> settings = new LinkedHashMap<>();
+        settings.put("questions", String.join(",", expectedFiles.keySet()));
         for (Map.Entry<String, List<String>> question : expectedFiles.entrySet()) {
-            copy = copy.with("question." + question.getKey(), String.join(",", question.getValue()));
+            settings.put("question." + question.getKey(), String.join(",", question.getValue()));
         }
-        return copy;
+        return with(settings);
+    }
+
+    private List<String> requiredList(String key) {
+        List<String> values = new ArrayList<>();
+        for (String item : required(key).split(",")) {
+            String value = item.trim();
+            if (!value.isEmpty()) {
+                values.add(value);
+            }
+        }
+        return List.copyOf(values);
     }
 
     private String required(String key) {
@@ -137,8 +151,8 @@ public final class AppConfig {
         }
         return value.trim();
     }
-    
-    /** Reads a positive whole-number setting or returns the supplied default. */
+
+    /* Reads a positive whole-number setting or returns the supplied default. */
     public int positiveInt(String key, int fallback) {
         String value = optional(key, Integer.toString(fallback));
         try {

@@ -6,11 +6,11 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 
-/** Publishes a completed CSV without writing through template or saved-run paths. */
+/* Publishes a completed CSV without writing through template or saved-run paths. */
 final class ScoresheetWriter {
     private ScoresheetWriter() { }
 
-    // AI-assisted with Codex: validate first, stage beside the destination, then publish the complete file.
+    // Validate first, stage beside the destination, then publish the complete file.
     static void write(ExportPreview preview, Path destination, List<Path> protectedDirectories,
             boolean replaceExisting) throws IOException {
         if (!preview.canExport()) {
@@ -67,7 +67,7 @@ final class ScoresheetWriter {
         }
     }
 
-    /** Resolve existing ancestors so a missing child below a directory link is still protected. */
+    /* Resolve existing ancestors so a missing child below a directory link is still protected. */
     private static Path canonical(Path path) throws IOException {
         Path absolute = path.toAbsolutePath().normalize();
         Path ancestor = absolute;

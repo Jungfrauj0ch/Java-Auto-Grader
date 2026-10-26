@@ -1,6 +1,6 @@
 package grading;
 
-/** How a sub-question was graded. The first three mean the tester ran normally. */
+/* How a sub-question was graded. The first three mean the tester ran normally. */
 public enum GradeStatus {
     FULL_MARKS("Full marks", false),
     PARTIAL("Partial", false),
@@ -23,12 +23,12 @@ public enum GradeStatus {
         return label;
     }
 
-    /** True when the tester could not grade the part normally and a human may want to look. */
+    /* True when the tester could not grade the part normally and a human may want to look. */
     public boolean isProblem() {
         return problem;
     }
 
-    /** Status for a tester that finished and reported {@code awarded} out of {@code max}. */
+    /* Status for a tester that finished and reported awarded out of max. */
     static GradeStatus forScore(double awarded, double max) {
         if (awarded <= MarkMath.EPSILON) {
             return ZERO;

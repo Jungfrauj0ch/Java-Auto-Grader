@@ -17,6 +17,8 @@ public final class ResultStoreIntegrityTest {
         Path root = Files.createTempDirectory("result-store-integrity-");
         try {
             roundTrip(root.resolve("round-trip"));
+            identityDetails(root.resolve("identity"));
+            legacyScoresSchema(root.resolve("legacy-schema"));
             invalidSavedNumbers(root.resolve("invalid-saved"));
             mismatchedMarks(root.resolve("mismatches"));
             legacyPenalty(root.resolve("legacy"));
@@ -67,11 +69,57 @@ public final class ResultStoreIntegrityTest {
         check(after.equals(before), "all model inputs and details survive exactly");
         check(after.total() == before.total() && after.maxTotal() == before.maxTotal(), "marks survive reopening");
         List<String> scoresHeader = Csv.read(saved.resolve("scores.csv")).get(0);
-        check(scoresHeader.equals(List.of("username", "section", "Q1a", "Q2a", "Q2b", "Q1 total", "Q2 total",
-                "penalty", "total", "max", "percent", "status", "flags", "penalty_reasons")),
-                "diagnostic scores schema unchanged");
+        check(scoresHeader.equals(List.of("OrgDefinedId", "Username", "Last Name", "First Name", "Email",
+                "Calculated Final Grade Numerator", "Calculated Final Grade Denominator", "section",
+                "Q1a", "Q2a", "Q2b", "Q1 total", "Q2 total", "penalty", "status", "flags", "penalty_reasons")),
+                "course scores schema includes identity fields and diagnostic columns");
         check(Csv.read(saved.resolve("parts.csv")).get(0).equals(List.of("username", "question", "weight", "part",
                 "tester", "max", "awarded", "status", "passed", "tests", "remarks")), "parts schema unchanged");
+    }
+
+    private static void identityDetails(Path root) throws IOException {
+        StudentResult original = preciseRun().students().get(0);
+        StudentDetails details = StudentDetails.fromSubmission("2023-2024-amy.tan.2025", "Amy Tan",
+                "amy.tan.2025", "computing.smu.edu.sg");
+        StudentResult enriched = original.withDetails(details);
+        check(enriched.section().equals(original.section()) && enriched.total() == original.total()
+                && enriched.questions().equals(original.questions()) && enriched.flags().equals(original.flags()),
+                "identity details preserve roster section and grading decisions");
+        check(details.firstName().equals("Amy Tan") && details.email().equals("amy.tan.2025@computing.smu.edu.sg"),
+                "source header details complete the configured email domain");
+        check(details.orgDefinedId().equals(StudentDetails.fromSubmission("amy.tan.2025", "", "",
+                "computing.smu.edu.sg").orgDefinedId()), "identity remains stable without upload term labels");
+        ResultStore store = new ResultStore(root);
+        Path saved = store.save(run(enriched));
+        check(store.load(saved).students().get(0).equals(enriched), "course identity fields survive save and reload");
+        List<List<String>> rows = Csv.read(saved.resolve("scores.csv"));
+        check(rows.get(1).get(rows.get(0).indexOf("Username")).equals("#amy"),
+                "course export prefixes usernames without changing the stored model identity");
+    }
+
+    private static void legacyScoresSchema(Path root) throws IOException {
+        ResultStore store = new ResultStore(root);
+        GradingRun original = preciseRun();
+        Path saved = store.save(original);
+        Path scores = saved.resolve("scores.csv");
+        List<List<String>> rows = mutableRows(scores);
+        List<String> header = rows.get(0);
+        int username = header.indexOf("Username");
+        header.set(username, "username");
+        header.set(header.indexOf("Calculated Final Grade Numerator"), "total");
+        header.set(header.indexOf("Calculated Final Grade Denominator"), "max");
+        for (List<String> row : rows.subList(1, rows.size())) {
+            row.set(username, row.get(username).substring(1));
+        }
+        for (String field : List.of("OrgDefinedId", "Last Name", "First Name", "Email")) {
+            int column = header.indexOf(field);
+            for (List<String> row : rows) { row.remove(column); }
+        }
+        writeRows(scores, rows);
+        check(store.load(saved).students().equals(original.students()),
+                "saved legacy username/total/max columns reload without identity metadata");
+        replaceCell(scores, 1, "total", "19");
+        rejects(() -> store.load(saved), "'total'", "reconstructs", "regrade");
     }
 
     private static void invalidSavedNumbers(Path root) throws IOException {
@@ -175,8 +223,9 @@ public final class ResultStoreIntegrityTest {
 
     private static void removeStudent(Path file, String username) throws IOException {
         List<List<String>> rows = mutableRows(file);
-        int column = rows.get(0).indexOf("username");
-        rows.subList(1, rows.size()).removeIf(row -> row.get(column).equals(username));
+        int column = column(rows.get(0), "username");
+        rows.subList(1, rows.size()).removeIf(row -> row.get(column).equals(username)
+                || row.get(column).equals("#" + username));
         writeRows(file, rows);
     }
 
@@ -198,18 +247,29 @@ public final class ResultStoreIntegrityTest {
 
     private static void replaceCell(Path file, int rowNumber, String field, String value) throws IOException {
         List<List<String>> rows = mutableRows(file);
-        int column = rows.get(0).indexOf(field);
+        int column = column(rows.get(0), field);
         rows.get(rowNumber).set(column, value);
         writeRows(file, rows);
     }
 
     private static void removeColumn(Path file, String field) throws IOException {
         List<List<String>> rows = mutableRows(file);
-        int column = rows.get(0).indexOf(field);
+        int column = column(rows.get(0), field);
         for (List<String> row : rows) {
             row.remove(column);
         }
         writeRows(file, rows);
+    }
+
+    private static int column(List<String> header, String field) {
+        int direct = header.indexOf(field);
+        if (direct >= 0) { return direct; }
+        return header.indexOf(switch (field) {
+            case "username" -> "Username";
+            case "total" -> "Calculated Final Grade Numerator";
+            case "max" -> "Calculated Final Grade Denominator";
+            default -> field;
+        });
     }
 
     private static void writeRows(Path file, List<List<String>> rows) throws IOException {

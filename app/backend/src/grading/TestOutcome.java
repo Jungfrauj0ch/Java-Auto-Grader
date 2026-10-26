@@ -1,6 +1,6 @@
 package grading;
 
-/** Verdict for one test case inside a tester. */
+/* Verdict for one test case inside a tester. */
 public enum TestOutcome {
     PASSED("Passed"),
     FAILED("Failed"),

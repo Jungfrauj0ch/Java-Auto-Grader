@@ -3,8 +3,8 @@ package report.diagnostics;
 import java.util.*;
 import java.time.Instant;
 
-/** Captured evidence for one attempt; coverage describes evidence availability, not whether grading passed. */
-// AI-assisted with Codex: immutable sorted snapshots have stable reports and explicit legacy limitations.
+/* Captured evidence for one attempt; coverage describes evidence availability, not whether grading passed. */
+// Immutable sorted snapshots have stable reports and explicit legacy limitations.
 public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Coverage coverage,
         Instant startedAt, Instant finishedAt, String source, List<DiagnosticEntry> entries) {
 
@@ -27,12 +27,12 @@ public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Co
             throw new IllegalArgumentException("Diagnostic finish time precedes its start");
         }
         source = source == null ? "" : source;
-        entries = Objects.requireNonNull(entries, "entries").stream()
-                .map(e -> Objects.requireNonNull(e, "diagnostic entry"))
-                .sorted(DiagnosticEntry.ordering()).toList();
+        List<DiagnosticEntry> sorted = new ArrayList<>(List.copyOf(entries));
+        sorted.sort(DiagnosticEntry.ordering());
+        entries = List.copyOf(sorted);
     }
 
-    /** Old saved runs do not reveal attempt identity or exact instants; do not manufacture them. */
+    /* Old saved runs do not reveal attempt identity or exact instants; do not manufacture them. */
     public static RunDiagnostics unavailable(String runId, String source) {
         return new RunDiagnostics("", runId, Outcome.COMPLETED, Coverage.UNAVAILABLE, null, null, source, List.of());
     }
@@ -52,20 +52,33 @@ public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Co
     public Map<DiagnosticEntry.Severity, Long> severityCounts() {
         Map<DiagnosticEntry.Severity, Long> counts = new EnumMap<>(DiagnosticEntry.Severity.class);
         for (var severity : DiagnosticEntry.Severity.values()) { counts.put(severity, 0L); }
-        entries.forEach(e -> counts.merge(e.severity(), 1L, Long::sum));
+        for (DiagnosticEntry entry : entries) {
+            counts.put(entry.severity(), counts.get(entry.severity()) + 1);
+        }
         return Collections.unmodifiableMap(counts);
     }
 
     public Map<String, Long> codeCounts() {
-        Map<String, Long> counts = new TreeMap<>();
-        entries.forEach(e -> counts.merge(e.code(), 1L, Long::sum));
+        List<String> codes = new ArrayList<>();
+        for (DiagnosticEntry entry : entries) {
+            codes.add(entry.code());
+        }
+        Collections.sort(codes);
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (String code : codes) {
+            counts.put(code, counts.getOrDefault(code, 0L) + 1);
+        }
         return Collections.unmodifiableMap(counts);
     }
 
-    /** Distinct nonblank student identities mentioned in this report; excludes batch-only messages. */
+    /* Distinct nonblank student identities mentioned in this report; excludes batch-only messages. */
     public Set<String> affectedStudents() {
         Set<String> students = new TreeSet<>();
-        entries.stream().map(DiagnosticEntry::student).filter(s -> !s.isBlank()).forEach(students::add);
+        for (DiagnosticEntry entry : entries) {
+            if (!entry.student().isBlank()) {
+                students.add(entry.student());
+            }
+        }
         return Collections.unmodifiableSet(students);
     }
 }

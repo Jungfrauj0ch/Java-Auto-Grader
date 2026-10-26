@@ -4,8 +4,8 @@ import java.util.*;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Predicate;
 
-/** Human-readable presentation of the same immutable evidence used by CSV and saved-run readers. */
-// AI-assisted with Codex: counts describe records, not distinct root causes or guessed historical success.
+/* Human-readable presentation of the same immutable evidence used by CSV and saved-run readers. */
+// Counts describe records, not distinct root causes or guessed historical success.
 public final class DiagnosticsFormatter {
     private DiagnosticsFormatter() { }
 
@@ -18,24 +18,40 @@ public final class DiagnosticsFormatter {
     }
 
     public static String format(RunDiagnostics report) {
-        return format(report, entry -> true);
+        return format(report, new Predicate<DiagnosticEntry>() {
+            @Override
+            public boolean test(DiagnosticEntry entry) {
+                return true;
+            }
+        });
     }
 
-    /** Filtering retains the original entry numbers and evidence paths; totals describe the whole report. */
+    /* Filtering retains the original entry numbers and evidence paths; totals describe the whole report. */
     public static String format(RunDiagnostics report, Predicate<DiagnosticEntry> include) {
-        var selected = report.entries().stream().map(include::test).toList();
-        long selectedCount = selected.stream().filter(Boolean::booleanValue).count();
+        List<Boolean> selected = new ArrayList<>();
+        long selectedCount = 0;
+        for (DiagnosticEntry entry : report.entries()) {
+            boolean matches = include.test(entry);
+            selected.add(matches);
+            if (matches) {
+                selectedCount++;
+            }
+        }
         StringBuilder out = new StringBuilder("Grading diagnostics\n");
         field(out, "Attempt", report.attemptId().isEmpty() ? "Unavailable" : report.attemptId());
         field(out, "Saved run", report.runId().isEmpty() ? "None" : report.runId());
         field(out, "Outcome", report.outcome().name());
-        field(out, "Coverage", report.coverage().name());
         field(out, "Started", report.startedAt() == null ? "Unavailable" : report.startedAt().toString());
         field(out, "Finished", report.finishedAt() == null ? "Unavailable" : report.finishedAt().toString());
         field(out, "Source", report.source());
         out.append('\n').append(summary(report)).append('\n');
         out.append("Records may describe different aspects of the same problem.\n");
-        long fixes = report.entries().stream().filter(e -> Boolean.TRUE.equals(e.autoFixed())).count();
+        long fixes = 0;
+        for (DiagnosticEntry entry : report.entries()) {
+            if (Boolean.TRUE.equals(entry.autoFixed())) {
+                fixes++;
+            }
+        }
         out.append("Automatic fixes recorded: ").append(fixes).append('\n');
         switch (report.coverage()) {
             case UNAVAILABLE -> out.append("Diagnostics are unavailable. Missing records do not establish that this run was clean.\n");
@@ -56,7 +72,9 @@ public final class DiagnosticsFormatter {
                     .append(" diagnostic records. Totals above describe the whole report.\n");
         }
         out.append("\nRecord counts by code:\n");
-        report.codeCounts().forEach((code, count) -> out.append("  ").append(code).append(": ").append(count).append('\n'));
+        for (var entry : report.codeCounts().entrySet()) {
+            out.append("  ").append(entry.getKey()).append(": ").append(entry.getValue()).append('\n');
+        }
         for (int i = 0; i < report.entries().size(); i++) {
             if (!selected.get(i)) { continue; }
             DiagnosticEntry e = report.entries().get(i);
@@ -84,7 +102,7 @@ public final class DiagnosticsFormatter {
         return out.toString();
     }
 
-    /** Full selected-record view for CLI inspection, including every captured evidence channel. */
+    /* Full selected-record view, including every captured evidence channel. */
     public static String entryDetails(DiagnosticEntry entry) {
         StringBuilder out = new StringBuilder();
         field(out, "Severity", entry.severity().name());
@@ -102,8 +120,10 @@ public final class DiagnosticsFormatter {
         field(out, "Exit code", known(entry.exitCode()));
         field(out, "Duration (ms)", known(entry.durationMillis()));
         field(out, "Captured output truncated", known(entry.outputTruncated()));
-        entry.evidence().forEach((channel, contents) -> out.append("\n--- ").append(channel)
-                .append(" ---\n").append(contents).append('\n'));
+        for (var evidence : entry.evidence().entrySet()) {
+            out.append("\n--- ").append(evidence.getKey()).append(" ---\n")
+                    .append(evidence.getValue()).append('\n');
+        }
         return out.toString();
     }
 

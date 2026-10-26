@@ -8,25 +8,24 @@ import java.nio.file.*;
 import java.time.LocalDateTime;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import filesystem.FileTree;
 import report.diagnostics.*;
 
-/**
+/*
  * Saves graded runs to disk and loads them back, so results can be reviewed,
  * compared and exported without re-running every tester.
  *
- * <pre>
- * &lt;results.dir&gt;/&lt;runId&gt;/
+ *
+ * <results.dir>/<runId>/
  *     run.properties   run id, time, source
- *     scores.csv       one row per student: sub-question and question marks, total, flags (the marks sheet)
+ *     scores.csv       student details, final grade, sub-question and question marks, flags
  *     parts.csv        one row per student per sub-question: status, marks, remarks
  *     tests.csv        one row per test case: outcome, expected, actual
  *     arrangement-report.csv  submission anomalies, when supplied by the controller
  *     diagnostics.csv / diagnostics.txt / diagnostics.properties  complete run diagnostics, when supplied
- *     raw/&lt;user&gt;/&lt;part&gt;.txt   tester output kept for review
- * </pre>
+ *     raw/<user>/<part>.txt   tester output kept for review
+ *
  */
 public final class ResultStore {
 
@@ -36,6 +35,12 @@ public final class ResultStore {
     private static final String STORAGE_VERSION = "2";
     private static final String DIAGNOSTICS_STORAGE_VERSION = "3";
     private static final Object PUBLICATION_LOCK = new Object();
+    private static final Consumer<IOException> PUBLICATION_WARNING = new Consumer<IOException>() {
+        @Override
+        public void accept(IOException warning) {
+            printPublicationWarning(warning);
+        }
+    };
 
     private final Path root;
     private final SaveObserver observer;
@@ -46,11 +51,10 @@ public final class ResultStore {
 
     private static void ignoreFileWrite(Path file) { }
 
-    // This hook lets persistence failures be reproduced at specific write points.
+    // Allows persistence failures to be reproduced at each publication boundary.
     @FunctionalInterface
     interface SaveObserver {
         void fileWritten(Path file) throws IOException;
-        /** Test seam for failures at the committed-publication boundary, such as releasing resources. */
         default void afterPublication(Path directory) throws IOException { }
     }
 
@@ -63,24 +67,24 @@ public final class ResultStore {
         return root;
     }
 
-    /** Writes the run into a new folder under the results root and returns that folder. */
+    /* Writes the run into a new folder under the results root and returns that folder. */
     public Path save(GradingRun run) throws IOException {
         return save(run, null);
     }
 
-    /** Publishes the complete run and, if supplied, its arrangement report as one saved folder. */
+    /* Publishes the complete run and, if supplied, its arrangement report as one saved folder. */
     // Keep unfinished output private and preserve the original error if cleanup also fails.
     public Path save(GradingRun run, Path arrangementReport) throws IOException {
-        return saveBundle(run, arrangementReport, null, ResultStore::printPublicationWarning);
+        return saveBundle(run, arrangementReport, null, PUBLICATION_WARNING);
     }
 
-    /** Publishes grades and their diagnostics together; callers using earlier overloads retain the v2 format. */
+    /* Publishes grades and their diagnostics together; callers using earlier overloads retain the v2 format. */
     // Publish the diagnostic report and grades together.
     public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics) throws IOException {
-        return save(run, arrangementReport, diagnostics, ResultStore::printPublicationWarning);
+        return save(run, arrangementReport, diagnostics, PUBLICATION_WARNING);
     }
 
-    /** Post-publication warnings cannot undo saved grades; callers may retain them in a linked attempt report. */
+    /* Post-publication warnings cannot undo saved grades; callers may retain them in a linked attempt report. */
     // Report cleanup failures that happen after the run has been published.
     public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics,
             Consumer<IOException> postCommitWarning) throws IOException {
@@ -122,11 +126,9 @@ public final class ResultStore {
         Path scores = stage.resolve("scores.csv");
         writeScoresFile(run, scores);
         observer.fileWritten(scores);
-
         Path parts = stage.resolve("parts.csv");
         writeParts(run, parts);
         observer.fileWritten(parts);
-
         Path tests = stage.resolve("tests.csv");
         writeTests(run, tests);
         observer.fileWritten(tests);
@@ -211,9 +213,9 @@ public final class ResultStore {
         System.err.println("Warning: grading results were published, but publication cleanup failed: " + warning);
     }
 
-    /**
-     * Writes the marks sheet: one row per student with each part, each question,
-     * penalty, total, maximum, percentage and review status.
+    /*
+     * Writes student details and final grades alongside question marks,
+     * penalties and review status.
      */
     public void writeScores(GradingRun run, Path file) throws IOException {
         validateNumbers(run);
@@ -224,27 +226,30 @@ public final class ResultStore {
         List<String> parts = run.parts();
         List<String> questions = run.questions();
 
-        List<String> header = new ArrayList<>(List.of("username", "section"));
+        List<String> header = new ArrayList<>(List.of("OrgDefinedId", "Username", "Last Name", "First Name",
+                "Email", "Calculated Final Grade Numerator", "Calculated Final Grade Denominator", "section"));
         header.addAll(parts);
         for (String question : questions) {
             header.add(question + " total");
         }
-        header.addAll(List.of("penalty", "total", "max", "percent", "status", "flags", "penalty_reasons"));
+        header.addAll(List.of("penalty", "status", "flags", "penalty_reasons"));
 
         List<String> lines = new ArrayList<>();
         lines.add(Csv.row(header));
         for (StudentResult s : run.students()) {
-            List<String> row = new ArrayList<>(List.of(s.username(), s.section()));
+            StudentDetails details = s.details();
+            List<String> row = new ArrayList<>(List.of(details.orgDefinedId(), "#" + s.username(), details.lastName(),
+                    details.firstName(), details.email(), MarkMath.format(s.total()), MarkMath.format(s.maxTotal()),
+                    s.section()));
             for (String part : parts) {
-                row.add(s.part(part).map(PartResult::awarded).map(MarkMath::format).orElse(""));
+                Optional<PartResult> result = s.part(part);
+                row.add(result.isPresent() ? MarkMath.format(result.get().awarded()) : "");
             }
             for (String question : questions) {
-                row.add(s.question(question).map(QuestionResult::awarded).map(MarkMath::format).orElse(""));
+                Optional<QuestionResult> result = s.question(question);
+                row.add(result.isPresent() ? MarkMath.format(result.get().awarded()) : "");
             }
             row.add(Double.toString(s.penalty()));
-            row.add(MarkMath.format(s.total()));
-            row.add(MarkMath.format(s.maxTotal()));
-            row.add(String.format("%.1f", s.percent()));
             row.add(s.needsReview() ? "REVIEW" : "OK");
             row.add(String.join("\n", s.flags()));
             row.add(String.join("\n", s.penaltyReasons()));
@@ -283,7 +288,7 @@ public final class ResultStore {
         write(file, lines);
     }
 
-    /** Loads a run folder written by {@link #save}. */
+    /* Loads a run folder written by save. */
     public GradingRun load(Path dir) throws IOException {
         Properties meta = publishedMetadata(dir).metadata();
         Path metaFile = dir.resolve("run.properties");
@@ -352,9 +357,11 @@ public final class ResultStore {
                 double weight = weights.get(user + "\u0000" + entry.getKey());
                 questions.add(new QuestionResult(entry.getKey(), weight, entry.getValue()));
             }
-            StudentResult student = new StudentResult(user, r.getOrDefault("section", Roster.UNASSIGNED), questions,
+            StudentResult student = new StudentResult(user, r.getOrDefault("section", StudentResult.UNASSIGNED_SECTION), questions,
                     r.containsKey("penalty") ? requiredNumber(r, "penalty", scoresFile) : 0,
-                    splitLines(r.get("penalty_reasons")), splitLines(r.get("flags")));
+                    splitLines(r.get("penalty_reasons")), splitLines(r.get("flags")),
+                    new StudentDetails(r.getOrDefault("OrgDefinedId", ""), r.getOrDefault("Last Name", ""),
+                            r.getOrDefault("First Name", ""), r.getOrDefault("Email", "")));
             validateNumbers(student);
             verifyStoredMark(r, "total", student.total(), scoresFile);
             verifyStoredMark(r, "max", student.maxTotal(), scoresFile);
@@ -378,7 +385,7 @@ public final class ResultStore {
         return new GradingRun(runId, created, meta.getProperty("source", dir.toString()), students);
     }
 
-    /** Loads the run's report without regrading; older bundles explicitly lack complete diagnostic capture. */
+    /* Loads the run's report without regrading; older bundles explicitly lack complete diagnostic capture. */
     // Older runs have no diagnostics; newer runs must include the full diagnostic bundle.
     public RunDiagnostics loadDiagnostics(Path dir) throws IOException {
         PublishedRun published = publishedMetadata(dir);
@@ -388,15 +395,13 @@ public final class ResultStore {
                 meta.getProperty("source", dir.toString()));
     }
 
-    /** Saved run folders, newest first. */
+    /* Saved run folders, newest first. */
     public List<Path> listRuns() throws IOException {
         if (!Files.isDirectory(root)) {
             return List.of();
         }
-        List<Path> runs = new ArrayList<>();
-        try (Stream<Path> dirs = Files.list(root)) {
-            dirs.forEach(runs::add);
-        }
+        List<Path> runs = FileTree.list(root);
+
         List<Path> publishedRuns = new ArrayList<>();
         for (Path path : runs) {
             if (Files.isDirectory(path)
@@ -405,15 +410,21 @@ public final class ResultStore {
                 publishedRuns.add(path);
             }
         }
-        publishedRuns.sort(Comparator.comparing(Path::getFileName).reversed());
+        publishedRuns.sort(new Comparator<Path>() {
+            @Override
+            public int compare(Path first, Path second) {
+                return second.getFileName().compareTo(first.getFileName());
+            }
+        });
         return publishedRuns;
     }
 
     public Optional<Path> latestRun() throws IOException {
-        return listRuns().stream().findFirst();
+        List<Path> runs = listRuns();
+        return runs.isEmpty() ? Optional.empty() : Optional.of(runs.get(0));
     }
 
-    /** Resolves a run id (or a path to a run folder) to its folder. */
+    /* Resolves a run id (or a path to a run folder) to its folder. */
     public Path resolveRun(String idOrPath) throws IOException {
         Path asPath = Path.of(idOrPath);
         if (isPublished(asPath)) {
@@ -548,7 +559,10 @@ public final class ResultStore {
 
     private static void validateReferences(RunDiagnostics diagnostics, Map<String, List<DiagnosticSubject>> subjects)
             throws IOException {
-        List<DiagnosticSubject> all = subjects.values().stream().flatMap(List::stream).toList();
+        List<DiagnosticSubject> all = new ArrayList<>();
+        for (List<DiagnosticSubject> group : subjects.values()) {
+            all.addAll(group);
+        }
         for (var entry : diagnostics.entries()) {
             List<DiagnosticSubject> candidates = entry.student().isBlank() ? all : subjects.get(entry.student());
             if (candidates == null) {
@@ -657,7 +671,17 @@ public final class ResultStore {
         for (List<String> row : rows.subList(1, rows.size())) {
             Map<String, String> record = new HashMap<>();
             for (int i = 0; i < header.size(); i++) {
-                record.put(header.get(i), i < row.size() ? row.get(i) : "");
+                String column = switch (header.get(i)) {
+                    case "Username" -> "username";
+                    case "Calculated Final Grade Numerator" -> "total";
+                    case "Calculated Final Grade Denominator" -> "max";
+                    default -> header.get(i);
+                };
+                String value = i < row.size() ? row.get(i) : "";
+                if (header.get(i).equals("Username") && value.startsWith("#")) {
+                    value = value.substring(1);
+                }
+                record.put(column, value);
             }
             records.add(record);
         }

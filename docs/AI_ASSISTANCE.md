@@ -20,8 +20,7 @@ Use a JDK 21 or newer for the bundled Javelit 0.86.0 frontend; the backend remai
 with Java 17. Run from the repository root:
 
 ```powershell
-.\compile.bat
-java -jar javelit.jar run app/frontend/App.java
+.\run.bat
 ```
 
 Open the local URL printed by Javelit, then:
@@ -57,7 +56,7 @@ In PowerShell, this prompts without echoing or putting the key literal in shell 
 ```powershell
 $aiCredential = Read-Host "OpenAI API key" -AsSecureString
 $env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", $aiCredential).Password
-java -jar javelit.jar run app/frontend/App.java
+.\run.bat
 # When finished with this shell session:
 Remove-Item Env:OPENAI_API_KEY
 ```
@@ -65,6 +64,9 @@ Remove-Item Env:OPENAI_API_KEY
 API usage may incur charges. Preview makes no network request. There is no automatic call
 during grading, no automatic retry, and no hidden fallback that labels canned output as AI.
 An API account with access to the configured model is required for real generation.
+Create the key through the [OpenAI API dashboard](https://platform.openai.com/api-keys).
+The launcher compiles first; `dashboard.bat` is also available on Windows. The separate
+`serve.bat` dashboard has no AI Review Assistant controls.
 
 Optional settings in `app/backend/config/app.properties`:
 

@@ -44,14 +44,14 @@ Needs a JDK 17 or newer (`javac` on the PATH). Run everything from the project f
 | ---------------------------- | ------------------ | ------------------- |
 | Interactive menu             | `grade.bat`        | `./grade.sh`        |
 | Grade everything             | `grade.bat run`    | `./grade.sh run`    |
-| Batch compatibility launcher | `run.bat`          | `./run.sh`          |
+| Javelit frontend (JDK 21+)    | `run.bat`          | `./run.sh`          |
 | Web dashboard                | `serve.bat`        | `./serve.sh`        |
 | Self-test                    | `test-grading.bat` | `./test-grading.sh` |
 
-Each script compiles first. `run.bat` / `run.sh` and the legacy `Main` class now grade a
-complete batch through the same controller as the CLI. A single config path is
-still accepted, for example `.\run.bat "path with spaces/app.properties"`. Modern options
-also work: `.\run.bat --config custom.properties --submissions inputs --testers testers`.
+Each script compiles first. `run.bat` / `run.sh` now open the Javelit frontend.
+Use `.\grade.bat run --config "path with spaces/app.properties"` for a command-line batch;
+the legacy `Main` class also remains available for CLI, AI and export integrations.
+CLI options include `--config custom.properties --submissions inputs --testers testers`.
 The web dashboard launcher accepts a config path or named options too.
 The legacy Swing GUI was removed in the latest team update; use one of the web interfaces below.
 
@@ -118,7 +118,7 @@ It binds to `127.0.0.1` by default, so only this computer can reach it. Binding 
 Use JDK 21 or newer for Javelit 0.86.0, and run from the repository root:
 
 ```powershell
-java -jar javelit.jar run app/frontend/App.java
+.\run.bat
 ```
 
 1. Upload the **Student Submissions** and **Tester Files** folders.
@@ -132,6 +132,16 @@ java -jar javelit.jar run app/frontend/App.java
 | `parts.csv` | Marks, status and remarks for each question part |
 | `tests.csv` | Individual test outcomes with expected and actual output |
 | `arrangement-report.csv` | Submission structure checks and automatic corrections |
+
+New `scores.csv` files begin with course identity columns (`OrgDefinedId`, `Username`,
+`Last Name`, `First Name`, `Email`) and `Calculated Final Grade Numerator` / `Denominator`.
+The remaining columns include section, part/question marks, penalties and review details.
+Usernames have a leading `#` in this CSV; an academic-year upload prefix is removed.
+Header names and email IDs are read before missing headers are repaired. Missing names
+are derived from the account name; emails use the configured `email.domain`.
+`OrgDefinedId` is a stable application-generated UUID, not a school-issued ID. Existing
+roster sections remain supported. Saved runs in the previous CSV format can still be
+reopened, exported and used with the AI Review Assistant.
 
 The same downloads are available when selecting an existing **Saved grading run**. Files
 are served as saved, with their original CSV formatting and formula guards. An unavailable
@@ -161,6 +171,18 @@ saved run. See [course export rules](#course-scoresheet-export) for the full val
 Run `.\test-frontend.bat` (or `./test-frontend.sh`) to compile the backend and check the
 frontend state helpers, generated report downloads, real saved-run course exports and
 CSV download responses.
+
+### Similarity reports
+
+The frontend can also check the arranged submissions for similar Java code after grading.
+This is a deterministic token comparison and needs no AI API key. Its HTML report contains
+side-by-side matched regions; `pairs.csv` lists the compared pairs. Similarity is evidence
+for instructor review, not a plagiarism verdict, and never changes marks.
+
+The settings in `app/backend/config/app.properties` control the threshold (60% by default),
+minimum student-authored token count (50), fingerprint size/window and starter-code folder.
+Tester files and configured starter code are excluded. Reports are saved under
+`output/plagiarism`, with a separate folder for each check.
 
 ## Grading rules
 
@@ -568,11 +590,12 @@ app/backend/src/
   config/       AppConfig
   loader/       zip extraction
   validation/   arrangement, structure checks, header fixes
-  compile/      tester discovery helpers and the original runner
+  compile/      tester discovery helpers
   execution/    TestExecutor + ProcessTestExecutor
   grading/      grading engine and result storage
   analytics/    class analytics
   ai/           optional evidence-based assistance, provider boundary and separate report storage
+  plagiarism/   token similarity, starter-code exclusion and side-by-side HTML reports
   grader/       GradingPipeline controller
   csv/          raw CSV syntax (grading adds its own spreadsheet guards)
   report/       arrangement report, run diagnostics and course scoresheet export

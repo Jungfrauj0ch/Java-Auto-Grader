@@ -39,6 +39,7 @@ public final class FrontendStateTest {
             check(App.studentNames("username,total\n\"'@amy\",1\n\"''amy\",2\n\"'-bob\",3\n")
                     .equals(List.of("'amy", "-bob", "@amy")),
                     "formula-guarded CSV usernames are decoded to the exact saved-run identifiers");
+            checkScoreSchemas();
             String report = "<img src=x onerror=alert(1)>\nprivate student's feedback";
             String link = App.downloadLink(report, "ai-review.txt", "text/plain");
             check(!link.contains("<img") && link.contains("/download/"), "report text is not embedded as HTML");
@@ -60,6 +61,7 @@ public final class FrontendStateTest {
                     .statusCode() == 404, "unknown download tokens expose no content");
             checkGeneratedCsvReports(root, client);
             checkMissingReportMetadata(root);
+            checkPlagiarismReports(root, client);
 
             String scope = App.selectionKey(saved, "student", "amy", "context");
             check(!scope.equals(App.selectionKey(upload, "student", "amy", "context"))
@@ -108,6 +110,66 @@ public final class FrontendStateTest {
                 }
             }
         }
+    }
+
+    private static void checkScoreSchemas() {
+        String course = "\uFEFFOrgDefinedId,Username,Last Name,First Name,Email,Calculated Final Grade Numerator,"
+                + "Calculated Final Grade Denominator,section,Q1 total,penalty,status,flags\n"
+                + "id-1,#amy.tan.2025,,Amy,amy@example.invalid,9,10,G1,9,0,REVIEW,\"<script>bad</script>\nReview manually\"\n"
+                + "id-2,#zoe.lim.2025,,Zoe,zoe@example.invalid,10,10,G2,10,0,OK,\n";
+        check(App.studentNames(course).equals(List.of("amy.tan.2025", "zoe.lim.2025")),
+                "course-format scores with BOM remove the export-only # prefix for AI selection");
+        check(App.studentNames("username,total\n#actual-user,1\n").equals(List.of("#actual-user")),
+                "legacy saved usernames preserve a literal leading #");
+        String rendered = App.scoresTable(course);
+        check(rendered.contains("Calculated Final Grade Numerator") && rendered.contains("Amy")
+                        && rendered.contains("Q1 total") && !rendered.contains("missing a required column"),
+                "new course scores render without requiring removed legacy columns");
+        check(!rendered.contains("<script>") && rendered.contains("&lt;script&gt;")
+                        && rendered.contains("<br>Review manually") && rendered.contains("#fecaca"),
+                "new score columns retain escaping, multiline flags and review highlights");
+        String legacy = "username,section,Q1 total,penalty,total,max,percent,status,flags\n"
+                + "amy,G1,9,0,9,10,90.0,OK,\n";
+        check(App.scoresTable(legacy).contains("percent")
+                        && !App.scoresTable(legacy).contains("missing a required column"),
+                "previous saved scores continue to render with their original percentage column");
+        check(App.studentNames(course).stream().allMatch(student ->
+                        App.aiArguments(Path.of("saved"), "student", student, Path.of("context.txt"), null)
+                                .contains("--student=" + student)),
+                "course-format usernames form exact backend AI selection arguments");
+    }
+
+    private static void checkPlagiarismReports(Path root, HttpClient client) throws Exception {
+        Path first = Files.createDirectories(root.resolve("plagiarism-first"));
+        Path second = Files.createDirectories(root.resolve("plagiarism-second"));
+        Files.writeString(first.resolve("index.html"), "<a href='pair-1.html'>first report</a>");
+        Files.writeString(first.resolve("pair-1.html"), "first comparison");
+        Files.writeString(first.resolve("private.txt"), "must not be served");
+        Files.writeString(second.resolve("index.html"), "second report");
+        String link = App.reportLink(first);
+        URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("' target=")));
+        String other = App.reportLink(second);
+        check(!link.equals(other) && client.send(HttpRequest.newBuilder(uri).GET().build(),
+                        HttpResponse.BodyHandlers.ofString()).body().contains("first report"),
+                "opening another report does not replace an existing report link");
+        check(client.send(HttpRequest.newBuilder(uri.resolve("pair-1.html")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString()).body().equals("first comparison"),
+                "relative comparison links stay inside their report token");
+        check(client.send(HttpRequest.newBuilder(uri.resolve("private.txt")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString()).statusCode() == 404,
+                "report routes expose only generated report filenames");
+        check(client.send(HttpRequest.newBuilder(uri.resolve("../index.html")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString()).statusCode() == 404,
+                "parent-path report requests cannot escape their report token");
+        check(App.reportFolder("Report: old\nReport: " + first + "\n").equals(first),
+                "plagiarism report selection uses the final backend marker");
+        String pairs = "question,student_a,student_b,similarity,overlap,flagged\n"
+                + "Q1,amy,bob,95%,90%,true\nQ1,amy,zoe,5%,2%,false\n";
+        check(App.flaggedPairsTable(pairs).rowCount() == 1
+                        && App.flaggedPairsTable(pairs).stringColumn("Student B").get(0).equals("bob"),
+                "the plagiarism summary only presents pairs above the configured threshold");
+        check(App.flaggedPairsTable("question,student_a,student_b,similarity,overlap,flagged\n").rowCount() == 0,
+                "an empty comparison report renders without inventing flagged pairs");
     }
 
     // AI-assisted with Codex: saved reports must download unchanged, including CSV formatting and partial-run gaps.

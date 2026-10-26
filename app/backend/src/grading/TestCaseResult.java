@@ -1,14 +1,14 @@
 package grading;
 
-/**
+/*
  * One test case as reported by a tester.
  *
- * @param number      test number printed by the tester ("Test 3: ...")
- * @param description call under test, e.g. {@code getIsogramWords([alice, ben])}
- * @param expected    expected value, empty if the tester did not print one
- * @param actual      value the student's code returned, empty if not printed
- * @param outcome     verdict
- * @param detail      extra text after the verdict, e.g. "Expecting a Data Exception"
+ * number: test number printed by the tester ("Test 3: ...")
+ * description: call under test, e.g. getIsogramWords([alice, ben])
+ * expected: expected value, empty if the tester did not print one
+ * actual: value the student's code returned, empty if not printed
+ * outcome: verdict
+ * detail: extra text after the verdict, e.g. "Expecting a Data Exception"
  */
 public record TestCaseResult(
         int number,

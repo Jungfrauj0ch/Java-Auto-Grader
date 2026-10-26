@@ -1,16 +1,17 @@
 package compile;
 
+import filesystem.FileTree;
+
 import java.util.*;
 import java.io.IOException;
 import java.nio.file.*;
-import java.util.stream.Stream;
 
 public final class FileChecker {
 
     private FileChecker() {
     }
 
-    /**
+    /*
      * Finds the folder named folderName that is closest to searchDirectory.
      * Picking the shallowest match keeps the result stable when several exist,
      * e.g. data/Tester-Files is chosen over data/dummy/Tester-Files.
@@ -21,13 +22,15 @@ public final class FileChecker {
             throw new IOException("Search directory not found: " + searchDirectory.toAbsolutePath());
         }
 
-        try (Stream<Path> paths = Files.walk(searchDirectory)) {
-            return paths
-                    .filter(Files::isDirectory)
-                    .filter(path -> path.getFileName() != null
-                            && path.getFileName().toString().equalsIgnoreCase(folderName))
-                    .min(Comparator.comparingInt(Path::getNameCount))
-                    .orElse(null);
+        var paths = FileTree.walk(searchDirectory);
+        Path closest = null;
+        for (Path path : paths) {
+            if (Files.isDirectory(path) && path.getFileName() != null
+                    && path.getFileName().toString().equalsIgnoreCase(folderName)
+                    && (closest == null || path.getNameCount() < closest.getNameCount())) {
+                closest = path;
+            }
         }
+        return closest;
     }
 }

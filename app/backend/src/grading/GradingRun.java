@@ -4,13 +4,13 @@ import java.util.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-/**
+/*
  * One grading session: every student's result plus where the submissions came from.
  *
- * @param runId     sortable identifier, e.g. {@code 20261011-213000}
- * @param createdAt when grading finished
- * @param source    description of the input, usually the submissions folder
- * @param students  results sorted by username
+ * runId: sortable identifier, e.g. 20261011-213000
+ * createdAt: when grading finished
+ * source: description of the input, usually the submissions folder
+ * students: results sorted by username
  */
 public record GradingRun(String runId, LocalDateTime createdAt, String source, List<StudentResult> students) {
 
@@ -18,7 +18,12 @@ public record GradingRun(String runId, LocalDateTime createdAt, String source, L
 
     public GradingRun {
         List<StudentResult> sorted = new ArrayList<>(students);
-        sorted.sort(Comparator.comparing(StudentResult::username));
+        sorted.sort(new Comparator<StudentResult>() {
+            @Override
+            public int compare(StudentResult first, StudentResult second) {
+                return first.username().compareTo(second.username());
+            }
+        });
         students = List.copyOf(sorted);
     }
 
@@ -36,22 +41,34 @@ public record GradingRun(String runId, LocalDateTime createdAt, String source, L
         return Optional.empty();
     }
 
-    /** Sections present in this run, sorted by name. */
+    /* Sections present in this run, sorted by name. */
     public List<String> sections() {
-        Set<String> sections = new LinkedHashSet<>();
-        students.stream().map(StudentResult::section).sorted().forEach(sections::add);
+        Set<String> sections = new TreeSet<>();
+        for (StudentResult student : students) {
+            sections.add(student.section());
+        }
         return List.copyOf(sections);
     }
 
-    /** Question names in marking order, taken from the first student. */
+    /* Question names in marking order, taken from the first student. */
     public List<String> questions() {
-        return students.isEmpty() ? List.of()
-                : students.get(0).questions().stream().map(QuestionResult::question).toList();
+        List<String> names = new ArrayList<>();
+        if (!students.isEmpty()) {
+            for (QuestionResult question : students.get(0).questions()) {
+                names.add(question.question());
+            }
+        }
+        return List.copyOf(names);
     }
 
-    /** Part names in marking order, taken from the first student. */
+    /* Part names in marking order, taken from the first student. */
     public List<String> parts() {
-        return students.isEmpty() ? List.of()
-                : students.get(0).parts().stream().map(PartResult::part).toList();
+        List<String> names = new ArrayList<>();
+        if (!students.isEmpty()) {
+            for (PartResult part : students.get(0).parts()) {
+                names.add(part.part());
+            }
+        }
+        return List.copyOf(names);
     }
 }

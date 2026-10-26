@@ -9,6 +9,8 @@ public class Submission {
     private final Path sourceFile;
     private final List<Anomaly> anomalies = new ArrayList<>();
     private Path arrangedDir;
+    private String studentName = "";
+    private String studentEmail = "";
 
     public Submission(String username, Path sourceFile) {
         this.username = username;
@@ -31,6 +33,22 @@ public class Submission {
         this.arrangedDir = arrangedDir;
     }
 
+    public String getStudentName() {
+        return studentName;
+    }
+
+    public void setStudentName(String studentName) {
+        this.studentName = studentName;
+    }
+
+    public String getStudentEmail() {
+        return studentEmail;
+    }
+
+    public void setStudentEmail(String studentEmail) {
+        this.studentEmail = studentEmail;
+    }
+
     public void addAnomaly(AnomalyType type, String detail, boolean autoFixed) {
         anomalies.add(new Anomaly(type, detail, autoFixed));
     }
@@ -40,6 +58,11 @@ public class Submission {
     }
 
     public boolean needsAttention() {
-        return anomalies.stream().anyMatch(a -> !a.autoFixed());
+        for (Anomaly anomaly : anomalies) {
+            if (!anomaly.autoFixed()) {
+                return true;
+            }
+        }
+        return false;
     }
 }

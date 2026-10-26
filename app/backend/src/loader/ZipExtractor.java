@@ -8,15 +8,16 @@ import java.util.zip.*;
 
 public class ZipExtractor {
 
-    /**
+    /*
      * Extracts every entry except macOS metadata.
      *
-     * @throws java.util.zip.ZipException if the archive is corrupt or not a zip
+     * java.util.zip.ZipException: if the archive is corrupt or not a zip
      */
     public void extract(Path archive, Path targetDir)
             throws IOException {
 
         Files.createDirectories(targetDir);
+        Path root = targetDir.toAbsolutePath().normalize();
 
         // ZipFile, not ZipInputStream: the stream reads a corrupt file as an empty zip
         try (ZipFile zip = new ZipFile(archive.toFile())) {
@@ -33,13 +34,9 @@ public class ZipExtractor {
                     continue;
                 }
 
-                Path target = targetDir.toAbsolutePath()
-                        .normalize()
-                        .resolve(name)
-                        .normalize();
+                Path target = root.resolve(name).normalize();
 
-                if (!target.startsWith(
-                        targetDir.toAbsolutePath().normalize())) {
+                if (!target.startsWith(root)) {
                     throw new IOException("Invalid ZIP path: " + name);
                 }
 

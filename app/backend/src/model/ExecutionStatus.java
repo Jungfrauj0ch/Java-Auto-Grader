@@ -1,6 +1,6 @@
 package model;
 
-/**
+/*
  * How a single tester run ended. Produced by the execution stage and consumed
  * by the grading engine, which decides what each status is worth.
  */

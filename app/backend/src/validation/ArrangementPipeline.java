@@ -9,7 +9,6 @@ import loader.ZipExtractor;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.regex.Pattern;
-import java.util.stream.*;
 import java.util.zip.ZipException;
 
 public class ArrangementPipeline {
@@ -45,6 +44,7 @@ public class ArrangementPipeline {
         String username = Files.isRegularFile(input)
                 ? fileName.replaceFirst("(?i)\\.zip$", "")
                 : fileName;
+        username = grading.StudentDetails.accountName(username);
 
         Submission submission = new Submission(username, input);
 

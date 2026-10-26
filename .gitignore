@@ -1,7 +1,6 @@
 # Compiled classes - rebuilt by compile.bat / compile.sh, must be empty in the submission zip
 app/backend/classes/
 sources.txt
-test-sources.txt
 
 # Everything the grader writes while running (arranged submissions, reports, saved runs)
 output/

@@ -35,6 +35,7 @@ public final class App {
     private static final String TESTER_FOLDER = "Tester-Files";
     private static final int MAX_TEXT_BYTES = 2 * 1024 * 1024;
     private static final Map<String, Download> DOWNLOADS = new LinkedHashMap<>();
+    private static final Map<String, ReportAccess> REPORTS = new LinkedHashMap<>();
     private static HttpServer downloadServer;
     private static final long DOWNLOAD_LIFETIME_MILLIS = TimeUnit.MINUTES.toMillis(30);
     private static final int MAX_DOWNLOADS = 64;
@@ -66,8 +67,16 @@ public final class App {
 
         Jt.header("Grading Results").use();
 
+        boolean checkPlagiarism = Jt.toggle("Check for plagiarism").value(true)
+                .help("After grading, compare students' code for each question. Similarity needs instructor review.")
+                .use();
         if (Jt.button("Run Batch Grading").use()) {
-            grade(submissions, testers);
+            JtContainer progress = Jt.empty().use();
+            try {
+                grade(submissions, testers, checkPlagiarism, progress);
+            } finally {
+                Jt.html("").use(progress);
+            }
         }
         String gradingError = Jt.sessionState().getString("grading-error", "");
         if (!gradingError.isEmpty()) {
@@ -152,7 +161,7 @@ public final class App {
 
     private static void grade(
             List<JtUploadedFile> submissions,
-            List<JtUploadedFile> testers) {
+            List<JtUploadedFile> testers, boolean checkPlagiarism, JtContainer progress) {
 
         clearScoresheetState(Jt.sessionState());
         Jt.sessionState().remove("scoresheet-auto-run");
@@ -160,6 +169,10 @@ public final class App {
             if (submissions.isEmpty() || testers.isEmpty()) {
                 throw new IOException("Choose both submission files and tester files before grading.");
             }
+            if (!containsTesterSource(testers, configuredTesterSuffix())) {
+                throw new IOException("No tester source files were found. Choose the folder containing your tester Java files.");
+            }
+            showBusy(progress, "Preparing the uploaded files and compiling the backend...");
             Path run = Files.createTempDirectory(
                     Files.createDirectories(OUTPUT),
                     "run-");
@@ -173,6 +186,7 @@ public final class App {
 
             compileBackend();
 
+            showBusy(progress, "Grading the uploaded submissions...");
             Path resultsDir = run.resolve("results");
             String log = runBackend(submissionDir, testerDir, resultsDir, run);
 
@@ -183,6 +197,10 @@ public final class App {
             state.remove("grading-error");
             // The optional uploader is rendered below the generated reports, so resolve it afterward.
             state.put("scoresheet-auto-run", scores.getParent().toAbsolutePath().normalize().toString());
+            if (checkPlagiarism) {
+                showBusy(progress, "Checking code similarity...");
+                checkPlagiarism(run, scores.getParent());
+            }
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -191,6 +209,23 @@ public final class App {
         } catch (IOException e) {
             Jt.sessionState().put("grading-error", "Grading failed: " + e.getMessage());
         }
+    }
+
+    private static void showBusy(JtContainer progress, String message) {
+        Jt.html("<p role='status'><strong>" + escapeHtml(message) + "</strong></p>").use(progress);
+    }
+
+    private static String configuredTesterSuffix() throws IOException {
+        Properties settings = new Properties();
+        try (var reader = Files.newBufferedReader(CONFIG, StandardCharsets.UTF_8)) {
+            settings.load(reader);
+        }
+        return settings.getProperty("tester.suffix", "Tester.java").trim();
+    }
+
+    static boolean containsTesterSource(List<JtUploadedFile> testers, String suffix) {
+        return !suffix.isBlank() && testers.stream().anyMatch(tester ->
+                tester.filename() != null && tester.filename().endsWith(suffix));
     }
 
     // AI-assisted with Codex: completed results survive every Javelit widget rerun.
@@ -225,6 +260,7 @@ public final class App {
                 Jt.code(state.getString("backend-log")).language("text").wrapLines(true).use(details);
             }
             showOptionalScoresheet(folder);
+            showSavedPlagiarism(folder);
             if (scores.available()) {
                 showAiReview(folder, scores.content());
             }
@@ -252,6 +288,99 @@ public final class App {
                 Jt.warning("Could not prepare " + report.filename() + ": " + e.getMessage()).use(column);
             }
         }
+    }
+
+    private static void checkPlagiarism(Path uploadRun, Path savedRun) {
+        String errorKey = "plagiarism-error-" + savedRun.toAbsolutePath().normalize();
+        Jt.sessionState().remove(errorKey);
+        try {
+            String log = runJavaCommand("plagiarism.PlagiarismJob",
+                    List.of(CONFIG.toString(), uploadRun.resolve("arranged").toString()),
+                    uploadRun.resolve("plagiarism.log"), 120);
+            Path report = reportFolder(log).toAbsolutePath().normalize();
+            if (!Files.isRegularFile(report.resolve("pairs.csv")) || !Files.isRegularFile(report.resolve("index.html"))) {
+                throw new IOException("The plagiarism job did not save a complete report.");
+            }
+            Files.writeString(uploadRun.resolve("plagiarism-report.txt"), report.toString(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            Jt.sessionState().put(errorKey, "The plagiarism check could not be completed. Saved grades are available. "
+                    + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            Jt.sessionState().put(errorKey, "The plagiarism check was interrupted. Saved grades are available.");
+        }
+    }
+
+    private static void showSavedPlagiarism(Path savedRun) {
+        String error = Jt.sessionState().getString("plagiarism-error-" + savedRun.toAbsolutePath().normalize(), "");
+        if (!error.isBlank()) {
+            Jt.warning(error).use();
+        }
+        Path results = savedRun.toAbsolutePath().normalize().getParent();
+        Path uploadRun = results == null ? null : results.getParent();
+        if (uploadRun == null || !uploadRun.startsWith(OUTPUT) || !results.getFileName().toString().equals("results")) {
+            return;
+        }
+        Path marker = uploadRun.resolve("plagiarism-report.txt");
+        if (!Files.isRegularFile(marker)) {
+            return;
+        }
+        Jt.subheader("Plagiarism Check").use();
+        try {
+            Path report = Path.of(readBounded(marker).trim());
+            var flagged = flaggedPairsTable(readBounded(report.resolve("pairs.csv")));
+            if (flagged.rowCount() == 0) {
+                Jt.info("No pair reached the configured similarity threshold. This does not establish originality.").use();
+            } else {
+                Jt.warning(flagged.rowCount() + " pair(s) reached the similarity threshold. Compare their code "
+                        + "before drawing conclusions; marks have not changed.").use();
+                Jt.table(flagged).use();
+            }
+            String key = "plagiarism-link-" + report.toAbsolutePath().normalize();
+            String token = Jt.sessionState().getString(key, "");
+            synchronized (App.class) {
+                ReportAccess access = REPORTS.get(token);
+                if (access == null || access.expiresAt() <= System.currentTimeMillis()) {
+                    token = registerReport(report);
+                    Jt.sessionState().put(key, token);
+                }
+                Jt.html(reportAnchor(token)).use();
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            Jt.warning("The saved plagiarism report is unavailable: " + e.getMessage()).use();
+        }
+    }
+
+    static Path reportFolder(String log) throws IOException {
+        String folder = lineValue(log, "Report: ");
+        if (folder.isBlank()) {
+            throw new IOException("The plagiarism job did not say where it wrote its report.");
+        }
+        return Path.of(folder.trim());
+    }
+
+    static tech.tablesaw.api.Table flaggedPairsTable(String csv) {
+        List<List<String>> rows = parseCsv(csv);
+        List<String> required = List.of("question", "student_a", "student_b", "similarity", "overlap", "flagged");
+        if (rows.isEmpty() || !rows.get(0).containsAll(required)) {
+            throw new IllegalArgumentException("The plagiarism report is missing required columns.");
+        }
+        List<String> header = rows.get(0);
+        List<String> labels = List.of("Question", "Student A", "Student B", "Similarity", "Overlap");
+        var table = tech.tablesaw.api.Table.create();
+        for (String label : labels) {
+            table.addColumns(tech.tablesaw.api.StringColumn.create(label));
+        }
+        for (List<String> row : rows.subList(1, rows.size())) {
+            if (row.size() <= header.indexOf("flagged") || !row.get(header.indexOf("flagged")).equals("true")) {
+                continue;
+            }
+            for (int i = 0; i < labels.size(); i++) {
+                int column = header.indexOf(required.get(i));
+                table.stringColumn(i).append(column < row.size() ? row.get(column) : "");
+            }
+        }
+        return table;
     }
 
     // AI-assisted with Codex: download saved reports unchanged; isolate missing or oversized files.
@@ -563,12 +692,15 @@ public final class App {
         if (rows.isEmpty()) {
             return List.of();
         }
-        int column = rows.get(0).indexOf("username");
+        int legacy = rows.get(0).indexOf("username");
+        int column = legacy >= 0 ? legacy : rows.get(0).indexOf("Username");
         if (column < 0) {
             return List.of();
         }
         return rows.stream().skip(1).filter(row -> row.size() > column)
-                .map(row -> row.get(column)).filter(value -> !value.isBlank()).distinct().sorted().toList();
+                .map(row -> row.get(column))
+                .map(value -> legacy < 0 && value.startsWith("#") ? value.substring(1) : value)
+                .filter(value -> !value.isBlank()).distinct().sorted().toList();
     }
 
     static void validateScoresheetTemplate(String filename, byte[] templateBytes) throws IOException {
@@ -748,20 +880,25 @@ public final class App {
 
         Path logFile = run.resolve("backend.log");
 
-        return runBackendCommand(List.of("run",
-                "--submissions", submissions.toString(),
-                "--testers", testers.toString(),
-                "--results", results.toString()), logFile, 120);
+        return runJavaCommand("grader.UploadedGradingJob", List.of(CONFIG.toString(), submissions.toString(),
+                testers.toString(), results.toString()), logFile, 120);
     }
 
     private static String runBackendCommand(List<String> arguments, Path logFile, long timeoutSeconds)
+            throws IOException, InterruptedException {
+        List<String> options = new ArrayList<>(List.of("--config", CONFIG.toString()));
+        options.addAll(arguments);
+        return runJavaCommand("Main", options, logFile, timeoutSeconds);
+    }
+
+    private static String runJavaCommand(String mainClass, List<String> arguments, Path logFile, long timeoutSeconds)
             throws IOException, InterruptedException {
         String java = Path.of(System.getProperty("java.home"), "bin",
                 System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows")
                         ? "java.exe" : "java").toString();
         List<String> command = new ArrayList<>(List.of(java, "-Dfile.encoding=UTF-8",
                 "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-cp", CLASSES.toString(),
-                "Main", "--config", CONFIG.toString()));
+                mainClass));
         command.addAll(arguments);
         Process process = new ProcessBuilder(command)
                 .directory(ROOT.toFile())
@@ -845,7 +982,7 @@ public final class App {
         }
     }
 
-    private static String scoresTable(String csv) {
+    static String scoresTable(String csv) {
         List<List<String>> rows = parseCsv(csv);
         if (rows.isEmpty()) {
             return "<p>No results available.</p>";
@@ -853,18 +990,25 @@ public final class App {
 
         List<String> header = rows.get(0);
         List<Integer> columns = new ArrayList<>();
-        columns.add(header.indexOf("username"));
+        columns.add(columnIndex(header, "username", "Username"));
+        for (String identity : List.of("Last Name", "First Name", "Email")) {
+            if (header.contains(identity)) {
+                columns.add(header.indexOf(identity));
+            }
+        }
 
-        int penalty = header.indexOf("penalty");
         columns.add(header.indexOf("section"));
-        for (int i = 2; i < (penalty < 0 ? header.size() : penalty); i++) {
+        for (int i = 0; i < header.size(); i++) {
             if (header.get(i).endsWith(" total")) {
                 columns.add(i);
             }
         }
 
-        columns.add(header.indexOf("total"));
-        columns.add(header.indexOf("percent"));
+        columns.add(columnIndex(header, "total", "Calculated Final Grade Numerator"));
+        columns.add(columnIndex(header, "max", "Calculated Final Grade Denominator"));
+        if (header.contains("percent")) {
+            columns.add(header.indexOf("percent"));
+        }
         int flagsColumn = header.indexOf("flags");
         columns.add(flagsColumn);
         int statusColumn = header.indexOf("status");
@@ -873,7 +1017,7 @@ public final class App {
         }
 
         StringBuilder html = new StringBuilder(
-                "<div style='overflow-x:auto'><table "
+                "<div style='overflow:auto;max-height:320px'><table "
                         + "style='border-collapse:collapse;width:100%'>");
 
         for (int i = 0; i < rows.size(); i++) {
@@ -907,7 +1051,15 @@ public final class App {
         return html.append("</table></div>").toString();
     }
 
+    private static int columnIndex(List<String> header, String current, String alternative) {
+        int index = header.indexOf(current);
+        return index >= 0 ? index : header.indexOf(alternative);
+    }
+
     private static List<List<String>> parseCsv(String csv) {
+        if (csv.startsWith("\uFEFF")) {
+            csv = csv.substring(1);
+        }
         List<List<String>> rows = new ArrayList<>();
         List<String> row = new ArrayList<>();
         StringBuilder cell = new StringBuilder();
@@ -1008,6 +1160,13 @@ public final class App {
         while (DOWNLOADS.size() >= MAX_DOWNLOADS) {
             DOWNLOADS.remove(DOWNLOADS.keySet().iterator().next());
         }
+        ensureDownloadServer();
+        String token = UUID.randomUUID().toString();
+        DOWNLOADS.put(token, new Download(bytes, filename, contentType, now + DOWNLOAD_LIFETIME_MILLIS));
+        return token;
+    }
+
+    private static void ensureDownloadServer() throws IOException {
         if (downloadServer == null) {
             downloadServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             downloadServer.createContext("/download/", exchange -> {
@@ -1033,16 +1192,76 @@ public final class App {
                     exchange.close();
                 }
             });
+            downloadServer.createContext("/plagiarism/", exchange -> {
+                String[] pieces = exchange.getRequestURI().getPath().substring("/plagiarism/".length()).split("/", -1);
+                ReportAccess report;
+                synchronized (App.class) {
+                    report = pieces.length == 2 ? REPORTS.get(pieces[0]) : null;
+                }
+                String filename = pieces.length == 2 ? pieces[1] : "";
+                boolean supported = filename.equals("index.html") || filename.equals("pairs.csv")
+                        || filename.matches("pair-[0-9]+\\.html");
+                Path file = report == null || !supported ? null : report.folder().resolve(filename);
+                if (!exchange.getRequestMethod().equals("GET") || report == null || !supported
+                        || report.expiresAt() <= System.currentTimeMillis()
+                        || Files.isSymbolicLink(file) || !Files.isRegularFile(file)) {
+                    exchange.sendResponseHeaders(404, -1);
+                    exchange.close();
+                    return;
+                }
+                byte[] bytes;
+                try {
+                    bytes = readBounded(file).getBytes(StandardCharsets.UTF_8);
+                } catch (IOException e) {
+                    exchange.sendResponseHeaders(404, -1);
+                    exchange.close();
+                    return;
+                }
+                exchange.getResponseHeaders().set("Content-Type", filename.endsWith(".csv")
+                        ? "text/csv; charset=UTF-8" : "text/html; charset=UTF-8");
+                exchange.getResponseHeaders().set("Cache-Control", "no-store");
+                exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+                exchange.getResponseHeaders().set("Content-Security-Policy",
+                        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (var output = exchange.getResponseBody()) {
+                    output.write(bytes);
+                } finally {
+                    exchange.close();
+                }
+            });
             downloadServer.start();
         }
-        String token = UUID.randomUUID().toString();
-        DOWNLOADS.put(token, new Download(bytes, filename, contentType, now + DOWNLOAD_LIFETIME_MILLIS));
-        return token;
     }
 
     private static String downloadAnchor(String token, String filename) {
         return "<a href='http://127.0.0.1:" + downloadServer.getAddress().getPort()
                 + "/download/" + token + "'>Download " + escapeHtml(filename) + "</a>";
+    }
+
+    static synchronized String reportLink(Path folder) throws IOException {
+        return reportAnchor(registerReport(folder));
+    }
+
+    private static String registerReport(Path folder) throws IOException {
+        Path normalized = folder.toAbsolutePath().normalize();
+        if (Files.isSymbolicLink(normalized) || !Files.isRegularFile(normalized.resolve("index.html"))) {
+            throw new IOException("Report folder is unavailable.");
+        }
+        ensureDownloadServer();
+        long now = System.currentTimeMillis();
+        REPORTS.values().removeIf(value -> value.expiresAt() <= now);
+        while (REPORTS.size() >= MAX_DOWNLOADS) {
+            REPORTS.remove(REPORTS.keySet().iterator().next());
+        }
+        String token = UUID.randomUUID().toString();
+        REPORTS.put(token, new ReportAccess(normalized, now + DOWNLOAD_LIFETIME_MILLIS));
+        return token;
+    }
+
+    private static String reportAnchor(String token) {
+        return "<a href='http://127.0.0.1:" + downloadServer.getAddress().getPort()
+                + "/plagiarism/" + token + "/index.html' target='_blank' rel='noopener'>Open the full plagiarism report</a>";
     }
 
     static synchronized void stopDownloads() {
@@ -1051,7 +1270,9 @@ public final class App {
             downloadServer = null;
         }
         DOWNLOADS.clear();
+        REPORTS.clear();
     }
 
     private record Download(byte[] content, String filename, String contentType, long expiresAt) { }
+    private record ReportAccess(Path folder, long expiresAt) { }
 }
