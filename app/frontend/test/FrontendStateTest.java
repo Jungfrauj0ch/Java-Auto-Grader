@@ -40,6 +40,7 @@ public final class FrontendStateTest {
                     .equals(List.of("'amy", "-bob", "@amy")),
                     "formula-guarded CSV usernames are decoded to the exact saved-run identifiers");
             checkScoreSchemas();
+            checkSelectboxReruns();
             String report = "<img src=x onerror=alert(1)>\nprivate student's feedback";
             String link = App.downloadLink(report, "ai-review.txt", "text/plain");
             check(!link.contains("<img") && link.contains("/download/"), "report text is not embedded as HTML");
@@ -137,6 +138,50 @@ public final class FrontendStateTest {
                         App.aiArguments(Path.of("saved"), "student", student, Path.of("context.txt"), null)
                                 .contains("--student=" + student)),
                 "course-format usernames form exact backend AI selection arguments");
+    }
+
+    // Exercise the bundled framework's state restoration and actual rendered index, not just label mapping.
+    private static void checkSelectboxReruns() throws Exception {
+        Class<?> manager = Class.forName("io.javelit.core.StateManager");
+        Class<?> renderer = Class.forName("io.javelit.core.StateManager$RenderServer");
+        var begin = manager.getDeclaredMethod("beginExecution", String.class, renderer);
+        var end = manager.getDeclaredMethod("endExecution");
+        var update = manager.getDeclaredMethod("handleComponentUpdate", String.class, String.class, Object.class);
+        for (var method : List.of(begin, end, update)) {
+            method.setAccessible(true);
+        }
+        Object server = java.lang.reflect.Proxy.newProxyInstance(renderer.getClassLoader(), new Class<?>[] {renderer},
+                (proxy, method, arguments) -> null);
+        String session = "frontend-selectbox-" + java.util.UUID.randomUUID();
+        List<String> options = List.of("Class review", "Student feedback", "Test ideas");
+        String componentKey;
+        begin.invoke(null, session, server);
+        try {
+            var component = App.statefulSelectbox("Review type", options, "ai-task").build();
+            check(component.use().equals("Class review"), "review selector starts with the visible class option");
+            componentKey = component.getInternalKey();
+        } finally {
+            end.invoke(null);
+        }
+        for (int selection : List.of(1, 2, 0)) {
+            update.invoke(null, session, componentKey, selection);
+            for (int rerun = 0; rerun < 2; rerun++) {
+                begin.invoke(null, session, server);
+                try {
+                    var component = App.statefulSelectbox("Review type", options, "ai-task").build();
+                    String actual = component.use();
+                    var render = component.getClass().getDeclaredMethod("render");
+                    render.setAccessible(true);
+                    String html = (String) render.invoke(component);
+                    check(actual.equals(options.get(selection)) && html.contains("index=\"" + selection + "\""),
+                            "review mode and rendered selection agree after a selection or unrelated widget rerun: "
+                                    + selection + "/" + rerun + " returned " + actual + ": " + html);
+                    componentKey = component.getInternalKey();
+                } finally {
+                    end.invoke(null);
+                }
+            }
+        }
     }
 
     private static void checkPlagiarismReports(Path root, HttpClient client) throws Exception {

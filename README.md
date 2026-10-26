@@ -516,6 +516,14 @@ jobs, the course scoresheet preview and download (missing, malformed, clean and 
 templates), admin endpoints with last-admin protection, path traversal and the audit log.
 Further suites cover the `serve` command and shared launch options.
 
+Verification after the 2026-10-26 team integration: all **39 backend suites** and
+**95 frontend checks** passed, including the new similarity checks, both saved CSV schemas
+and Javelit selector refresh behavior. The seven-submission smoke run preserved the six
+established sample totals and all 13 input/tester hashes. `T2.zip` was identified from its
+header and retained separately with a duplicate-username review flag. Local AI previews
+passed for class review, student feedback and test ideas; no live AI request was made.
+Evidence is in `output/team-sync-2026-10-26/` (ignored generated files).
+
 Verification after the 2026-10-23 team integration: all **38 backend suites** and
 **75 frontend checks** passed after adapting the menu fixtures. The default-config
 sample run saved all five CSV reports, retained compiler/runtime evidence and the six

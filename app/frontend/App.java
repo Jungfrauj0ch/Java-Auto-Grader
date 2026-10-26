@@ -240,10 +240,11 @@ public final class App {
                 showOptionalScoresheet(null);
                 return;
             }
-            String selected = Jt.selectbox("Saved grading run", runs)
+            String runKey = "saved-run-" + latest;
+            String selected = statefulSelectbox("Saved grading run", runs, runKey)
                     .formatFunction(value -> Path.of(value).startsWith(ROOT)
                             ? ROOT.relativize(Path.of(value)).toString() : value)
-                    .key("saved-run-" + latest).use();
+                    .key(runKey).use();
             if (selected == null) {
                 return;
             }
@@ -518,8 +519,8 @@ public final class App {
         Jt.header("AI Review Assistant").use();
         Jt.text("Draft student feedback, review class patterns, or suggest additional tests. "
                 + "AI reports are advisory and do not change marks. Review every suggestion before sharing or using it.").use();
-        String taskLabel = Jt.selectbox("Review type",
-                List.of("Class review", "Student feedback", "Test ideas")).key("ai-task").use();
+        List<String> reviewTypes = List.of("Class review", "Student feedback", "Test ideas");
+        String taskLabel = statefulSelectbox("Review type", reviewTypes, "ai-task").use();
         String mode = switch (taskLabel == null ? "Class review" : taskLabel) {
             case "Student feedback" -> "student";
             case "Test ideas" -> "tests";
@@ -532,7 +533,8 @@ public final class App {
                 Jt.info("This run has no student records to review.").use();
                 return;
             }
-            student = Jt.selectbox("Student", students).key("ai-student-" + folder).use();
+            String studentKey = "ai-student-" + folder;
+            student = statefulSelectbox("Student", students, studentKey).use();
             if (student == null) {
                 return;
             }
@@ -613,9 +615,10 @@ public final class App {
                 return;
             }
             Jt.subheader("Saved AI reports").use();
-            String selected = Jt.selectbox("Previously saved report", reports)
+            String historyKey = "ai-history-" + run;
+            String selected = statefulSelectbox("Previously saved report", reports, historyKey)
                     .formatFunction(value -> Path.of(value).getParent().getFileName().toString())
-                    .key("ai-history-" + run).use();
+                    .key(historyKey).use();
             if (selected != null) {
                 String text = readAiReport(Path.of(selected));
                 var details = Jt.expander("Open saved report").use();
@@ -632,6 +635,14 @@ public final class App {
 
     static String selectionKey(Path run, String mode, String student, String context) {
         return run.toAbsolutePath().normalize() + "\u0000" + mode + "\u0000" + student + "\u0000" + context;
+    }
+
+    // Javelit renders the configured index when rebuilding a selectbox, independently of its saved return value.
+    static io.javelit.components.input.SelectBoxComponent.Builder<String> statefulSelectbox(
+            String label, List<String> options, String key) {
+        int index = Math.max(0, options.indexOf(Jt.componentsState().getString(key, "")));
+        // Discard superseded index variants so returning to an earlier option cannot revive its stale value.
+        return Jt.selectbox(label, options).index(index).key(key).noPersist();
     }
 
     static List<String> savedRuns(Path root, Path configuration, String latest) throws IOException {
