@@ -57,9 +57,9 @@ public final class DiagnosticsCliTest {
         Result selected = invoke(config, "diagnostics", "--run", clean.getFileName().toString());
         check(selected.code() == 0 && selected.out().contains("Saved run: 20261014-120002"), "selected run id is honored");
         check(selected.out().contains("No warnings or errors were recorded.")
-                && selected.out().contains("Coverage: COMPLETE"), "complete empty report is explicitly clean");
+                && selected.out().contains("All captured evidence is included"), "complete empty report is explicitly clean");
         Result old = invoke(config, "diagnostics", "--run", legacy.toString());
-        check(old.code() == 0 && old.out().contains("Coverage: UNAVAILABLE")
+        check(old.code() == 0 && old.out().contains("Diagnostics are unavailable.")
                 && old.out().contains("Missing records do not establish"), "legacy report honestly states missing capture");
         check(!old.out().contains("No warnings or errors were recorded."), "unavailable report is never described as clean");
 

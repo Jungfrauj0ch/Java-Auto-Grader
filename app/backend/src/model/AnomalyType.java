@@ -4,6 +4,7 @@ public enum AnomalyType {
     UNSUPPORTED_ARCHIVE("Submission is not a .zip file"),
     INVALID_ZIP("Zip file is corrupt or unreadable"),
     INVALID_USERNAME("Zip name does not look like a username"),
+    DUPLICATE_USERNAME("Another submission in this batch already uses this username"),
     NO_QUESTION_FOLDERS("No question folders found anywhere in the zip"),
     MISSING_USERNAME_FOLDER("Question folders sit directly in the zip, no username folder"),
     PLACEHOLDER_FOLDER_NAME("Folder was not renamed from the resource folder name"),

@@ -50,6 +50,25 @@ public class ArrangementSelfTest {
         expect(pipeline, submissions, "broken.user.2025.zip", Set.of(AnomalyType.INVALID_ZIP));
         expect(pipeline, submissions, "rar.user.2025.rar", Set.of(AnomalyType.UNSUPPORTED_ARCHIVE));
 
+        Submission pei = expect(pipeline, submissions, "T2.zip", Set.of(AnomalyType.INVALID_USERNAME));
+        check(pei.getUsername().equals("pei.koh.2024") && !pei.needsAttention(),
+                "T2.zip renamed to pei.koh.2024 from header email");
+        Submission ken = expect(pipeline, submissions, "Ken submission.zip",
+                Set.of(AnomalyType.INVALID_USERNAME, AnomalyType.WRONG_FOLDER_NAME));
+        check(ken.getUsername().equals("ken.ong.2022"), "'Email ID:' without @ renames to ken.ong.2022");
+        check(Files.exists(arranged.resolve("ken.ong.2022/" + firstFile())), "renamed submission arranged under new name");
+        Submission unknown = expect(pipeline, submissions, "Lab Test.zip",
+                Set.of(AnomalyType.INVALID_USERNAME, AnomalyType.MISSING_USERNAME_FOLDER, AnomalyType.MISSING_HEADER));
+        check(unknown.getUsername().equals("unknown") && unknown.needsAttention(), "no header email renames to unknown");
+        check(Files.readString(arranged.resolve("unknown/" + firstFile()))
+                .startsWith("/*\n * Name: unknown\n * Email: unknown\n"), "inserted header labels unknown student");
+        Submission unknown2 = expect(pipeline, submissions, "Lab Test 2.zip",
+                Set.of(AnomalyType.INVALID_USERNAME, AnomalyType.MISSING_USERNAME_FOLDER, AnomalyType.MISSING_HEADER));
+        check(unknown2.getUsername().equals("unknown-2"), "second unknown does not overwrite the first");
+        Submission dup = expect(pipeline, submissions, "2023-2024-jiagu.wen.2025.zip",
+                Set.of(AnomalyType.DUPLICATE_USERNAME));
+        check(dup.getUsername().equals("jiagu.wen.2025-2"), "term-prefixed duplicate keeps the original submission");
+
         String fixedHeader = Files.readString(arranged.resolve("jing.lim.2021/" + firstFile()));
         check(fixedHeader.startsWith("/*\n * Name: jing.lim.2021"), "header inserted for jing.lim.2021");
         check(Files.exists(arranged.resolve("john.doe.2025/" + lastFile())), "misplaced " + lastFile() + " recovered");
@@ -61,10 +80,11 @@ public class ArrangementSelfTest {
         System.exit(failures == 0 ? 0 : 1);
     }
 
-    private static void expect(ArrangementPipeline pipeline, Path dir, String file, Set<AnomalyType> expected) {
+    private static Submission expect(ArrangementPipeline pipeline, Path dir, String file, Set<AnomalyType> expected) {
         Submission s = pipeline.process(dir.resolve(file));
         Set<AnomalyType> actual = s.getAnomalies().stream().map(Anomaly::type).collect(Collectors.toSet());
         check(actual.equals(expected), file + " -> expected " + expected + " got " + actual);
+        return s;
     }
 
     private static void check(boolean condition, String message) {
@@ -101,6 +121,17 @@ public class ArrangementSelfTest {
         sam.put("samng/" + lastFile(), "// Name: Someone Else\n// Email: someone.else.2025@smu.edu.sg\n"
                 + "public class " + className(expected.get(lastQuestion()).get(0)) + " {}\n");
         zip(dir.resolve("sam.ng.2025.zip"), sam);
+        // wrong zip names: the username has to come from the email in the file headers
+        zip(dir.resolve("T2.zip"), allFiles("pei.koh.2024/", "pei.koh.2024"));
+        Map<String, String> ken = new LinkedHashMap<>();
+        for (String q : expected.keySet()) {
+            expected.get(q).forEach(f -> ken.put("01400003/" + q + "/" + f,
+                    "/*\n * Name: Ken\n * Email ID:ken.ong.2022\n */\npublic class " + className(f) + " {}\n"));
+        }
+        zip(dir.resolve("Ken submission.zip"), ken);
+        zip(dir.resolve("Lab Test.zip"), allFiles("", null));
+        zip(dir.resolve("Lab Test 2.zip"), allFiles("", null));
+        zip(dir.resolve("2023-2024-jiagu.wen.2025.zip"), allFiles("jiagu.wen.2025/", "jiagu.wen.2025"));
         Files.writeString(dir.resolve("broken.user.2025.zip"), "this is not a zip file");
         Files.writeString(dir.resolve("rar.user.2025.rar"), "pretend rar");
     }
