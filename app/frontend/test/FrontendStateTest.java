@@ -1,16 +1,10 @@
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.util.Comparator;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import ui.javelit.*;
 
 /** AI-assisted with Codex: verifies the frontend's saved-run and explicit AI-request boundaries. */
 public final class FrontendStateTest {
@@ -20,23 +14,28 @@ public final class FrontendStateTest {
         Path root = Files.createTempDirectory("frontend-ai-test-");
         try {
             Path config = Files.writeString(root.resolve("app.properties"), "results.dir=custom-results\n");
-            check(App.savedRuns(root, config, "").isEmpty(), "new workspace has a clean empty saved-run state");
+            checkFrontendSettings(root, config);
+            check(SavedRunCatalog.savedRuns(root, config, "").isEmpty(), "new workspace has a clean empty saved-run state");
             Path saved = fixtureRun(root.resolve("custom-results").resolve("20261020-110000"));
+            Files.delete(saved.resolve("parts.csv"));
+            Files.writeString(saved.resolve("run.properties"),
+                    "storage.version=6\nstorage.state=complete\nparts.count=0\ntests.count=0\n");
+            check(SavedRunCatalog.isRun(saved), "saved runs with part data in metadata are recognised without parts.csv");
             Path upload = fixtureRun(root.resolve("output/ui-runs/run-local/results/20261020-120000"));
             Path ignored = fixtureRun(root.resolve("custom-results/.staging-incomplete"));
             Files.createDirectories(root.resolve("custom-results/incomplete"));
-            List<String> runs = App.savedRuns(root, config, upload.toString());
+            List<String> runs = SavedRunCatalog.savedRuns(root, config, upload.toString());
             check(runs.size() == 2 && runs.get(0).equals(upload.toString()) && runs.contains(saved.toString()),
                     "current upload and configured completed runs are available exactly once");
             check(!runs.contains(ignored.toString()), "staging directories are never offered as completed runs");
-            check(App.savedRuns(root, config, "").contains(upload.toString()),
+            check(SavedRunCatalog.savedRuns(root, config, "").contains(upload.toString()),
                     "previous frontend results remain discoverable after a new session");
 
             String csv = "username,section,total\n\"amy, tan\",G1,10\n\"<script>alert(1)</script>\",G2,8\n";
-            check(App.studentNames(csv).equals(List.of("<script>alert(1)</script>", "amy, tan")),
+            check(ScoreTable.studentNames(csv).equals(List.of("<script>alert(1)</script>", "amy, tan")),
                     "student selector uses CSV parsing and preserves exact usernames");
-            check(App.studentNames("other,total\nx,1\n").isEmpty(), "missing username column produces no student selection");
-            check(App.studentNames("username,total\n\"'@amy\",1\n\"''amy\",2\n\"'-bob\",3\n")
+            check(ScoreTable.studentNames("other,total\nx,1\n").isEmpty(), "missing username column produces no student selection");
+            check(ScoreTable.studentNames("username,total\n\"'@amy\",1\n\"''amy\",2\n\"'-bob\",3\n")
                     .equals(List.of("'amy", "-bob", "@amy")),
                     "formula-guarded CSV usernames are decoded to the exact saved-run identifiers");
             checkScoreSchemas();
@@ -63,7 +62,7 @@ public final class FrontendStateTest {
                     .statusCode() == 404, "unknown download tokens expose no content");
             checkGeneratedCsvReports(root, client);
             checkLegacyScoreDownloads(root, client);
-            checkMissingReportMetadata(root);
+            checkMissingScores(root);
             checkPlagiarismReports(root, client);
 
             String scope = App.selectionKey(saved, "student", "amy", "context");
@@ -91,15 +90,15 @@ public final class FrontendStateTest {
             Files.writeString(reportFile, report);
             Files.createDirectories(reports.resolve("incomplete"));
             Files.writeString(Files.createDirectories(reports.resolve(".pending-incomplete")).resolve("report.txt"), "partial");
-            check(App.savedAiReports(saved).equals(List.of(reportFile.toString())),
+            check(SavedRunCatalog.savedAiReports(saved).equals(List.of(reportFile.toString())),
                     "history offers complete report files for the selected saved run");
-            check(App.savedAiReports(upload).isEmpty(), "other runs do not inherit this run's reports");
-            check(App.readBounded(reportFile).equals(report), "saved report reopens unchanged");
+            check(SavedRunCatalog.savedAiReports(upload).isEmpty(), "other runs do not inherit this run's reports");
+            check(ReportFiles.readBounded(reportFile).equals(report), "saved report reopens unchanged");
             Path tooLarge = root.resolve("too-large.txt");
             Files.write(tooLarge, new byte[2 * 1024 * 1024 + 1]);
             boolean rejected = false;
             try {
-                App.readBounded(tooLarge);
+                ReportFiles.readBounded(tooLarge);
             } catch (IOException e) {
                 rejected = e.getMessage().contains("2 MiB");
             }
@@ -115,16 +114,58 @@ public final class FrontendStateTest {
         }
     }
 
+    private static void checkFrontendSettings(Path root, Path defaultsFile) throws Exception {
+        FrontendSettings defaults = FrontendSettings.load(root, defaultsFile);
+        check(defaults.checkPlagiarism(),
+                "older configuration files preserve the current plagiarism default");
+        Path file = root.resolve("frontend.properties");
+        Files.writeString(file, """
+                ui.runs.dir=custom uploads
+                ui.scoresheets.dir=custom exports
+                ui.ai.dir=custom ai
+                ui.plagiarism.enabled=false
+                ui.command.timeout.seconds=12
+                ui.ai.timeout.seconds=45
+                ui.similarity.timeout.seconds=60
+                tester.folder=Custom-Testers
+                tester.suffix=Check.java
+                """);
+        FrontendSettings settings = FrontendSettings.load(root, file);
+        check(settings.runsDirectory().equals(root.resolve("custom uploads"))
+                        && settings.scoresheetDirectory().equals(root.resolve("custom exports"))
+                        && settings.aiDirectory().equals(root.resolve("custom ai")),
+                "frontend workspace paths come from configuration, including paths with spaces");
+        check(settings.commandTimeoutSeconds() == 12 && settings.aiTimeoutSeconds() == 45
+                        && settings.similarityTimeoutSeconds() == 60 && !settings.checkPlagiarism()
+                        && settings.testerFolder().equals("Custom-Testers") && settings.testerSuffix().equals("Check.java"),
+                "runtime options can change without changing Java source");
+        Files.writeString(file, "\nui.runs.dir=custom uploads  \n", java.nio.file.StandardOpenOption.APPEND);
+        Path run = fixtureRun(settings.runsDirectory().resolve("batch/results/20261027-000000"));
+        check(SavedRunCatalog.savedRuns(root, file, "").contains(run.toString()),
+                "run discovery honours the same upload directory as grading, including trimmed configuration values");
+        for (String invalid : List.of("ui.command.timeout.seconds=0", "ui.ai.timeout.seconds=bad",
+                "ui.plagiarism.enabled=maybe")) {
+            Files.writeString(file, invalid);
+            boolean rejected = false;
+            try {
+                FrontendSettings.load(root, file);
+            } catch (IllegalStateException e) {
+                rejected = e.getMessage().contains("Config value");
+            }
+            check(rejected, "invalid frontend configuration fails with an actionable message: " + invalid);
+        }
+    }
+
     private static void checkScoreSchemas() {
         String course = "\uFEFFOrgDefinedId,Username,Last Name,First Name,Email,Calculated Final Grade Numerator,"
                 + "Calculated Final Grade Denominator,Q1 total,penalty,status,flags\n"
                 + "id-1,#amy.tan.2025,,Amy,amy@example.invalid,9,10,9,0,REVIEW,\"<script>bad</script>\nReview manually\"\n"
                 + "id-2,#zoe.lim.2025,,Zoe,zoe@example.invalid,10,10,10,0,OK,\n";
-        check(App.studentNames(course).equals(List.of("amy.tan.2025", "zoe.lim.2025")),
+        check(ScoreTable.studentNames(course).equals(List.of("amy.tan.2025", "zoe.lim.2025")),
                 "course-format scores with BOM remove the export-only # prefix for AI selection");
-        check(App.studentNames("username,total\n#actual-user,1\n").equals(List.of("#actual-user")),
+        check(ScoreTable.studentNames("username,total\n#actual-user,1\n").equals(List.of("#actual-user")),
                 "legacy saved usernames preserve a literal leading #");
-        String rendered = App.scoresTable(course);
+        String rendered = ScoreTable.scoresTable(course);
         check(rendered.contains("Calculated Final Grade Numerator") && rendered.contains("Amy")
                         && rendered.contains("amy@example.invalid") && rendered.contains("Q1 total")
                         && !rendered.contains("missing a required column") && !rendered.contains(">section<"),
@@ -134,7 +175,7 @@ public final class FrontendStateTest {
                 "new score columns retain escaping, multiline flags and review highlights");
         String legacy = "username,section,Q1 total,penalty,total,max,percent,status,flags\n"
                 + "amy,G1,9,0,9,10,90.0,OK,\n";
-        String legacyRendered = App.scoresTable(legacy);
+        String legacyRendered = ScoreTable.scoresTable(legacy);
         check(legacyRendered.contains("percent") && legacyRendered.contains(">amy<")
                         && !legacyRendered.contains("missing a required column")
                         && !legacyRendered.contains(">section<") && !legacyRendered.contains(">G1<"),
@@ -142,9 +183,9 @@ public final class FrontendStateTest {
         String oldCourse = course.replace("Denominator,Q1 total", "Denominator,section,Q1 total")
                 .replace(",9,10,9,0,REVIEW,", ",9,10,G1,9,0,REVIEW,")
                 .replace(",10,10,10,0,OK,", ",10,10,G2,10,0,OK,");
-        check(App.scoresTable(oldCourse).equals(rendered),
+        check(ScoreTable.scoresTable(oldCourse).equals(rendered),
                 "historical course scores ignore their section field and render the same identity and marks");
-        check(App.studentNames(course).stream().allMatch(student ->
+        check(ScoreTable.studentNames(course).stream().allMatch(student ->
                         App.aiArguments(Path.of("saved"), "student", student, Path.of("context.txt"), null)
                                 .contains("--student=" + student)),
                 "course-format usernames form exact backend AI selection arguments");
@@ -184,7 +225,7 @@ public final class FrontendStateTest {
                     "removing uploaded submissions clears cached files and disables grading");
 
             ui.render("/saved-results");
-            List<String> saved = App.savedRuns(Path.of("").toAbsolutePath(),
+            List<String> saved = SavedRunCatalog.savedRuns(Path.of("").toAbsolutePath(),
                     Path.of("app/backend/config/app.properties"), "");
             ui.update("saved-run-", saved.indexOf(savedRun.toString()));
             String history = ui.render("/saved-results");
@@ -414,71 +455,38 @@ public final class FrontendStateTest {
                 "an empty comparison report renders without inventing flagged pairs");
     }
 
-    // AI-assisted with Codex: saved reports must download unchanged, including CSV formatting and partial-run gaps.
     private static void checkGeneratedCsvReports(Path root, HttpClient client) throws Exception {
-        Path run = fixtureRun(root.resolve("generated-reports-one"));
-        Map<String, String> originals = new LinkedHashMap<>();
-        originals.put("scores.csv", "\uFEFFusername,total\r\namy,18.5\r\n");
-        originals.put("diagnostics.csv", "username,message\r\namy,\"Missing file, checked twice\"\r\n");
-        originals.put("parts.csv", "username,part,notes\namy,Q1a,\"café 测试\"\n");
-        originals.put("tests.csv", "username,test,output\r\namy,example,\"first line\r\nsecond \"\"quoted\"\" line\"\r\n");
-        originals.put("arrangement-report.csv", "username,source,status\namy,\"folder, with comma/Main.java\",COPIED\n");
-        for (Map.Entry<String, String> original : originals.entrySet()) {
-            Files.writeString(run.resolve(original.getKey()), original.getValue(), StandardCharsets.UTF_8);
+        Path run = fixtureRun(root.resolve("generated-scores-one"));
+        String original = "\uFEFFusername,total\r\n\"amy, tan\",18.5\r\n";
+        Path file = Files.writeString(run.resolve("scores.csv"), original, StandardCharsets.UTF_8);
+        for (String removed : List.of("diagnostics.csv", "parts.csv", "tests.csv", "arrangement-report.csv")) {
+            if (Files.exists(run.resolve(removed))) Files.delete(run.resolve(removed));
+            Files.createDirectory(run.resolve(removed));
         }
-
-        List<ui.javelit.ReportFiles.Report> reports = App.generatedCsvReports(run);
-        check(reports.stream().map(ui.javelit.ReportFiles.Report::filename).toList().equals(List.copyOf(originals.keySet())),
-                "generated report downloads include all five files with scores first");
-        for (ui.javelit.ReportFiles.Report report : reports) {
-            byte[] expected = Files.readAllBytes(run.resolve(report.filename()));
-            check(report.available() && report.error().isEmpty()
-                            && Arrays.equals(report.content().getBytes(StandardCharsets.UTF_8), expected),
-                    report.filename() + " preserves the saved UTF-8 CSV without rewriting formatting");
-            String link = App.reportDownloadLink(report);
-            URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("'>Download")));
-            var response = client.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-            check(response.statusCode() == 200 && Arrays.equals(response.body(), expected)
-                            && response.headers().firstValue("Content-Disposition").orElse("")
-                                    .contains(report.filename()),
-                    report.filename() + " downloads its exact saved bytes with the correct filename");
-        }
-
-        Path otherRun = fixtureRun(root.resolve("generated-reports-two"));
-        String otherScores = "username,total\r\nbob,7\r\n";
-        Files.writeString(otherRun.resolve("scores.csv"), otherScores, StandardCharsets.UTF_8);
-        ui.javelit.ReportFiles.Report other = reportNamed(App.generatedCsvReports(otherRun), "scores.csv");
-        check(other.available() && other.content().equals(otherScores)
-                        && reportNamed(reports, "scores.csv").content().equals(originals.get("scores.csv")),
-                "changing the selected run reads that run's scores without replacing previous report content");
-
-        Files.delete(run.resolve("diagnostics.csv"));
-        Files.write(run.resolve("tests.csv"), new byte[2 * 1024 * 1024 + 1]);
-        Files.delete(run.resolve("parts.csv"));
-        Files.createDirectory(run.resolve("parts.csv"));
-        List<ui.javelit.ReportFiles.Report> partial = App.generatedCsvReports(run);
-        for (String filename : List.of("diagnostics.csv", "parts.csv")) {
-            ui.javelit.ReportFiles.Report unavailable = reportNamed(partial, filename);
-            check(!unavailable.available() && !unavailable.error().isBlank()
-                            && (unavailable.content() == null || unavailable.content().isEmpty()),
-                    filename + " is reported unavailable rather than offered as a fabricated empty CSV");
-        }
-        var large = reportNamed(partial, "tests.csv");
-        check(large.available() && !large.previewAvailable() && large.previewNotice().contains("2 MiB"),
-                "a large report remains downloadable while its preview is bounded");
-        String largeLink = App.reportDownloadLink(large);
+        ReportFiles.Report scores = ReportFiles.scores(run);
+        check(scores.available() && scores.filename().equals("scores.csv") && scores.content().equals(original),
+                "only scores.csv is read; obsolete report paths are ignored even when they are unreadable directories");
+        String link = App.reportDownloadLink(scores);
+        URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("'>Download")));
+        var response = client.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        check(response.statusCode() == 200 && Arrays.equals(response.body(), Files.readAllBytes(file))
+                        && response.headers().firstValue("Content-Disposition").orElse("").contains("scores.csv"),
+                "scores download preserves exact UTF-8 bytes, BOM, quoting and filename");
+        Path otherRun = fixtureRun(root.resolve("generated-scores-two"));
+        String otherContent = "username,total\r\nbob,7\r\n";
+        Files.writeString(otherRun.resolve("scores.csv"), otherContent);
+        check(ReportFiles.scores(otherRun).content().equals(otherContent) && scores.content().equals(original),
+                "changing runs does not replace an earlier score preview");
+        byte[] large = ("username,total\n" + "amy,9\n".repeat(400000)).getBytes(StandardCharsets.UTF_8);
+        Files.write(file, large);
+        ReportFiles.Report oversized = ReportFiles.scores(run);
+        check(oversized.available() && !oversized.previewAvailable() && oversized.previewNotice().contains("2 MiB"),
+                "large scores remain downloadable with a bounded preview");
+        String largeLink = App.reportDownloadLink(oversized);
         URI largeUri = URI.create(largeLink.substring(largeLink.indexOf("href='") + 6, largeLink.indexOf("'>Download")));
         var largeResponse = client.send(HttpRequest.newBuilder(largeUri).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
-        check(largeResponse.statusCode() == 200 && largeResponse.body().length == 2 * 1024 * 1024 + 1,
-                "the frontend downloads a complete report above the preview limit");
-        check(List.of("scores.csv", "arrangement-report.csv").stream().allMatch(filename -> {
-            ui.javelit.ReportFiles.Report available = reportNamed(partial, filename);
-            return available.available() && available.content().equals(originals.get(filename));
-        }), "missing, unreadable and oversized reports do not hide the other saved CSV downloads");
-    }
-
-    private static ui.javelit.ReportFiles.Report reportNamed(List<ui.javelit.ReportFiles.Report> reports, String filename) {
-        return reports.stream().filter(report -> report.filename().equals(filename)).findFirst().orElseThrow();
+        check(largeResponse.statusCode() == 200 && Arrays.equals(largeResponse.body(), large),
+                "scores download streams the complete report above the preview limit");
     }
 
     private static void checkLegacyScoreDownloads(Path root, HttpClient client) throws Exception {
@@ -494,7 +502,7 @@ public final class FrontendStateTest {
             String source = sources.get(example);
             Path scores = run.resolve("scores.csv");
             Files.writeString(scores, source, StandardCharsets.UTF_8);
-            ui.javelit.ReportFiles.Report report = reportNamed(App.generatedCsvReports(run), "scores.csv");
+            ui.javelit.ReportFiles.Report report = ReportFiles.scores(run);
             check(report.available(), "historical score download is available for schema " + example);
             List<List<String>> originalRows = csv.CsvCodec.parse(source);
             List<List<String>> downloadedRows = csv.CsvCodec.parse(report.content());
@@ -521,52 +529,22 @@ public final class FrontendStateTest {
         for (String row : List.of("\"amy,G1,10", "a\"my,G1,10", "\"amy\"extra,G1,10")) {
             String malformed = "username,section,total\n" + row + "\n";
             Files.writeString(malformedRun.resolve("scores.csv"), malformed);
-            ui.javelit.ReportFiles.Report report = reportNamed(App.generatedCsvReports(malformedRun), "scores.csv");
+            ui.javelit.ReportFiles.Report report = ReportFiles.scores(malformedRun);
             check(!report.available() && report.error().contains("malformed CSV") && report.content().isEmpty(),
                     "malformed score quoting is rejected before creating a changed download");
         }
     }
 
-    private static void checkMissingReportMetadata(Path root) throws Exception {
-        Path versionTwo = fixtureRun(root.resolve("reports-version-two"));
-        Path versionThree = fixtureRun(root.resolve("reports-version-three"));
-        Files.writeString(versionTwo.resolve("run.properties"), "storage.version=2\n");
-        Files.writeString(versionThree.resolve("run.properties"), "storage.version=3\n");
-        List<ui.javelit.ReportFiles.Report> older = App.generatedCsvReports(versionTwo);
-        List<ui.javelit.ReportFiles.Report> current = App.generatedCsvReports(versionThree);
-        check(reportNamed(older, "diagnostics.csv").error().contains("not recorded")
-                        && reportNamed(current, "diagnostics.csv").error().contains("Expected report is missing"),
-                "missing diagnostics distinguishes older runs from an incomplete current run");
-        check(List.of(older, current).stream().allMatch(reports ->
-                        reportNamed(reports, "tests.csv").error().contains("Expected report is missing")),
-                "both version two and version three require their individual test report");
-
-        Files.writeString(versionThree.resolve("run.properties"),
-                "storage.version=3\narrangement.report=arrangement-report.csv\n");
-        check(reportNamed(current, "arrangement-report.csv").error().contains("not recorded")
-                        && reportNamed(App.generatedCsvReports(versionThree), "arrangement-report.csv")
-                                .error().contains("Expected report is missing"),
-                "an optional arrangement report becomes required when the run declares it");
-
-        Files.writeString(versionThree.resolve("run.properties"), "storage.version=99\n");
-        Files.delete(versionTwo.resolve("run.properties"));
-        check(reportNamed(App.generatedCsvReports(versionThree), "diagnostics.csv").error().contains("not recognised")
-                        && reportNamed(App.generatedCsvReports(versionTwo), "diagnostics.csv").error()
-                                .contains("metadata could not be read"),
-                "unknown or unreadable metadata does not claim that a missing report was intentionally omitted");
-
-        Path oversizedScores = fixtureRun(root.resolve("reports-oversized-scores"));
-        for (String filename : List.of("diagnostics.csv", "parts.csv", "tests.csv", "arrangement-report.csv")) {
-            Files.writeString(oversizedScores.resolve(filename), "username,value\namy,example\n");
-        }
-        Files.write(oversizedScores.resolve("scores.csv"), new byte[2 * 1024 * 1024 + 1]);
-        List<ui.javelit.ReportFiles.Report> reports = App.generatedCsvReports(oversizedScores);
-        check(reportNamed(reports, "scores.csv").available()
-                        && !reportNamed(reports, "scores.csv").previewAvailable()
-                        && reportNamed(reports, "scores.csv").previewNotice().contains("2 MiB")
-                        && reports.stream().filter(report -> !report.filename().equals("scores.csv"))
-                                .allMatch(ui.javelit.ReportFiles.Report::available),
-                "large scores remain downloadable and leave all supporting reports available");
+    private static void checkMissingScores(Path root) throws Exception {
+        Path run = Files.createDirectory(root.resolve("missing-scores"));
+        ReportFiles.Report missing = ReportFiles.scores(run);
+        check(!missing.available() && missing.content().isEmpty() && missing.error().contains("Expected scores.csv"),
+                "missing scores are unavailable even without run metadata");
+        Path file = Files.createDirectory(run.resolve("scores.csv"));
+        check(!ReportFiles.scores(run).available(), "a directory is not offered as a scores download");
+        Files.delete(file);
+        Files.writeString(file, "username,total\namy,10\n");
+        check(ReportFiles.scores(run).available(), "score previews do not depend on removed supporting-report metadata");
     }
 
     private static Path fixtureRun(Path path) throws IOException {

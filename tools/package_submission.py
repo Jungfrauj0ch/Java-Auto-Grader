@@ -14,7 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = [f"{name}.{suffix}" for name in ("compile", "run", "dashboard", "grade", "serve")
            for suffix in ("bat", "sh")]
-CONFIG_FILES = ("app.properties", "dummy.properties", "roster.csv", "sections.csv", "users.csv")
+CONFIG_FILES = ("app.properties", "dummy.properties", "sections.csv", "users.csv")
 
 
 def project_files():

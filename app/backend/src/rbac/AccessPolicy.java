@@ -9,9 +9,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
-import grading.GradingRun;
-import grading.Roster;
-import grading.StudentResult;
+import marking.GradingRun;
+import marking.StudentResult;
 import report.diagnostics.DiagnosticEntry;
 import report.diagnostics.RunDiagnostics;
 
@@ -21,7 +20,7 @@ import report.diagnostics.RunDiagnostics;
  *
  * <p>Two checks combine: the user's role must grant the {@link Permission}, and the data must be
  * inside the user's {@link AccessScope}. Scoping works on the frozen section stored with each
- * student in a saved run. Students the roster left {@code Unassigned} are visible only to users
+ * student in a saved run. Students with an {@code Unassigned} section are visible only to users
  * who cover every section. Deactivated users can do nothing.
  */
 public final class AccessPolicy {
@@ -91,7 +90,7 @@ public final class AccessPolicy {
         if (scope.allSections()) {
             return true;
         }
-        if (section.equalsIgnoreCase(Roster.UNASSIGNED)) {
+        if (section.equalsIgnoreCase(StudentResult.UNASSIGNED_SECTION)) {
             return false;
         }
         return scope.sections().stream().anyMatch(s -> s.equalsIgnoreCase(section.trim()));

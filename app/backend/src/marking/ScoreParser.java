@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 import java.util.*;
 import execution.ExecutionResult;

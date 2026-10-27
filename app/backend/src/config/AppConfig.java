@@ -37,11 +37,6 @@ public final class AppConfig {
         return Path.of(required("report.file"));
     }
 
-    public Path gradingResultsFile() {
-        String value = props.getProperty("grading.results.file", "output/grading-results.csv").trim();
-        return Path.of(value.isEmpty() ? "output/grading-results.csv" : value);
-    }
-
     public Path testerSearchDir() {
         return Path.of(required("tester.search.dir"));
     }
@@ -60,19 +55,6 @@ public final class AppConfig {
 
     public int compileTimeoutSeconds() {
         return positiveInt("compile.timeout.seconds", 30);
-    }
-
-    public int maxOutputBytes() {
-        // Use one cap for both execution paths and retain legacy configs.
-        if (!optional("tester.max.output.bytes", "").isEmpty()) {
-            return positiveInt("tester.max.output.bytes", 512 * 1024);
-        }
-        int kilobytes = positiveInt("execution.max.output.kb", 512);
-        try {
-            return Math.multiplyExact(kilobytes, 1024);
-        } catch (ArithmeticException e) {
-            throw new IllegalStateException("Config value execution.max.output.kb is too large: " + kilobytes);
-        }
     }
 
     public String placeholderFolder() {

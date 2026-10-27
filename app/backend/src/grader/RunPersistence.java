@@ -1,6 +1,6 @@
 package grader;
 
-import grading.GradingRun;
+import marking.GradingRun;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.Consumer;

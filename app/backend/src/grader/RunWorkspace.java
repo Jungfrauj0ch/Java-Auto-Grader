@@ -40,8 +40,8 @@ final class RunWorkspace implements AutoCloseable {
     }
 
     static RunWorkspace create(AppConfig original, List<Path> inputs, PipelineListener listener) throws IOException {
-        Path workRoot = PreparedInputs.canonical(original.workDir());
-        Path arrangedRoot = PreparedInputs.canonical(original.arrangedDir());
+        Path workRoot = PreparedInputs.resolveRealPath(original.workDir());
+        Path arrangedRoot = PreparedInputs.resolveRealPath(original.arrangedDir());
         Files.createDirectories(workRoot);
         Files.createDirectories(arrangedRoot);
         Path work = Files.createTempDirectory(workRoot, "run-");

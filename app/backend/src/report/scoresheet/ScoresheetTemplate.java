@@ -80,7 +80,7 @@ public final class ScoresheetTemplate {
 
     /* Only the documented LMS term prefix is accepted, never arbitrary suffix matching. */
     static String submissionKey(String value) {
-        return grading.StudentDetails.accountName(value);
+        return marking.StudentDetails.accountName(value);
     }
 
     static BigDecimal decimal(String value) {

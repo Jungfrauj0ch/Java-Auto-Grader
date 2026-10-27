@@ -15,8 +15,8 @@ import java.util.*;
  * stderr: standard error, or the reason the tester was not run
  * compilerOutput: javac diagnostics, empty when compilation succeeded
  * durationMillis: wall-clock time spent compiling and running
- * outputTruncated: true when stdout/stderr hit the output cap and were cut short
- * evidence: separate bounded process evidence; empty for legacy or unstarted executions
+ * outputTruncated: true when process output could not be fully read
+ * evidence: separate process evidence; empty for legacy or unstarted executions
  */
 public record ExecutionResult(
         String username,

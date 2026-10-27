@@ -25,14 +25,6 @@ public record SourceDocument(String username, String question, List<SourceFile> 
         fingerprints = List.copyOf(fingerprints);
     }
 
-    public int tokenCount() {
-        int count = 0;
-        for (SourceFile file : files) {
-            count += file.tokens().size();
-        }
-        return count;
-    }
-
     public Set<Long> hashes() {
         Set<Long> hashes = new HashSet<>();
         for (Fingerprint fingerprint : fingerprints) {

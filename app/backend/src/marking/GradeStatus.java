@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 /* How a sub-question was graded. The first three mean the tester ran normally. */
 public enum GradeStatus {

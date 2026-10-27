@@ -25,7 +25,6 @@ public class ArrangementPipeline {
 
     private final ZipExtractor extractor = new ZipExtractor();
     private final FolderArranger arranger;
-    private final StructureValidator validator;
     private final HeaderFixer headerFixer;
 
     public ArrangementPipeline(AppConfig config) {
@@ -34,8 +33,6 @@ public class ArrangementPipeline {
         usernamePattern = config.usernamePattern();
         arranger = new FolderArranger(
                 config.expectedFiles(), config.placeholderFolder());
-
-        validator = new StructureValidator(config.expectedFiles());
 
         headerFixer = new HeaderFixer(
                 config.expectedFiles(),
@@ -48,7 +45,7 @@ public class ArrangementPipeline {
         String username = Files.isRegularFile(input)
                 ? fileName.replaceFirst("(?i)\\.zip$", "")
                 : fileName;
-        username = grading.StudentDetails.accountName(username);
+        username = marking.StudentDetails.accountName(username);
 
         Submission submission = new Submission(username, input);
 
@@ -87,7 +84,6 @@ public class ArrangementPipeline {
             FileTree.deleteRecursively(arranged);
 
             arranger.arrange(source, arranged, submission);
-            validator.validate(arranged, submission);
             headerFixer.fix(arranged, submission);
 
             renameDuplicate(unique, submission);

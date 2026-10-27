@@ -1,31 +1,22 @@
 import csv.CsvCodec;
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.ResultStore;
-import grading.StudentResult;
-import report.scoresheet.ScoresheetTemplate;
-
+import marking.*;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.net.http.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.TimeUnit;
+import report.scoresheet.ScoresheetTemplate;
+import ui.javelit.*;
 
 /** AI-assisted with Codex: exercises the frontend bridge against the real saved-run exporter. */
 public final class FrontendScoresheetTest {
+    private static final Path ROOT = Path.of("").toAbsolutePath();
+    private static final CourseScoresheetExporter EXPORTER = new CourseScoresheetExporter(
+            new BackendRunner(ROOT, ROOT.resolve("app/backend/classes"), ROOT.resolve("app/backend/config/app.properties")),
+            ROOT.resolve("output/ui-scoresheets"), 30);
     private static int checks;
 
     public static void main(String[] args) throws Exception {
@@ -45,7 +36,7 @@ public final class FrontendScoresheetTest {
                     row("#001", " #AMY.EXAMPLE.2025 ", "", "20.000"));
             byte[] template = csv(roster);
             byte[] original = template.clone();
-            App.CourseScoresheet result = App.exportCourseScoresheet(first, "IS442-ScoreSheet.csv", template);
+            CourseScoresheetExporter.CourseScoresheet result = EXPORTER.exportCourseScoresheet(first, "IS442-ScoreSheet.csv", template);
             List<List<String>> rows = readCsv(root, result.csv());
             check(rows.size() == 3 && rows.get(0).equals(ScoresheetTemplate.HEADER),
                     "download uses the exact course schema, not the detailed internal report");
@@ -60,7 +51,7 @@ public final class FrontendScoresheetTest {
             check(Arrays.equals(template, original), "upload bytes are not edited");
             check(unchanged(first, before), "export leaves every saved-run file unchanged");
 
-            App.CourseScoresheet other = App.exportCourseScoresheet(second, "IS442-ScoreSheet.csv", template);
+            CourseScoresheetExporter.CourseScoresheet other = EXPORTER.exportCourseScoresheet(second, "IS442-ScoreSheet.csv", template);
             check(readCsv(root, other.csv()).get(2).get(5).equals("20"),
                     "explicit saved-run selection controls marks even when run IDs and template filenames repeat");
             check(readCsv(root, result.csv()).get(2).get(5).equals("11.67"),
@@ -68,13 +59,13 @@ public final class FrontendScoresheetTest {
 
             List<List<String>> withAbsent = new ArrayList<>(roster);
             withAbsent.add(row("#003", "#absent.example.2025", "", "20"));
-            App.CourseScoresheet warning = App.exportCourseScoresheet(first, "roster.csv", csv(withAbsent));
+            CourseScoresheetExporter.CourseScoresheet warning = EXPORTER.exportCourseScoresheet(first, "roster.csv", csv(withAbsent));
             check(readCsv(root, warning.csv()).get(3).get(5).isEmpty()
                             && warning.log().contains("no grading result"),
                     "ungraded roster students remain blank with a visible warning, never invented zero");
 
             List<List<String>> prefilled = List.of(roster.get(0), row("#001", "#amy.example.2025", "11.670", "20"));
-            check(readCsv(root, App.exportCourseScoresheet(first, "prefilled.csv", csv(prefilled)).csv())
+            check(readCsv(root, EXPORTER.exportCourseScoresheet(first, "prefilled.csv", csv(prefilled)).csv())
                             .get(2).get(5).equals("11.670"),
                     "existing equivalent mark text is preserved");
             blocked(first, "conflict.csv", csv(List.of(roster.get(0),
@@ -89,23 +80,23 @@ public final class FrontendScoresheetTest {
             blocked(first, "oversized.csv", new byte[2 * 1024 * 1024 + 1], "2 MiB");
             blocked(root.resolve("missing run"), "roster.csv", template, null);
             check(unchanged(first, before), "failed exports also leave completed grading results unchanged");
-            check(readCsv(root, App.exportCourseScoresheet(first, "corrected.csv", template).csv())
+            check(readCsv(root, EXPORTER.exportCourseScoresheet(first, "corrected.csv", template).csv())
                             .get(2).get(5).equals("11.67"),
                     "correcting the template after a blocked attempt succeeds without grading again");
 
-            String selection = App.scoresheetSelectionKey(first, "roster.csv", template);
-            check(!selection.equals(App.scoresheetSelectionKey(second, "roster.csv", template)),
+            String selection = CourseScoresheetExporter.scoresheetSelectionKey(first, "roster.csv", template);
+            check(!selection.equals(CourseScoresheetExporter.scoresheetSelectionKey(second, "roster.csv", template)),
                     "same run ID in different folders cannot share a selected download");
-            check(!selection.equals(App.scoresheetSelectionKey(first, "renamed.csv", template)),
+            check(!selection.equals(CourseScoresheetExporter.scoresheetSelectionKey(first, "renamed.csv", template)),
                     "replacing a template filename invalidates prior export state");
-            check(!selection.equals(App.scoresheetSelectionKey(first, "roster.csv", csv(withAbsent))),
+            check(!selection.equals(CourseScoresheetExporter.scoresheetSelectionKey(first, "roster.csv", csv(withAbsent))),
                     "changing bytes under the same filename invalidates prior export state");
-            check(selection.equals(App.scoresheetSelectionKey(first.resolve("."), "roster.csv", template.clone())),
+            check(selection.equals(CourseScoresheetExporter.scoresheetSelectionKey(first.resolve("."), "roster.csv", template.clone())),
                     "unchanged upload survives widget reruns using content identity");
 
             Path templatePath = root.resolve("template with spaces.csv");
             Path destination = root.resolve("output with spaces.csv");
-            List<String> arguments = App.scoresheetArguments(first, templatePath, destination);
+            List<String> arguments = CourseScoresheetExporter.scoresheetArguments(first, templatePath, destination);
             check(arguments.get(0).equals("export-scoresheet") && arguments.contains(destination.toString())
                             && arguments.contains("--run") && arguments.contains(first.toString())
                             && arguments.contains("--template") && arguments.contains(templatePath.toString())
@@ -136,12 +127,12 @@ public final class FrontendScoresheetTest {
         Files.writeString(occupied.resolve("child.txt"), "keep");
         Path removable = Files.writeString(root.resolve("remove-after-first-failure.txt"), "temporary");
         InterruptedException original = new InterruptedException("original interruption");
-        App.cleanupScoresheetFiles(original, occupied, removable);
+        CourseScoresheetExporter.cleanupScoresheetFiles(original, occupied, removable);
         check(!Files.exists(removable) && original.getSuppressed().length == 1,
                 "cleanup attempts later paths and attaches failures without masking interruption");
         boolean cleanupFailed = false;
         try {
-            App.cleanupScoresheetFiles(null, occupied);
+            CourseScoresheetExporter.cleanupScoresheetFiles(null, occupied);
         } catch (IOException expected) {
             cleanupFailed = true;
         }
@@ -154,7 +145,7 @@ public final class FrontendScoresheetTest {
             String ready = child.inputReader().readLine();
             check("ready".equals(ready), "interruption fixture starts a real child JVM");
             InterruptedException interruption = new InterruptedException("stop backend");
-            App.stopBackendAfterInterruption(child, interruption);
+            BackendRunner.stopAfterInterruption(child, interruption);
             check(!child.isAlive() && interruption.getSuppressed().length == 0,
                     "interrupted backend is terminated before scratch files are released");
         } finally {
@@ -211,7 +202,7 @@ public final class FrontendScoresheetTest {
 
     private static void blocked(Path run, String name, byte[] template, String detail) throws Exception {
         try {
-            App.exportCourseScoresheet(run, name, template);
+            EXPORTER.exportCourseScoresheet(run, name, template);
             throw new AssertionError("Expected blocked export: " + name);
         } catch (IOException expected) {
             check(detail == null || expected.getMessage().toLowerCase().contains(detail.toLowerCase()),

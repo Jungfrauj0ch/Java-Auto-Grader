@@ -14,11 +14,10 @@ public final class PipelineDiagnosticsCaptureTest {
             Files.writeString(f.submissions.resolve("unsupported.txt"), "not a ZIP");
             Files.createDirectory(f.testers.resolve("copy"));
             Files.copy(f.testers.resolve("Q1aTester.java"), f.testers.resolve("copy/Q1aTester.java"));
-            var config = f.config.with("roster.file", f.root.resolve("missing-roster.csv").toString());
             String stdout = "Test 1: sample\nPassed\n" + "x".repeat(70000);
             String stderr = "Important failure after long stdout\nsecond line";
             AtomicInteger calls = new AtomicInteger();
-            var result = new GradingPipeline(config, null, (user, question, tester) -> {
+            var result = new GradingPipeline(f.config, null, (user, question, tester) -> {
                 calls.incrementAndGet();
                 return new ExecutionResult(user, "Q1aTester", ExecutionStatus.RUNTIME_ERROR, 37,
                         stdout, stderr, "", 1234, true);
@@ -29,8 +28,8 @@ public final class PipelineDiagnosticsCaptureTest {
             check(calls.get() == 12 && result.run().students().size() == 13, "unsupported file still represented");
             check(diagnostics.entries().stream().filter(e -> e.code().equals("EXECUTION_RESULT")).count() == 13,
                     "parallel result capture lost or duplicated records");
-            check(diagnostics.entries().stream().filter(e -> e.code().equals("ROSTER_UNAVAILABLE")).count() == 1,
-                    "typed roster warning retained once");
+            check(result.run().students().get(0).section().equals(marking.StudentResult.UNASSIGNED_SECTION),
+                    "new grading results do not assign tutorial sections");
             check(diagnostics.entries().stream().filter(e -> e.code().equals("IDENTICAL_TESTER_COPY")).count() == 1,
                     "typed duplicate-tester warning retained once");
             check(diagnostics.entries().stream().anyMatch(e -> e.code().equals("UNSUPPORTED_ARCHIVE")), "unsupported anomaly");

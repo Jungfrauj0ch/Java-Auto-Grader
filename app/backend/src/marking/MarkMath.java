@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 /* Rounding, comparison and display rules shared by every mark the engine produces. */
 public final class MarkMath {

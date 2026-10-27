@@ -1,9 +1,9 @@
 package ai;
 
-import grading.GradingRun;
-import grading.PartResult;
-import grading.StudentResult;
-import grading.TestCaseResult;
+import marking.GradingRun;
+import marking.PartResult;
+import marking.StudentResult;
+import marking.TestCaseResult;
 import report.diagnostics.DiagnosticEntry;
 import report.diagnostics.RunDiagnostics;
 
@@ -72,7 +72,7 @@ final class AiEvidence {
             builder.add(fact("student_totals", "awarded", student.total(), "maximum", student.maxTotal(),
                     "penalty", student.penalty(), "review_flag_count", student.flags().size()));
             for (PartResult part : student.parts()) {
-                double weight = student.question(part.question()).map(grading.QuestionResult::weight).orElse(1.0);
+                double weight = student.question(part.question()).map(marking.QuestionResult::weight).orElse(1.0);
                 builder.add(builder.partFact(part, weight));
                 for (TestCaseResult test : part.testCases()) { builder.add(builder.testFact(part, test)); }
             }

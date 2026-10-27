@@ -17,11 +17,11 @@ import java.util.stream.Stream;
 import analytics.ClassAnalytics;
 import analytics.Statistics;
 import analytics.StudentStanding;
-import grading.GradingRun;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.ResultStore;
-import grading.StudentResult;
+import marking.GradingRun;
+import marking.PartResult;
+import marking.QuestionResult;
+import marking.ResultStore;
+import marking.StudentResult;
 import rbac.AccessDeniedException;
 import rbac.AccessPolicy;
 import rbac.AccessScope;
@@ -38,7 +38,7 @@ import report.scoresheet.ScoresheetTemplate;
  * Saved runs: listing, class results, analytics, one student's detail, the signed-in student's
  * own results, diagnostics and exports. Every response is built from
  * {@link AccessPolicy#scope(User, GradingRun)}: students outside the user's sections (and, for
- * section-limited staff, students the roster left Unassigned) never reach a response, an
+ * section-limited staff, students with an Unassigned section) never reach a response, an
  * analysis or an export.
  */
 final class RunEndpoints {
@@ -166,7 +166,6 @@ final class RunEndpoints {
                 .put("passRate", analysis.passRate())
                 .put("totals", JsonViews.stats(analysis.totals()))
                 .put("percents", JsonViews.stats(analysis.percents()))
-                .put("histogram", JsonViews.histogram(analysis.histogram()))
                 .put("questions", analysis.questions().stream().map(JsonViews::item).toList())
                 .put("parts", analysis.parts().stream().map(JsonViews::item).toList())
                 .put("hardestTests", analysis.hardestTestCases(HARDEST_TESTS).stream().map(JsonViews::testCaseStat).toList())

@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 import java.util.*;
 import java.io.*;
@@ -18,12 +18,10 @@ import report.diagnostics.*;
  *
  *
  * <results.dir>/<runId>/
- *     run.properties   run id, time, source
+ *     run.properties   run id, time, source and per-part results
  *     scores.csv       student details, final grade, sub-question and question marks, flags
- *     parts.csv        one row per student per sub-question: status, marks, remarks
- *     tests.csv        one row per test case: outcome, expected, actual
  *     arrangement-report.csv  submission anomalies, when supplied by the controller
- *     diagnostics.csv / diagnostics.txt / diagnostics.properties  complete run diagnostics, when supplied
+ *     diagnostics.txt / diagnostics.properties  complete run diagnostics, when supplied
  *     raw/<user>/<part>.txt   tester output kept for review
  *
  */
@@ -32,8 +30,12 @@ public final class ResultStore {
     private static final Pattern RUN_DIR = Pattern.compile("\\d{8}-\\d{6}(-\\d+)?");
     private static final Pattern UNSAFE = Pattern.compile("[^\\w.-]");
     private static final String PENDING_PREFIX = ".pending-";
-    private static final String STORAGE_VERSION = "2";
-    private static final String DIAGNOSTICS_STORAGE_VERSION = "3";
+    private static final String STORAGE_VERSION = "6";
+    private static final String DIAGNOSTICS_STORAGE_VERSION = "7";
+    private static final List<String> PART_FIELDS = List.of("username", "question", "weight", "part", "tester",
+            "max", "awarded", "status", "remarks");
+    private static final List<String> TEST_FIELDS = List.of("username", "part", "test", "outcome", "description",
+            "expected", "actual", "detail");
     private static final Object PUBLICATION_LOCK = new Object();
     private static final Consumer<IOException> PUBLICATION_WARNING = new Consumer<IOException>() {
         @Override
@@ -49,13 +51,16 @@ public final class ResultStore {
         this(root, ResultStore::ignoreFileWrite);
     }
 
-    private static void ignoreFileWrite(Path file) { }
+    private static void ignoreFileWrite(Path file) {
+    }
 
     // Allows persistence failures to be reproduced at each publication boundary.
     @FunctionalInterface
     interface SaveObserver {
         void fileWritten(Path file) throws IOException;
-        default void afterPublication(Path directory) throws IOException { }
+
+        default void afterPublication(Path directory) throws IOException {
+        }
     }
 
     ResultStore(Path root, SaveObserver observer) {
@@ -67,29 +72,44 @@ public final class ResultStore {
         return root;
     }
 
-    /* Writes the run into a new folder under the results root and returns that folder. */
+    /*
+     * Writes the run into a new folder under the results root and returns that
+     * folder.
+     */
     public Path save(GradingRun run) throws IOException {
         return save(run, null);
     }
 
-    /* Publishes the complete run and, if supplied, its arrangement report as one saved folder. */
-    // Keep unfinished output private and preserve the original error if cleanup also fails.
+    /*
+     * Publishes the complete run and, if supplied, its arrangement report as one
+     * saved folder.
+     */
+    // Keep unfinished output private and preserve the original error if cleanup
+    // also fails.
     public Path save(GradingRun run, Path arrangementReport) throws IOException {
         return saveBundle(run, arrangementReport, null, PUBLICATION_WARNING);
     }
 
-    /* Publishes grades and their diagnostics together; callers using earlier overloads retain the v2 format. */
+    /*
+     * Publishes grades and their diagnostics together; callers using earlier
+     * overloads omit the diagnostic bundle.
+     */
     // Publish the diagnostic report and grades together.
     public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics) throws IOException {
         return save(run, arrangementReport, diagnostics, PUBLICATION_WARNING);
     }
 
-    /* Post-publication warnings cannot undo saved grades; callers may retain them in a linked attempt report. */
+    /*
+     * Post-publication warnings cannot undo saved grades; callers may retain them
+     * in a linked attempt report.
+     */
     // Report cleanup failures that happen after the run has been published.
     public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics,
             Consumer<IOException> postCommitWarning) throws IOException {
         Objects.requireNonNull(postCommitWarning, "postCommitWarning");
-        if (diagnostics == null) { throw new IOException("A diagnostic bundle requires a run report"); }
+        if (diagnostics == null) {
+            throw new IOException("A diagnostic bundle requires a run report");
+        }
         validateDiagnostics(run, diagnostics);
         return saveBundle(run, arrangementReport, diagnostics, postCommitWarning);
     }
@@ -104,7 +124,9 @@ public final class ResultStore {
         Files.createDirectories(root);
         Path stage = Files.createTempDirectory(root, PENDING_PREFIX);
         try {
-            writeStageTables(run, stage);
+            Path scores = stage.resolve("scores.csv");
+            writeScoresFile(run, scores);
+            observer.fileWritten(scores);
             writeRawOutputs(run, stage);
             if (arrangementReport != null) {
                 Path report = stage.resolve("arrangement-report.csv");
@@ -122,18 +144,6 @@ public final class ResultStore {
         }
     }
 
-    private void writeStageTables(GradingRun run, Path stage) throws IOException {
-        Path scores = stage.resolve("scores.csv");
-        writeScoresFile(run, scores);
-        observer.fileWritten(scores);
-        Path parts = stage.resolve("parts.csv");
-        writeParts(run, parts);
-        observer.fileWritten(parts);
-        Path tests = stage.resolve("tests.csv");
-        writeTests(run, tests);
-        observer.fileWritten(tests);
-    }
-
     private void writeRawOutputs(GradingRun run, Path stage) throws IOException {
         for (StudentResult student : run.students()) {
             for (PartResult part : student.parts()) {
@@ -149,12 +159,14 @@ public final class ResultStore {
         }
     }
 
-    // The JVM lock avoids overlapping file locks; the OS lock coordinates separate processes.
+    // The JVM lock avoids overlapping file locks; the OS lock coordinates separate
+    // processes.
     private Path publish(GradingRun run, Path stage, boolean hasReport, RunDiagnostics diagnostics,
             Consumer<IOException> postCommitWarning) throws IOException {
         synchronized (PUBLICATION_LOCK) {
             Path published = null;
-            // Keep the lock file: deleting it lets another process lock a different inode at the same path.
+            // Keep the lock file: deleting it lets another process lock a different inode
+            // at the same path.
             try (FileChannel channel = FileChannel.open(root.resolve(".publication.lock"),
                     StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                     FileLock lock = channel.lock()) {
@@ -167,6 +179,33 @@ public final class ResultStore {
                 meta.setProperty("created", run.createdAt().toString());
                 meta.setProperty("source", run.source() == null ? "" : run.source());
                 meta.setProperty("students", String.valueOf(run.students().size()));
+                int partIndex = 0;
+                int testIndex = 0;
+                for (StudentResult student : run.students()) {
+                    for (QuestionResult question : student.questions()) {
+                        for (PartResult part : question.parts()) {
+                            List<String> values = List.of(student.username(), question.question(),
+                                    Double.toString(question.weight()), part.part(), part.testerName(),
+                                    Double.toString(part.maxMarks()), Double.toString(part.awarded()),
+                                    part.status().name(), String.join("\n", part.remarks()));
+                            for (int field = 0; field < PART_FIELDS.size(); field++) {
+                                meta.setProperty("part." + partIndex + "." + PART_FIELDS.get(field), values.get(field));
+                            }
+                            partIndex++;
+                            for (TestCaseResult test : part.testCases()) {
+                                List<String> testValues = List.of(student.username(), part.part(),
+                                        Integer.toString(test.number()), test.outcome().name(), test.description(),
+                                        test.expected(), test.actual(), test.detail());
+                                for (int field = 0; field < TEST_FIELDS.size(); field++) {
+                                    meta.setProperty("test." + testIndex + "." + TEST_FIELDS.get(field), testValues.get(field));
+                                }
+                                testIndex++;
+                            }
+                        }
+                    }
+                }
+                meta.setProperty("parts.count", Integer.toString(partIndex));
+                meta.setProperty("tests.count", Integer.toString(testIndex));
                 // Keep explicitly supplied legacy access scopes out of the course scoresheet.
                 for (StudentResult student : run.students()) {
                     String section = student.section();
@@ -175,14 +214,16 @@ public final class ResultStore {
                         meta.setProperty("student.section." + student.username(), section);
                     }
                 }
-                meta.setProperty("storage.version", diagnostics == null ? STORAGE_VERSION : DIAGNOSTICS_STORAGE_VERSION);
+                meta.setProperty("storage.version",
+                        diagnostics == null ? STORAGE_VERSION : DIAGNOSTICS_STORAGE_VERSION);
                 meta.setProperty("storage.state", "complete");
-                if (hasReport) { meta.setProperty("arrangement.report", "arrangement-report.csv"); }
+                if (hasReport) {
+                    meta.setProperty("arrangement.report", "arrangement-report.csv");
+                }
                 if (diagnostics != null) {
                     RunDiagnostics allocated = diagnostics.withRunId(destination.getFileName().toString());
                     DiagnosticsIO.write(allocated, stage, observer::fileWritten);
                     meta.setProperty("diagnostics.schema", DiagnosticsIO.SCHEMA_VERSION);
-                    meta.setProperty("diagnostics.csv", DiagnosticsIO.CSV_FILE);
                     meta.setProperty("diagnostics.text", DiagnosticsIO.TEXT_FILE);
                     meta.setProperty("diagnostics.metadata", DiagnosticsIO.METADATA_FILE);
                     readDiagnostics(stage, meta);
@@ -200,8 +241,11 @@ public final class ResultStore {
                 }
                 observer.afterPublication(published);
             } catch (IOException releaseFailure) {
-                // Atomic rename is the commit point; releasing a lock cannot undo an already published run.
-                if (published == null) { throw releaseFailure; }
+                // Atomic rename is the commit point; releasing a lock cannot undo an already
+                // published run.
+                if (published == null) {
+                    throw releaseFailure;
+                }
                 deliverPublicationWarning(postCommitWarning, releaseFailure);
             }
             return published;
@@ -209,8 +253,9 @@ public final class ResultStore {
     }
 
     private static void deliverPublicationWarning(Consumer<IOException> callback, IOException warning) {
-        try { callback.accept(warning); }
-        catch (RuntimeException | Error callbackFailure) {
+        try {
+            callback.accept(warning);
+        } catch (RuntimeException | Error callbackFailure) {
             warning.addSuppressed(callbackFailure);
             printPublicationWarning(warning);
             System.err.println("Warning: publication warning callback failed: " + callbackFailure);
@@ -265,45 +310,15 @@ public final class ResultStore {
         write(file, lines);
     }
 
-    private void writeParts(GradingRun run, Path file) throws IOException {
-        List<String> lines = new ArrayList<>();
-        lines.add(Csv.row("username", "question", "weight", "part", "tester", "max", "awarded", "status",
-                "passed", "tests", "remarks"));
-        for (StudentResult s : run.students()) {
-            for (QuestionResult q : s.questions()) {
-                for (PartResult p : q.parts()) {
-                    lines.add(Csv.row(s.username(), q.question(), Double.toString(q.weight()), p.part(),
-                            p.testerName(), Double.toString(p.maxMarks()), Double.toString(p.awarded()),
-                            p.status().name(), p.passedTests(), p.totalTests(), String.join("\n", p.remarks())));
-                }
-            }
-        }
-        write(file, lines);
-    }
-
-    private void writeTests(GradingRun run, Path file) throws IOException {
-        List<String> lines = new ArrayList<>();
-        lines.add(Csv.row("username", "part", "test", "outcome", "description", "expected", "actual", "detail"));
-        for (StudentResult s : run.students()) {
-            for (PartResult p : s.parts()) {
-                for (TestCaseResult t : p.testCases()) {
-                    lines.add(Csv.row(s.username(), p.part(), t.number(), t.outcome().name(), t.description(),
-                            t.expected(), t.actual(), t.detail()));
-                }
-            }
-        }
-        write(file, lines);
-    }
-
     /* Loads a run folder written by save. */
     public GradingRun load(Path dir) throws IOException {
         Properties meta = publishedMetadata(dir).metadata();
         Path metaFile = dir.resolve("run.properties");
 
         Map<String, List<TestCaseResult>> testsByPart = new HashMap<>();
-        Path testsFile = dir.resolve("tests.csv");
-        if (Files.isRegularFile(testsFile)) {
-            for (Map<String, String> r : records(testsFile)) {
+        Path testsFile = dir.resolve(meta.containsKey("tests.count") ? "run.properties" : "tests.csv");
+        if (meta.containsKey("tests.count") || Files.isRegularFile(testsFile)) {
+            for (Map<String, String> r : storedRecords(dir, meta, "test", TEST_FIELDS)) {
                 String key = r.get("username") + "\u0000" + r.get("part");
                 List<TestCaseResult> testCases = testsByPart.get(key);
                 if (testCases == null) {
@@ -318,8 +333,8 @@ public final class ResultStore {
         // Group parts by student and question while preserving file order.
         Map<String, Map<String, List<PartResult>>> parts = new LinkedHashMap<>();
         Map<String, Double> weights = new HashMap<>(); // Keyed by student and question.
-        Path partsFile = dir.resolve("parts.csv");
-        for (Map<String, String> r : records(partsFile)) {
+        Path partsFile = dir.resolve(meta.containsKey("parts.count") ? "run.properties" : "parts.csv");
+        for (Map<String, String> r : storedRecords(dir, meta, "part", PART_FIELDS)) {
             String user = r.get("username");
             String part = r.get("part");
             String raw = readRaw(dir, user, part);
@@ -394,11 +409,17 @@ public final class ResultStore {
         return new GradingRun(runId, created, meta.getProperty("source", dir.toString()), students);
     }
 
-    /* Loads the run's report without regrading; older bundles explicitly lack complete diagnostic capture. */
-    // Older runs have no diagnostics; newer runs must include the full diagnostic bundle.
+    /*
+     * Loads the run's report without regrading; older bundles explicitly lack
+     * complete diagnostic capture.
+     */
+    // Older runs have no diagnostics; newer runs must include the full diagnostic
+    // bundle.
     public RunDiagnostics loadDiagnostics(Path dir) throws IOException {
         PublishedRun published = publishedMetadata(dir);
-        if (published.diagnostics() != null) { return published.diagnostics(); }
+        if (published.diagnostics() != null) {
+            return published.diagnostics();
+        }
         Properties meta = published.metadata();
         return RunDiagnostics.unavailable(meta.getProperty("run.id", dir.getFileName().toString()),
                 meta.getProperty("source", dir.toString()));
@@ -446,7 +467,8 @@ public final class ResultStore {
         throw new IOException("No saved run '" + idOrPath + "' in " + root.toAbsolutePath());
     }
 
-    // Reject private staging folders while continuing to accept complete legacy CSV pairs.
+    // Reject private staging folders while continuing to accept complete legacy CSV
+    // pairs.
     private static PublishedRun publishedMetadata(Path dir) throws IOException {
         if (!Files.isDirectory(dir) || dir.getFileName() == null) {
             throw new IOException("Not a saved grading run (missing or unpublished folder): " + dir.toAbsolutePath());
@@ -456,8 +478,8 @@ public final class ResultStore {
                 || (realName != null && realName.toString().startsWith(PENDING_PREFIX))) {
             throw new IOException("Not a saved grading run (missing or unpublished folder): " + dir.toAbsolutePath());
         }
-        if (!Files.isRegularFile(dir.resolve("scores.csv")) || !Files.isRegularFile(dir.resolve("parts.csv"))) {
-            throw new IOException("Not a saved grading run (scores.csv/parts.csv missing): " + dir.toAbsolutePath());
+        if (!Files.isRegularFile(dir.resolve("scores.csv"))) {
+            throw new IOException("Not a saved grading run (scores.csv missing): " + dir.toAbsolutePath());
         }
         Properties meta = new Properties();
         Path metadata = dir.resolve("run.properties");
@@ -469,7 +491,11 @@ public final class ResultStore {
             }
         }
         String version = meta.getProperty("storage.version");
-        // Diagnostic files without their manifest indicate a damaged bundle, not a legacy run.
+        boolean embeddedTests = STORAGE_VERSION.equals(version) || DIAGNOSTICS_STORAGE_VERSION.equals(version);
+        boolean embeddedParts = "4".equals(version) || "5".equals(version) || embeddedTests;
+        boolean hasDiagnostics = "3".equals(version) || "5".equals(version) || DIAGNOSTICS_STORAGE_VERSION.equals(version);
+        // Diagnostic files without their manifest indicate a damaged bundle, not a
+        // legacy run.
         boolean declaresDiagnostics = false;
         for (String key : meta.stringPropertyNames()) {
             if (key.startsWith("diagnostics.")) {
@@ -487,27 +513,42 @@ public final class ResultStore {
                 }
             }
         }
-        if (declaresDiagnostics && !DIAGNOSTICS_STORAGE_VERSION.equals(version)) {
+        if (declaresDiagnostics && !hasDiagnostics) {
             throw new IOException("Diagnostic bundle is missing supported storage metadata: " + metadata);
         }
-        if (version != null && ((!STORAGE_VERSION.equals(version) && !DIAGNOSTICS_STORAGE_VERSION.equals(version))
-                || !"complete".equals(meta.getProperty("storage.state"))
-                || !Files.isRegularFile(dir.resolve("tests.csv"))
-                || (meta.containsKey("arrangement.report")
-                    && (!"arrangement-report.csv".equals(meta.getProperty("arrangement.report"))
-                        || !Files.isRegularFile(dir.resolve("arrangement-report.csv")))))) {
-            throw new IOException("Saved grading run is incomplete or has unsupported storage metadata: " + dir.toAbsolutePath());
+        if ((embeddedParts && !meta.containsKey("parts.count"))
+                || (!embeddedParts && !meta.containsKey("parts.count")
+                        && !Files.isRegularFile(dir.resolve("parts.csv")))) {
+            throw new IOException("Saved grading run is incomplete (part records missing): " + dir.toAbsolutePath());
         }
-        RunDiagnostics diagnostics = DIAGNOSTICS_STORAGE_VERSION.equals(version) ? readDiagnostics(dir, meta) : null;
+        if (version != null && ((!Set.of("2", "3", "4", "5", STORAGE_VERSION, DIAGNOSTICS_STORAGE_VERSION).contains(version))
+                || !"complete".equals(meta.getProperty("storage.state"))
+                || (embeddedTests ? !meta.containsKey("tests.count") : !Files.isRegularFile(dir.resolve("tests.csv")))
+                || (meta.containsKey("arrangement.report")
+                        && (!"arrangement-report.csv".equals(meta.getProperty("arrangement.report"))
+                                || !Files.isRegularFile(dir.resolve("arrangement-report.csv")))))) {
+            throw new IOException(
+                    "Saved grading run is incomplete or has unsupported storage metadata: " + dir.toAbsolutePath());
+        }
+        if (embeddedParts) {
+            storedRecords(dir, meta, "part", PART_FIELDS);
+        }
+        if (embeddedTests) {
+            storedRecords(dir, meta, "test", TEST_FIELDS);
+        }
+        RunDiagnostics diagnostics = hasDiagnostics ? readDiagnostics(dir, meta) : null;
         return new PublishedRun(meta, diagnostics);
     }
 
-    private record PublishedRun(Properties metadata, RunDiagnostics diagnostics) { }
+    private record PublishedRun(Properties metadata, RunDiagnostics diagnostics) {
+    }
 
-    // Treat the manifest as authoritative; corruption must not fall back to legacy handling.
+    // Treat the manifest as authoritative; corruption must not fall back to legacy
+    // handling.
     private static RunDiagnostics readDiagnostics(Path dir, Properties metadata) throws IOException {
-        if (!DiagnosticsIO.SCHEMA_VERSION.equals(metadata.getProperty("diagnostics.schema"))
-                || !DiagnosticsIO.CSV_FILE.equals(metadata.getProperty("diagnostics.csv"))
+        String schema = metadata.getProperty("diagnostics.schema", "");
+        if (!Set.of("1", DiagnosticsIO.SCHEMA_VERSION).contains(schema)
+                || (schema.equals("1") && !DiagnosticsIO.CSV_FILE.equals(metadata.getProperty("diagnostics.csv")))
                 || !DiagnosticsIO.TEXT_FILE.equals(metadata.getProperty("diagnostics.text"))
                 || !DiagnosticsIO.METADATA_FILE.equals(metadata.getProperty("diagnostics.metadata"))) {
             throw new IOException("Missing or unsupported diagnostic manifest in " + dir.resolve("run.properties"));
@@ -527,11 +568,13 @@ public final class ResultStore {
             }
         }
         verifyStudentCount(metadata, subjects.size(), dir.resolve("run.properties"));
-        Path parts = dir.resolve("parts.csv");
-        for (Map<String, String> row : records(parts)) {
+        Path parts = dir.resolve(metadata.containsKey("parts.count") ? "run.properties" : "parts.csv");
+        for (Map<String, String> row : storedRecords(dir, metadata, "part", PART_FIELDS)) {
             String student = requiredText(row, "username", parts);
             List<DiagnosticSubject> targets = subjects.get(student);
-            if (targets == null) { throw new IOException("Unknown diagnostic student reference in " + parts + ": " + student); }
+            if (targets == null) {
+                throw new IOException("Unknown diagnostic student reference in " + parts + ": " + student);
+            }
             targets.add(new DiagnosticSubject(requiredText(row, "question", parts), requiredText(row, "part", parts),
                     row.getOrDefault("tester", "")));
         }
@@ -539,7 +582,8 @@ public final class ResultStore {
         return diagnostics;
     }
 
-    private record DiagnosticSubject(String question, String part, String tester) { }
+    private record DiagnosticSubject(String question, String part, String tester) {
+    }
 
     // Ensure the report describes this run before writing any files.
     private static void validateDiagnostics(GradingRun run, RunDiagnostics diagnostics) throws IOException {
@@ -577,8 +621,11 @@ public final class ResultStore {
             if (candidates == null) {
                 throw new IOException("Diagnostic references an unknown student: " + entry.student());
             }
-            // Structural findings may name extra/missing questions outside the marking scheme.
-            if (entry.stage().equals("ARRANGING")) { continue; }
+            // Structural findings may name extra/missing questions outside the marking
+            // scheme.
+            if (entry.stage().equals("ARRANGING")) {
+                continue;
+            }
             if (hasSubjectReference(entry) && !hasMatchingSubject(entry, candidates)) {
                 throw new IOException("Diagnostic references an unknown question/part/tester for '" + entry.student()
                         + "': " + entry.question() + "/" + entry.part() + "/" + entry.tester());
@@ -642,14 +689,16 @@ public final class ResultStore {
                     throw new IOException("Invalid saved part identity for " + student.username() + ": " + part.part());
                 }
                 if (!parts.add(part.part().toLowerCase(Locale.ROOT))) {
-                    throw new IOException("Part names collide in saved results for " + student.username() + ": " + part.part());
+                    throw new IOException(
+                            "Part names collide in saved results for " + student.username() + ": " + part.part());
                 }
                 boolean hasRaw = !part.rawOutput().isEmpty();
                 if (hasRaw) {
                     storageName(student.username());
                     storageName(part.part());
                 }
-                // Empty raw outputs need no filename, but must not inherit another result's file on reload.
+                // Empty raw outputs need no filename, but must not inherit another result's
+                // file on reload.
                 String rawPath = safe(student.username()).replaceFirst("[.]+$", "").toLowerCase(Locale.ROOT)
                         + "/" + safe(part.part()).toLowerCase(Locale.ROOT) + ".txt";
                 String previous = rawPathOwners.putIfAbsent(rawPath, student.username());
@@ -657,7 +706,9 @@ public final class ResultStore {
                     throw new IOException((previous.equals(student.username()) ? "Part names" : "Student names")
                             + " collide in saved raw output for " + student.username() + ": " + part.part());
                 }
-                if (hasRaw) { nonemptyRawPaths.add(rawPath); }
+                if (hasRaw) {
+                    nonemptyRawPaths.add(rawPath);
+                }
             }
         }
     }
@@ -668,6 +719,39 @@ public final class ResultStore {
             throw new IOException("Invalid raw-output name: " + name);
         }
         return converted.toLowerCase(Locale.ROOT);
+    }
+
+    // New runs store part and test results in metadata; older runs keep their original CSVs.
+    private static List<Map<String, String>> storedRecords(Path directory, Properties metadata, String kind,
+            List<String> fields) throws IOException {
+        String countValue = metadata.getProperty(kind + "s.count");
+        if (countValue == null) {
+            return records(directory.resolve(kind + "s.csv"));
+        }
+        int count;
+        try {
+            count = Integer.parseInt(countValue);
+            if (count < 0) {
+                throw new NumberFormatException();
+            }
+        } catch (NumberFormatException e) {
+            throw new IOException("Invalid saved " + kind + " count in " + directory.resolve("run.properties"), e);
+        }
+        List<Map<String, String>> savedRecords = new ArrayList<>();
+        for (int index = 0; index < count; index++) {
+            Map<String, String> record = new HashMap<>();
+            for (String field : fields) {
+                String value = metadata.getProperty(kind + "." + index + "." + field);
+                if (value != null) {
+                    record.put(field, value);
+                }
+            }
+            if (record.isEmpty()) {
+                throw new IOException("Missing saved " + kind + " record " + index + " in " + directory.resolve("run.properties"));
+            }
+            savedRecords.add(record);
+        }
+        return savedRecords;
     }
 
     private static List<Map<String, String>> records(Path file) throws IOException {

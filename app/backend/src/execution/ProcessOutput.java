@@ -4,58 +4,38 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
 
-/* Reads one output stream in the background, retaining only the configured number of bytes. */
+/* Reads and stores a process's output while it runs. */
 final class ProcessOutput {
     private static final int BUFFER_SIZE = 8192;
-    // Give the reader up to one second to collect the last output after the process stops.
     private static final long OUTPUT_WAIT_MILLIS = 1000;
 
     private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-    private final int limit;
     private InputStream input;
     private Thread reader;
-    private volatile boolean truncated;
-
-    ProcessOutput(int limit) {
-        this.limit = limit;
-    }
 
     void start(InputStream input) {
         this.input = input;
         reader = new Thread(new Runnable() {
             @Override
             public void run() {
-                ProcessOutput.this.readOutput();
+                byte[] chunk = new byte[BUFFER_SIZE];
+                try (InputStream stream = ProcessOutput.this.input) {
+                    int count;
+                    while ((count = stream.read(chunk)) != -1) {
+                        buffer.write(chunk, 0, count);
+                    }
+                } catch (IOException ignored) {
+                }
             }
         }, "grader-process-output");
         reader.setDaemon(true);
         reader.start();
     }
 
-    // Keep draining after the limit so a full pipe cannot block the tester.
-    private void readOutput() {
-        byte[] chunk = new byte[BUFFER_SIZE];
-        try (InputStream stream = input) {
-            int count;
-            while ((count = stream.read(chunk)) != -1) {
-                int room = limit - buffer.size();
-                buffer.write(chunk, 0, Math.min(room, count));
-                truncated |= count > room;
-            }
-        } catch (IOException ignored) {
-            // Stopping a process can close its pipe; keep the output already captured.
-        }
-    }
-
     String text() {
         return buffer.toString(StandardCharsets.UTF_8);
     }
 
-    boolean truncated() {
-        return truncated;
-    }
-
-    /* Waits for EOF; returns false if output capture had to be interrupted. */
     boolean finish() {
         if (reader == null || waitForThread(reader)) {
             return true;

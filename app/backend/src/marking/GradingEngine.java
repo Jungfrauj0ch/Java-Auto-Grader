@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 
 import java.util.*;
@@ -137,7 +137,7 @@ public final class GradingEngine {
         String raw = rawOutput(execution);
 
         if (execution.outputTruncated()) {
-            remarks.add(REVIEW_PREFIX + "output was cut off at the size limit");
+            remarks.add(REVIEW_PREFIX + "captured output was cut off");
         }
 
         if (execution.status() == ExecutionStatus.COMPLETED && output.finished()) {

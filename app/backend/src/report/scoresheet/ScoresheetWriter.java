@@ -49,13 +49,13 @@ final class ScoresheetWriter {
 
     private static void validateDestination(ExportPreview preview, Path target, List<Path> protectedDirectories,
             boolean replaceExisting) throws IOException {
-        Path resolved = canonical(target);
-        if (resolved.equals(canonical(preview.source()))
+        Path resolved = resolveRealPath(target);
+        if (resolved.equals(resolveRealPath(preview.source()))
                 || (Files.exists(target) && Files.exists(preview.source()) && Files.isSameFile(target, preview.source()))) {
             throw new IOException("The destination must not overwrite the scoresheet template");
         }
         for (Path directory : protectedDirectories) {
-            if (resolved.startsWith(canonical(directory))) {
+            if (resolved.startsWith(resolveRealPath(directory))) {
                 throw new IOException("The destination must be outside saved-run storage: " + directory);
             }
         }
@@ -68,7 +68,7 @@ final class ScoresheetWriter {
     }
 
     /* Resolve existing ancestors so a missing child below a directory link is still protected. */
-    private static Path canonical(Path path) throws IOException {
+    private static Path resolveRealPath(Path path) throws IOException {
         Path absolute = path.toAbsolutePath().normalize();
         Path ancestor = absolute;
         while (!Files.exists(ancestor)) {

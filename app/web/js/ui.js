@@ -237,7 +237,7 @@ const STATUS = {
     NOT_GRADED: ['neutral', 'minus'],
 };
 
-/** Sub-question status (grading.GradeStatus) as icon + label. */
+/** Sub-question status (marking.GradeStatus) as icon + label. */
 export function statusPill(status, label) {
     const [tone, iconName] = STATUS[status] || ['neutral', 'info'];
     return pill(label || String(status || 'Unknown'), tone, iconName);
@@ -250,7 +250,7 @@ const OUTCOMES = {
     NOT_RUN: ['neutral', 'minus'],
 };
 
-/** Test-case outcome (grading.TestOutcome) as icon + label. */
+/** Test-case outcome (marking.TestOutcome) as icon + label. */
 export function outcomeBadge(outcome, label) {
     const [tone, iconName] = OUTCOMES[outcome] || ['neutral', 'info'];
     return h('span', { class: ['outcome', 'outcome-' + tone] }, icon(iconName), h('span', null, label || String(outcome || '')));

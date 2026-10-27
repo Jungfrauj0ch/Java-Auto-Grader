@@ -1,6 +1,5 @@
 # Demo access-control catalogue for the legacy web dashboard, not supplied student data.
-# No students are assigned by default. Replace with real sections only if an instructor
-# provides a roster; section ids must then match the explicitly configured roster.
+# New grading runs do not assign students to sections.
 section,course,title
 G1,IS442,G1 - Monday 08:15
 G2,IS442,G2 - Wednesday 12:00

@@ -1,40 +1,32 @@
-
 //DEPS io.javelit:javelit:0.86.0
 
 import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
-import io.javelit.core.Jt;
-import csv.CsvCodec;
-import ui.javelit.BackendRunner;
-import ui.javelit.ReportDownloads;
-import ui.javelit.ReportFiles;
-import ui.javelit.ReportFiles.Report;
-import io.javelit.core.JtContainer;
-import io.javelit.core.JtUploadedFile;
+import io.javelit.core.*;
 import io.javelit.datastructure.TypedMap;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Base64;
-import java.util.Comparator;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Properties;
-import java.util.UUID;
+import java.nio.file.*;
+import java.util.*;
+import ui.javelit.*;
+import ui.javelit.CourseScoresheetExporter.CourseScoresheet;
+import ui.javelit.ReportFiles.Report;
 
+import static ui.javelit.CourseScoresheetExporter.*;
+import static ui.javelit.SavedRunCatalog.*;
+import static ui.javelit.ScoreTable.*;
+
+/** Javelit pages and session state; filesystem, CSV and export work lives in ui.javelit services. */
 public final class App {
 
     private static final Path ROOT = Path.of("").toAbsolutePath();
     private static final Path CLASSES = ROOT.resolve(System.getProperty("autograder.classes", "app/backend/classes"));
-    private static final Path CONFIG = ROOT.resolve("app/backend/config/app.properties");
-    private static final Path OUTPUT = ROOT.resolve("output/ui-runs");
-
-    private static final String TESTER_FOLDER = "Tester-Files";
-    private static final int MAX_TEXT_BYTES = 2 * 1024 * 1024;
+    private static final Path CONFIG = ROOT.resolve(
+            System.getProperty("autograder.config", "app/backend/config/app.properties"));
+    private static final FrontendSettings SETTINGS = FrontendSettings.load(ROOT, CONFIG);
+    private static final Path OUTPUT = SETTINGS.runsDirectory();
     private static final BackendRunner BACKEND = new BackendRunner(ROOT, CLASSES, CONFIG);
+    private static final CourseScoresheetExporter SCORESHEETS = new CourseScoresheetExporter(
+            BACKEND, SETTINGS.scoresheetDirectory(), SETTINGS.commandTimeoutSeconds());
     private static final ReportDownloads DOWNLOADS = new ReportDownloads();
 
     private App() {
@@ -55,26 +47,22 @@ public final class App {
 
         Jt.subheader("Step 1: Student submissions").width("stretch").use(columns.col(0));
         Jt.text("Select the folder containing the student submissions.").use(columns.col(0));
-        List<JtUploadedFile> submissions = remember(
-                "submissions",
-                Jt.fileUploader("Student Submissions")
-                        .key("submission-files")
-                        .acceptMultipleFiles(MultipleFiles.DIRECTORY)
-                        .use(columns.col(0)));
+        List<JtUploadedFile> submissions = Jt.fileUploader("Student Submissions")
+                .key("submission-files")
+                .acceptMultipleFiles(MultipleFiles.DIRECTORY)
+                .use(columns.col(0));
         Jt.text(uploadSummary(submissions)).use(columns.col(0));
 
         Jt.subheader("Step 2: Tester files").width("stretch").use(columns.col(1));
         Jt.text("Select the folder containing the tester Java files.").use(columns.col(1));
-        List<JtUploadedFile> testers = remember(
-                "testers",
-                Jt.fileUploader("Tester Files")
-                        .key("tester-files")
-                        .acceptMultipleFiles(MultipleFiles.DIRECTORY)
-                        .use(columns.col(1)));
+        List<JtUploadedFile> testers = Jt.fileUploader("Tester Files")
+                .key("tester-files")
+                .acceptMultipleFiles(MultipleFiles.DIRECTORY)
+                .use(columns.col(1));
         Jt.text(uploadSummary(testers)).use(columns.col(1));
 
         Jt.subheader("Step 3: Run grading").width("stretch").use();
-        boolean checkPlagiarism = Jt.toggle("Check plagiarism").value(true)
+        boolean checkPlagiarism = Jt.toggle("Check plagiarism").value(SETTINGS.checkPlagiarism())
                 .key("include-similarity")
                 .help("After grading, compare students' code for each question. Similarity needs instructor review.")
                 .use();
@@ -104,7 +92,7 @@ public final class App {
         } else {
             Jt.info("No batch has been graded in this session. Previous marks are available under Past gradings.")
                     .use();
-            showOptionalScoresheet(null);
+            showOptionalScoresheet(null, JtContainer.MAIN);
         }
     }
 
@@ -113,7 +101,6 @@ public final class App {
                 : files.size() + (files.size() == 1 ? " file selected" : " files selected");
     }
 
-    // AI-assisted with Codex: use the widget's current value so removing a template removes its export.
     private static JtUploadedFile scoresheetTemplateUpload(JtContainer container) {
         TypedMap state = Jt.sessionState();
         Jt.text("Upload a course scoresheet CSV (max 2 MiB) to fill").use(container);
@@ -149,33 +136,6 @@ public final class App {
         }
     }
 
-    private static List<JtUploadedFile> remember(
-            String key, List<JtUploadedFile> uploaded) {
-
-        // AI-assisted with Codex: uploads and review state belong to this browser session.
-        TypedMap cache = Jt.sessionState();
-
-        if (uploaded != null) {
-            cache.put(key, List.copyOf(uploaded));
-        }
-
-        Object cached = cache.get(key);
-
-        if (cached instanceof List<?> files) {
-            List<JtUploadedFile> result = new ArrayList<>();
-
-            for (Object file : files) {
-                if (file instanceof JtUploadedFile uploadedFile) {
-                    result.add(uploadedFile);
-                }
-            }
-
-            return result;
-        }
-
-        return List.of();
-    }
-
     private static void grade(
             List<JtUploadedFile> submissions,
             List<JtUploadedFile> testers, boolean checkPlagiarism, JtContainer progress) {
@@ -186,7 +146,7 @@ public final class App {
             if (submissions.isEmpty() || testers.isEmpty()) {
                 throw new IOException("Choose both submission files and tester files before grading.");
             }
-            if (!containsTesterSource(testers, configuredTesterSuffix())) {
+            if (!containsTesterSource(testers, SETTINGS.testerSuffix())) {
                 throw new IOException("No tester source files were found. Choose the folder containing your tester Java files.");
             }
             showBusy(progress, "Preparing the uploaded files...");
@@ -196,14 +156,14 @@ public final class App {
 
             Path submissionDir = Files.createDirectories(run.resolve("submissions"));
             Path testerDir = Files.createDirectories(
-                    run.resolve("testers").resolve(TESTER_FOLDER));
+                    run.resolve("testers").resolve(SETTINGS.testerFolder()));
 
             saveFiles(submissions, submissionDir);
             saveFiles(testers, testerDir);
 
             showBusy(progress, "Grading the uploaded submissions...");
             Path resultsDir = run.resolve("results");
-            String log = runBackend(submissionDir, testerDir, resultsDir, run);
+            String log = BACKEND.grade(submissionDir, testerDir, resultsDir, run.resolve("backend.log"));
 
             Path scores = findScores(resultsDir);
             TypedMap state = Jt.sessionState();
@@ -252,20 +212,11 @@ public final class App {
                 .width("stretch").use(progress);
     }
 
-    private static String configuredTesterSuffix() throws IOException {
-        Properties settings = new Properties();
-        try (var reader = Files.newBufferedReader(CONFIG, StandardCharsets.UTF_8)) {
-            settings.load(reader);
-        }
-        return settings.getProperty("tester.suffix", "Tester.java").trim();
-    }
-
     static boolean containsTesterSource(List<JtUploadedFile> testers, String suffix) {
         return !suffix.isBlank() && testers.stream().anyMatch(tester ->
                 tester.filename() != null && tester.filename().endsWith(suffix));
     }
 
-    // AI-assisted with Codex: completed results survive every Javelit widget rerun.
     private static void showSavedRuns() {
         Jt.title("Past gradings").use();
         Jt.text("Reopen a completed grading run. These marks were saved earlier; "
@@ -303,8 +254,7 @@ public final class App {
                 .key(tabsKey).use();
         JtContainer marks = tabs.tab(0);
         try {
-            List<Report> reports = generatedCsvReports(folder);
-            Report scores = reports.get(0);
+            Report scores = ReportFiles.scores(folder);
             if (scores.previewAvailable()) {
                 Jt.subheader("Marks overview").use(marks);
                 Jt.html(scoresTable(scores.content())).width("stretch").use(marks);
@@ -312,7 +262,7 @@ public final class App {
             if (scores.available() && !scores.previewAvailable()) {
                 Jt.info(scores.previewNotice()).use(marks);
             }
-            showGeneratedCsvReports(reports, marks);
+            showScoresDownload(scores, marks);
             showOptionalScoresheet(folder, marks);
             TypedMap state = Jt.sessionState();
             if (folder.toString().equals(state.getString("latest-run", ""))
@@ -332,31 +282,17 @@ public final class App {
         showSavedPlagiarism(folder, tabs.tab(1));
     }
 
-    private static void showGeneratedCsvReports(List<Report> reports, JtContainer parent) {
-        List<Report> downloads = reports.stream()
-                .filter(report -> report.filename().equals("scores.csv")
-                        // || report.filename().equals("arrangement-report.csv")
-                )
-                .toList();
+    private static void showScoresDownload(Report scores, JtContainer parent) {
         Jt.subheader("CSV reports").use(parent);
-        Jt.text("Download the reports saved automatically for the selected grading run.")
-                .use(parent);
-        var columns = Jt.columns(2).key("csv-report-columns").use(parent);
-        for (int i = 0; i < downloads.size(); i++) {
-            Report report = downloads.get(i);
-            JtContainer column = columns.col(i % 2);
-            if (!report.filename().equals("scores.csv")) {
-                Jt.text(report.description()).use(column);
-            }
-            if (!report.available()) {
-                Jt.warning(report.filename() + ": " + report.error()).use(column);
-                continue;
-            }
-            try {
-                Jt.html(reportDownloadLink(report)).use(column);
-            } catch (IOException e) {
-                Jt.warning("Could not prepare " + report.filename() + ": " + e.getMessage()).use(column);
-            }
+        Jt.text("Download the reports saved automatically for the selected grading run.").use(parent);
+        if (!scores.available()) {
+            Jt.warning(scores.filename() + ": " + scores.error()).use(parent);
+            return;
+        }
+        try {
+            Jt.html(reportDownloadLink(scores)).use(parent);
+        } catch (IOException e) {
+            Jt.warning("Could not prepare scores.csv: " + e.getMessage()).use(parent);
         }
     }
 
@@ -364,9 +300,9 @@ public final class App {
         String errorKey = "plagiarism-error-" + savedRun.toAbsolutePath().normalize();
         Jt.sessionState().remove(errorKey);
         try {
-            String log = runJavaCommand("plagiarism.PlagiarismJob",
+            String log = BACKEND.command("plagiarism.PlagiarismJob",
                     List.of(CONFIG.toString(), uploadRun.resolve("arranged").toString()),
-                    uploadRun.resolve("plagiarism.log"), 120);
+                    uploadRun.resolve("plagiarism.log"), SETTINGS.similarityTimeoutSeconds());
             Path report = reportFolder(log).toAbsolutePath().normalize();
             if (!Files.isRegularFile(report.resolve("pairs.csv")) || !Files.isRegularFile(report.resolve("index.html"))) {
                 throw new IOException("The plagiarism job did not save a complete report.");
@@ -397,8 +333,8 @@ public final class App {
         }
         Jt.subheader("Plagiarism Check").use(parent);
         try {
-            Path report = Path.of(readBounded(marker).trim());
-            var flagged = flaggedPairsTable(readBounded(report.resolve("pairs.csv")));
+            Path report = Path.of(ReportFiles.readBounded(marker).trim());
+            var flagged = flaggedPairsTable(ReportFiles.readBounded(report.resolve("pairs.csv")));
             if (flagged.rowCount() == 0) {
                 Jt.info("No pair reached the configured similarity threshold. This does not establish originality.").use(parent);
             } else {
@@ -444,14 +380,6 @@ public final class App {
         return table;
     }
 
-    static List<Report> generatedCsvReports(Path run) {
-        return ReportFiles.list(run);
-    }
-
-    private static void showOptionalScoresheet(Path run) {
-        showOptionalScoresheet(run, JtContainer.MAIN);
-    }
-
     private static void showOptionalScoresheet(Path run, JtContainer parent) {
         TypedMap state = Jt.sessionState();
         JtContainer container = Jt.expander("Optional: export using an existing course scoresheet")
@@ -495,20 +423,20 @@ public final class App {
                     .use(container);
             Jt.code(state.getString("scoresheet-log", "")).language("text").wrapLines(true).height(320).use(container);
             try {
-                Jt.html(sessionDownloadLink(csv, "course-scoresheet.csv", "text/csv")).use(container);
+                Jt.html(downloadLink(csv, "course-scoresheet.csv", "text/csv")).use(container);
             } catch (IOException e) {
                 Jt.error("Could not prepare course scoresheet download: " + e.getMessage()).use(container);
             }
         }
     }
 
-    // AI-assisted with Codex: export failure is independent of grading and must never leave an old download visible.
+    // Clear the previous download before exporting so a failed attempt cannot show stale marks.
     private static void fillCourseScoresheet(Path run, JtUploadedFile template) {
         TypedMap state = Jt.sessionState();
         clearScoresheetState(state);
         state.put("scoresheet-selection", scoresheetSelectionKey(run, template.filename(), template.content()));
         try {
-            CourseScoresheet exported = exportCourseScoresheet(run, template.filename(), template.content());
+            CourseScoresheet exported = SCORESHEETS.exportCourseScoresheet(run, template.filename(), template.content());
             state.put("scoresheet-csv", exported.csv());
             state.put("scoresheet-log", exported.log());
         } catch (IOException e) {
@@ -612,7 +540,7 @@ public final class App {
             Jt.subheader("Generated report — instructor review required").use(parent);
             Jt.code(report).language("text").wrapLines(true).use(parent);
             try {
-                Jt.html(sessionDownloadLink(report, "ai-review.txt", "text/plain")).use(parent);
+                Jt.html(downloadLink(report, "ai-review.txt", "text/plain")).use(parent);
             } catch (IOException e) {
                 Jt.error("Could not prepare report download: " + e.getMessage()).use(parent);
             }
@@ -635,7 +563,7 @@ public final class App {
                 String text = readAiReport(Path.of(selected));
                 var details = Jt.expander("Open saved report").use(parent);
                 Jt.code(text).language("text").wrapLines(true).use(details);
-                Jt.html(sessionDownloadLink(text, "ai-review.txt", "text/plain")).use(parent);
+                Jt.html(downloadLink(text, "ai-review.txt", "text/plain")).use(parent);
             }
         } catch (IOException e) {
             Jt.error("Could not read AI report history: " + e.getMessage()).use(parent);
@@ -657,161 +585,15 @@ public final class App {
         return Jt.selectbox(label, options).index(index).key(key).noPersist();
     }
 
-    static List<String> savedRuns(Path root, Path configuration, String latest) throws IOException {
-        Properties settings = new Properties();
-        try (var reader = Files.newBufferedReader(configuration, StandardCharsets.UTF_8)) {
-            settings.load(reader);
-        }
-        Path configured = root.resolve(settings.getProperty("results.dir", "output/results")).normalize();
-        LinkedHashSet<String> runs = new LinkedHashSet<>();
-        if (!latest.isBlank() && isRun(Path.of(latest))) {
-            runs.add(Path.of(latest).toAbsolutePath().normalize().toString());
-        }
-        addRuns(configured, runs);
-        Path uiRuns = root.resolve("output/ui-runs");
-        if (Files.isDirectory(uiRuns)) {
-            try (var paths = Files.list(uiRuns)) {
-                for (Path uiRun : paths.filter(Files::isDirectory).sorted(Comparator.reverseOrder()).toList()) {
-                    addRuns(uiRun.resolve("results"), runs);
-                }
-            }
-        }
-        return List.copyOf(runs);
-    }
-
-    private static void addRuns(Path results, LinkedHashSet<String> runs) throws IOException {
-        if (Files.isDirectory(results)) {
-            try (var paths = Files.list(results)) {
-                paths.filter(App::isRun).sorted(Comparator.reverseOrder())
-                        .forEach(path -> runs.add(path.toAbsolutePath().normalize().toString()));
-            }
-        }
-    }
-
-    private static boolean isRun(Path path) {
-        return !path.getFileName().toString().startsWith(".")
-                && Files.isRegularFile(path.resolve("run.properties"))
-                && Files.isRegularFile(path.resolve("scores.csv"))
-                && Files.isRegularFile(path.resolve("parts.csv"));
-    }
-
-    static List<String> savedAiReports(Path run) throws IOException {
-        Path base = run.toAbsolutePath().normalize().getParent()
-                .resolve(".ai-reviews").resolve(run.getFileName());
-        if (!Files.isDirectory(base) || Files.isSymbolicLink(base) || Files.isSymbolicLink(base.getParent())) {
-            return List.of();
-        }
-        try (var paths = Files.list(base)) {
-            return paths.filter(path -> Files.isDirectory(path) && !Files.isSymbolicLink(path))
-                    .filter(path -> !path.getFileName().toString().startsWith("."))
-                    .map(path -> path.resolve("report.txt"))
-                    .filter(path -> Files.isRegularFile(path) && !Files.isSymbolicLink(path))
-                    .sorted(Comparator.reverseOrder()).map(Path::toString).toList();
-        }
-    }
-
-    static List<String> studentNames(String csv) {
-        List<List<String>> rows = parseCsv(csv);
-        if (rows.isEmpty()) {
-            return List.of();
-        }
-        int legacy = rows.get(0).indexOf("username");
-        int column = legacy >= 0 ? legacy : rows.get(0).indexOf("Username");
-        if (column < 0) {
-            return List.of();
-        }
-        return rows.stream().skip(1).filter(row -> row.size() > column)
-                .map(row -> row.get(column))
-                .map(value -> legacy < 0 && value.startsWith("#") ? value.substring(1) : value)
-                .filter(value -> !value.isBlank()).distinct().sorted().toList();
-    }
-
-    static void validateScoresheetTemplate(String filename, byte[] templateBytes) throws IOException {
-        if (filename == null || !filename.toLowerCase(Locale.ROOT).endsWith(".csv")) {
-            throw new IOException("The template must be a .csv file.");
-        }
-        if (templateBytes == null || templateBytes.length == 0) {
-            throw new IOException("The template is empty.");
-        }
-        if (templateBytes.length > MAX_TEXT_BYTES) {
-            throw new IOException("The template exceeds the 2 MiB upload limit.");
-        }
-    }
-
-    static String scoresheetSelectionKey(Path run, String filename, byte[] templateBytes) {
-        try {
-            String digest = Base64.getUrlEncoder().withoutPadding().encodeToString(
-                    java.security.MessageDigest.getInstance("SHA-256").digest(templateBytes));
-            return run.toAbsolutePath().normalize() + "\u0000" + filename + "\u0000" + digest;
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    static List<String> scoresheetArguments(Path run, Path template, Path destination) {
-        return List.of("export-scoresheet", destination.toAbsolutePath().normalize().toString(),
-                "--run", run.toAbsolutePath().normalize().toString(),
-                "--template", template.toAbsolutePath().normalize().toString());
-    }
-
-    // AI-assisted with Codex: the existing exporter owns matching, totals, validation and protected-path checks.
-    static CourseScoresheet exportCourseScoresheet(Path savedRun, String filename, byte[] templateBytes)
-            throws IOException, InterruptedException {
-        validateScoresheetTemplate(filename, templateBytes);
-        byte[] snapshot = templateBytes.clone();
-        Path scratch = Files.createTempDirectory(
-                Files.createDirectories(ROOT.resolve("output/ui-scoresheets")), "export-");
-        Path template = scratch.resolve("template.csv");
-        Path destination = scratch.resolve("course-scoresheet.csv");
-        Path logFile = scratch.resolve("export.log");
-        Throwable failure = null;
-        try {
-            Files.write(template, snapshot);
-            String log = runBackendCommand(scoresheetArguments(savedRun, template, destination), logFile, 30);
-            return new CourseScoresheet(readBounded(destination), log);
-        } catch (IOException | InterruptedException | RuntimeException | Error e) {
-            failure = e;
-            throw e;
-        } finally {
-            cleanupScoresheetFiles(failure, template, destination, logFile, scratch);
-        }
-    }
-
-    // AI-assisted with Codex: one locked file must not skip other cleanup or hide the original interruption.
-    static void cleanupScoresheetFiles(Throwable primaryFailure, Path... paths) throws IOException {
-        IOException cleanupFailure = null;
-        for (Path path : paths) {
-            try {
-                Files.deleteIfExists(path);
-            } catch (IOException | RuntimeException e) {
-                IOException failure = e instanceof IOException io ? io : new IOException("Could not remove " + path, e);
-                if (cleanupFailure == null) {
-                    cleanupFailure = failure;
-                } else {
-                    cleanupFailure.addSuppressed(failure);
-                }
-            }
-        }
-        if (cleanupFailure != null) {
-            if (primaryFailure != null) {
-                primaryFailure.addSuppressed(cleanupFailure);
-            } else {
-                throw cleanupFailure;
-            }
-        }
-    }
-
-    record CourseScoresheet(String csv, String log) { }
-
     private static String runAi(Path savedRun, String mode, String student, String context, String hash)
             throws IOException, InterruptedException {
-        Path scratch = Files.createDirectories(ROOT.resolve("output/ui-ai"));
+        Path scratch = Files.createDirectories(SETTINGS.aiDirectory());
         Path contextFile = Files.createTempFile(scratch, "context-", ".txt");
         Path logFile = Files.createTempFile(scratch, "response-", ".txt");
         try {
             Files.writeString(contextFile, context, StandardCharsets.UTF_8);
             List<String> arguments = aiArguments(savedRun, mode, student, contextFile, hash);
-            return runBackendCommand(arguments, logFile, 200);
+            return BACKEND.cli(arguments, logFile, SETTINGS.aiTimeoutSeconds());
         } finally {
             Files.deleteIfExists(contextFile);
             Files.deleteIfExists(logFile);
@@ -819,10 +601,10 @@ public final class App {
     }
 
     private static String readAiReport(Path report) throws IOException, InterruptedException {
-        Path scratch = Files.createDirectories(ROOT.resolve("output/ui-ai"));
+        Path scratch = Files.createDirectories(SETTINGS.aiDirectory());
         Path logFile = Files.createTempFile(scratch, "history-", ".txt");
         try {
-            return runBackendCommand(List.of("ai-report", report.toString()), logFile, 30);
+            return BACKEND.cli(List.of("ai-report", report.toString()), logFile, SETTINGS.commandTimeoutSeconds());
         } finally {
             Files.deleteIfExists(logFile);
         }
@@ -843,10 +625,6 @@ public final class App {
     static String lineValue(String text, String prefix) {
         return text.lines().filter(line -> line.startsWith(prefix)).reduce((first, last) -> last)
                 .map(line -> line.substring(prefix.length()).trim()).orElse("");
-    }
-
-    static String readBounded(Path file) throws IOException {
-        return ReportFiles.readBounded(file);
     }
 
     private static void saveFiles(List<JtUploadedFile> uploads, Path directory)
@@ -870,142 +648,6 @@ public final class App {
             Files.createDirectories(output.getParent());
             Files.write(output, upload.content());
         }
-    }
-
-    private static String runBackend(Path submissions, Path testers, Path results, Path run)
-            throws IOException, InterruptedException {
-        return BACKEND.grade(submissions, testers, results, run.resolve("backend.log"));
-    }
-
-    private static String runBackendCommand(List<String> arguments, Path logFile, long timeoutSeconds)
-            throws IOException, InterruptedException {
-        List<String> options = new ArrayList<>(List.of("--config", CONFIG.toString()));
-        options.addAll(arguments);
-        return runJavaCommand("Main", options, logFile, timeoutSeconds);
-    }
-
-    private static String runJavaCommand(String mainClass, List<String> arguments, Path logFile, long timeoutSeconds)
-            throws IOException, InterruptedException {
-        return BACKEND.command(mainClass, arguments, logFile, timeoutSeconds);
-    }
-
-    static void stopBackendAfterInterruption(Process process, InterruptedException interruption) {
-        BackendRunner.stopAfterInterruption(process, interruption);
-    }
-
-    private static Path findScores(Path results) throws IOException {
-        if (!Files.isDirectory(results)) {
-            throw new IOException("Results directory was not created.");
-        }
-        try (var paths = Files.walk(results)) {
-            List<Path> files = paths
-                    .filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().equals("scores.csv"))
-                    .toList();
-
-            if (files.size() != 1) {
-                throw new IOException("Expected exactly one completed scores.csv file; found " + files.size() + ".");
-            }
-
-            return files.get(0);
-        }
-    }
-
-    static String scoresTable(String csv) {
-        List<List<String>> rows = parseCsv(csv);
-        if (rows.isEmpty()) {
-            return "<p>No results available.</p>";
-        }
-
-        List<String> header = rows.get(0);
-        List<Integer> columns = new ArrayList<>();
-        columns.add(columnIndex(header, "username", "Username"));
-        for (String identity : List.of("Last Name", "First Name", "Email")) {
-            if (header.contains(identity)) {
-                columns.add(header.indexOf(identity));
-            }
-        }
-
-        for (int i = 0; i < header.size(); i++) {
-            if (header.get(i).endsWith(" total")) {
-                columns.add(i);
-            }
-        }
-
-        columns.add(columnIndex(header, "total", "Calculated Final Grade Numerator"));
-        columns.add(columnIndex(header, "max", "Calculated Final Grade Denominator"));
-        if (header.contains("percent")) {
-            columns.add(header.indexOf("percent"));
-        }
-        int flagsColumn = header.indexOf("flags");
-        columns.add(flagsColumn);
-        int statusColumn = header.indexOf("status");
-        if (statusColumn < 0 || columns.stream().anyMatch(index -> index < 0)) {
-            return "<p>Scores file is missing a required column.</p>";
-        }
-
-        StringBuilder html = new StringBuilder(
-                "<div style='overflow:auto;max-height:320px'><table "
-                        + "style='border-collapse:collapse;width:100%'>");
-
-        for (int i = 0; i < rows.size(); i++) {
-            String tag = i == 0 ? "th" : "td";
-            html.append("<tr>");
-
-            List<String> cells = rows.get(i);
-            boolean needsReview = i > 0 && statusColumn < cells.size()
-                    && cells.get(statusColumn).equals("REVIEW");
-            for (int column : columns) {
-                String cell = column < cells.size() ? cells.get(column) : "";
-                String style = "padding:8px;border:1px solid #ccc"
-                        + (needsReview && column == flagsColumn
-                                ? ";background-color:#fecaca;color:#991b1b"
-                                : "");
-                if (column == flagsColumn) {
-                    cell = escapeHtml(cell).replace("\r\n", "<br>")
-                            .replace("\n", "<br>").replace("\r", "<br>");
-                } else {
-                    cell = escapeHtml(cell);
-                }
-                html.append("<").append(tag)
-                        .append(" style='").append(style).append("'>")
-                        .append(cell)
-                        .append("</").append(tag).append(">");
-            }
-
-            html.append("</tr>");
-        }
-
-        return html.append("</table></div>").toString();
-    }
-
-    private static int columnIndex(List<String> header, String current, String alternative) {
-        int index = header.indexOf(current);
-        return index >= 0 ? index : header.indexOf(alternative);
-    }
-
-    private static List<List<String>> parseCsv(String csv) {
-        // Reverse spreadsheet guards only when displaying or selecting identities.
-        return CsvCodec.parse(csv).stream()
-                .map(row -> row.stream().map(App::unescapeFormula).toList()).toList();
-    }
-
-    private static String unescapeFormula(String value) {
-        return value.length() > 1 && value.charAt(0) == '\''
-                && ("=+-@".indexOf(value.charAt(1)) >= 0 || value.charAt(1) == '\'')
-                ? value.substring(1) : value;
-    }
-
-    private static String escapeHtml(String value) {
-        return value.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&#39;");
-    }
-
-    private static String sessionDownloadLink(String content, String filename, String contentType) throws IOException {
-        return DOWNLOADS.textLink(content, filename, contentType);
     }
 
     static String downloadLink(String content, String filename, String contentType) throws IOException {

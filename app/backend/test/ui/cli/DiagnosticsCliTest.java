@@ -1,7 +1,7 @@
 package ui.cli;
 
 import java.util.*;
-import grading.*;
+import marking.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -117,7 +117,7 @@ public final class DiagnosticsCliTest {
 
         Path corrupt = root.resolve("corrupt");
         DiagnosticsIO.write(report("", RunDiagnostics.Outcome.FAILED, entries), corrupt);
-        Files.writeString(corrupt.resolve(DiagnosticsIO.CSV_FILE), "corrupted\n", StandardCharsets.UTF_8);
+        Files.writeString(corrupt.resolve(DiagnosticsIO.TEXT_FILE), "corrupted\n", StandardCharsets.UTF_8);
         Result corrupted = invoke(invalidConfig, "diagnostics", "--attempt", corrupt.toString());
         check(corrupted.code() == 1 && !corrupted.err().isBlank() && corrupted.out().isEmpty(),
                 "invalid artifact cannot become an empty clean report");

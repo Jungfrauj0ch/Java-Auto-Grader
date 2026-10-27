@@ -4,23 +4,23 @@ import java.util.*;
 import compile.FileChecker;
 import config.AppConfig;
 import filesystem.FileTree;
-import grading.*;
+import marking.*;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.zip.ZipFile;
 import loader.ZipExtractor;
+
+/** Validates uploads and prepares the submissions, testers and marking scheme for a run. */
 final class PreparedInputs implements AutoCloseable {
     final List<Path> submissions;
     final MarkingScheme scheme;
-    final Roster roster;
     final AppConfig config;
     private final Path scratch;
     private boolean retained;
 
-    private PreparedInputs(List<Path> submissions, MarkingScheme scheme, Roster roster, AppConfig config, Path scratch) {
+    private PreparedInputs(List<Path> submissions, MarkingScheme scheme, AppConfig config, Path scratch) {
         this.submissions = List.copyOf(submissions);
         this.scheme = scheme;
-        this.roster = roster;
         this.config = config;
         this.scratch = scratch;
     }
@@ -29,17 +29,17 @@ final class PreparedInputs implements AutoCloseable {
             PipelineListener listener) throws IOException {
         listener.checkCancelled();
         validateConfiguration(config);
-        Path source = canonical(config.submissionsDir());
+        Path source = resolveRealPath(config.submissionsDir());
         if (!Files.isDirectory(source) && !(Files.isRegularFile(source) && isZip(source))) {
             throw new IOException("Submissions must be a folder or an outer ZIP containing student ZIPs: " + source);
         }
-        Path testers = testersOverride != null ? canonical(testersOverride)
+        Path testers = testersOverride != null ? resolveRealPath(testersOverride)
                 : FileChecker.findFolder(config.testerSearchDir(), config.testerFolderName());
         if (testers == null || (!Files.isDirectory(testers) && !(Files.isRegularFile(testers) && isZip(testers)))) {
             throw new IOException("Tester folder or ZIP not found: " + (testersOverride != null ? testersOverride
                     : config.testerSearchDir().resolve(config.testerFolderName())));
         }
-        testers = canonical(testers);
+        testers = resolveRealPath(testers);
         validateOutputs(config, settings, source, testers);
         Path scratch = Files.createTempDirectory("autograder-inputs-");
         try {
@@ -60,33 +60,75 @@ final class PreparedInputs implements AutoCloseable {
             List<Path> testerFiles = findTesters(testers, config.testerSuffix(), listener);
             listener.checkCancelled();
             MarkingScheme scheme = MarkingScheme.build(testerFiles, config);
-            AppConfig runConfig = config.withExpectedFiles(expectedFilesFor(scheme));
-            List<Path> submissions = SubmissionInputNormalizer.findSubmissions(
-                    sourceFolder, runConfig.expectedFiles().keySet(), !outerZip);
+            Map<String, List<String>> filesByQuestion = new LinkedHashMap<>();
+            for (TesterInfo part : scheme.allParts()) {
+                List<String> files = filesByQuestion.get(part.question());
+                if (files == null) {
+                    files = new ArrayList<>();
+                    filesByQuestion.put(part.question(), files);
+                }
+                files.add(part.part() + ".java");
+            }
+            AppConfig runConfig = config.withExpectedFiles(filesByQuestion);
+
+            // Find student folders before collecting archives, so resources inside a
+            // student folder are not treated as separate submissions.
+            Set<String> questionNames = new HashSet<>();
+            for (String question : filesByQuestion.keySet()) {
+                questionNames.add(question.toLowerCase(Locale.ROOT));
+            }
+            List<Path> inputPaths = FileTree.walk(sourceFolder);
+            inputPaths.sort(FileTree.SHALLOWEST_FIRST);
+            List<Path> studentFolders = new ArrayList<>();
+            for (Path directory : inputPaths) {
+                if (!Files.isDirectory(directory)) {
+                    continue;
+                }
+                if (isInsideStudentFolder(directory, studentFolders)) {
+                    continue;
+                }
+                for (Path child : FileTree.list(directory)) {
+                    if (Files.isDirectory(child)
+                            && questionNames.contains(child.getFileName().toString().toLowerCase(Locale.ROOT))) {
+                        studentFolders.add(directory);
+                        break;
+                    }
+                }
+            }
+
+            List<Path> submissions = new ArrayList<>(studentFolders);
+            for (Path file : inputPaths) {
+                if (!Files.isRegularFile(file) || file.getFileName().toString().startsWith(".")) {
+                    continue;
+                }
+                if (!isZip(file) && (outerZip || !sourceFolder.equals(file.getParent()))) {
+                    continue;
+                }
+                if (!isInsideStudentFolder(file, studentFolders)) {
+                    submissions.add(file);
+                }
+            }
+            Collections.sort(submissions);
             if (submissions.isEmpty()) {
                 throw new IOException(outerZip
                         ? "No student ZIPs inside " + source + ". For one student ZIP, place it in a submissions folder."
                         : "No submission files in " + source);
             }
             RunWorkspace.validateIdentities(submissions);
-            Roster roster = Roster.load(settings.rosterFile());
-            if (settings.rosterFile() != null && roster.size() == 0) {
-                listener.warn("ROSTER_UNAVAILABLE", "Roster " + settings.rosterFile() + " is missing or empty; every student is " + Roster.UNASSIGNED);
-            }
-            return new PreparedInputs(submissions, scheme, roster, runConfig, scratch);
+            return new PreparedInputs(submissions, scheme, runConfig, scratch);
         } catch (IOException | RuntimeException | Error failure) {
             try { FileTree.deleteRecursively(scratch); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             throw failure;
         }
     }
 
-    private static Map<String, List<String>> expectedFilesFor(MarkingScheme scheme) {
-        Map<String, List<String>> filesByQuestion = new LinkedHashMap<>();
-        for (var spec : scheme.allParts()) {
-            filesByQuestion.computeIfAbsent(spec.question(), ignored -> new ArrayList<>())
-                    .add(spec.part() + ".java");
+    private static boolean isInsideStudentFolder(Path path, List<Path> studentFolders) {
+        for (Path studentFolder : studentFolders) {
+            if (path.startsWith(studentFolder)) {
+                return true;
+            }
         }
-        return filesByQuestion;
+        return false;
     }
 
     private static void validateConfiguration(AppConfig config) {
@@ -99,7 +141,9 @@ final class PreparedInputs implements AutoCloseable {
         for (var question : expected.entrySet()) {
             simpleName(question.getKey(), "questions");
             if (question.getValue().isEmpty()) { throw new IllegalStateException("question." + question.getKey() + " must list files"); }
-            question.getValue().forEach(file -> simpleName(file, "question." + question.getKey()));
+            for (String file : question.getValue()) {
+                simpleName(file, "question." + question.getKey());
+            }
         }
     }
 
@@ -129,12 +173,12 @@ final class PreparedInputs implements AutoCloseable {
 
     private static List<Path> findTesters(Path root, String suffix, PipelineListener listener) throws IOException {
         Map<String, Path> selected = new LinkedHashMap<>();
-        List<Path> candidates;
-        try (var paths = Files.walk(root)) {
-            candidates = paths.filter(Files::isRegularFile).filter(p -> p.getFileName().toString().endsWith(suffix))
-                    .sorted(Comparator.comparingInt(Path::getNameCount).thenComparing(Path::toString)).toList();
-        }
+        List<Path> candidates = FileTree.walk(root);
+        candidates.sort(FileTree.SHALLOWEST_FIRST);
         for (Path file : candidates) {
+            if (!Files.isRegularFile(file) || !file.getFileName().toString().endsWith(suffix)) {
+                continue;
+            }
             listener.checkCancelled();
             String key = file.getFileName().toString().toLowerCase(Locale.ROOT);
             Path existing = selected.putIfAbsent(key, file);
@@ -151,9 +195,8 @@ final class PreparedInputs implements AutoCloseable {
 
     private static void validateOutputs(AppConfig config, GraderSettings settings, Path source, Path testers)
             throws IOException {
-        List<Path> outputs = List.of(canonical(config.workDir()), canonical(config.arrangedDir()), canonical(settings.resultsDir()));
+        List<Path> outputs = List.of(resolveRealPath(config.workDir()), resolveRealPath(config.arrangedDir()), resolveRealPath(settings.resultsDir()));
         List<Path> inputs = new ArrayList<>(List.of(source, testers));
-        if (settings.rosterFile() != null) { inputs.add(canonical(settings.rosterFile())); }
         for (int i = 0; i < outputs.size(); i++) {
             Path output = outputs.get(i);
             if (Files.exists(output) && !Files.isDirectory(output)) { throw new IOException("Output is not a directory: " + output); }
@@ -170,7 +213,7 @@ final class PreparedInputs implements AutoCloseable {
 
     private static boolean overlaps(Path a, Path b) { return a.startsWith(b) || b.startsWith(a); }
 
-    static Path canonical(Path path) throws IOException {
+    static Path resolveRealPath(Path path) throws IOException {
         // Resolve existing links before eliminating '..'; lexical normalization can select a different parent.
         Path absolute = path.toAbsolutePath();
         Path ancestor = absolute;

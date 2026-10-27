@@ -18,7 +18,7 @@ See [AI setup, usage and verification](docs/AI_ASSISTANCE.md).
 | 2   | Validator + autocorrection               | Ashley       | `validation`                       | from `feat/sm-testing`                                              |
 | 3   | Compiler + tester manager                | Swee Min     | `compile`                          | from `feat/sm-testing`                                              |
 | 4   | Execution + timeout manager              | Eileen       | `execution`                        | `ProcessRunner` integrated through `TestExecutor`                   |
-| 5   | **Grading engine + analytics**           | **Kellysia** | **`grading`, `analytics`**         | **complete, with self-test**                                        |
+| 5   | **Marking engine + analytics**           | **Kellysia** | **`marking`, `analytics`**         | **complete, with self-test**                                        |
 | 6   | Report + configuration + main controller | Tristan      | `report`, `config`, `grader`     | shared controller, saved diagnostics, atomic runs and course export |
 | -   | User interfaces                          | -            | `ui.cli`, `ui.web`       | CLI and local web dashboard over the shared controller            |
 | -   | Access control                           | -            | `auth`, `rbac`                     | sign-in, roles, section scope and audit log (web dashboard)     |
@@ -30,9 +30,9 @@ contract between execution (module 4) and grading (module 5).
 student .zip files
   -> loader + validation   arrange into output/arranged/run-<unique>/<user>/Q1, Q2, ...   (modules 1, 2)
   -> execution             copy each question folder to scratch, javac, run tester with timeout   (3, 4)
-  -> grading               parse tester output, apply marking rules, StudentResult per student      (5)
+  -> marking               parse tester output, apply marking rules, StudentResult per student      (5)
   -> analytics             class statistics, distribution, question difficulty                     (5)
-  -> ResultStore           output/results/<run>/scores.csv, parts.csv, tests.csv, raw/              (5)
+  -> ResultStore           output/results/<run>/scores.csv, run.properties, raw/                    (5)
   -> CLI / web dashboard / CSV
 ```
 
@@ -64,7 +64,7 @@ grade [command] [options]
 
   menu                 interactive menu (default)
   run                  arrange, compile, test and grade every submission, then show the summary
-  report               class overview and score distribution for a saved run
+  report               class overview for a saved run
   questions            per-question difficulty, discrimination and hardest test cases
   ranking              students ranked by total, with percentile and z-score
   student <username>   one student's marks, test by test (part of a name is enough)
@@ -141,7 +141,6 @@ removing an upload clears its selected files and disables grading until both fol
 | Download | Contents |
 | --- | --- |
 | `scores.csv` | Per-part and per-question marks, penalties, final totals, maximum marks and review flags |
-| `arrangement-report.csv` | Submission structure checks and automatic corrections |
 
 New `scores.csv` files begin with course identity columns (`OrgDefinedId`, `Username`,
 `Last Name`, `First Name`, `Email`) and `Calculated Final Grade Numerator` / `Denominator`.
@@ -157,10 +156,9 @@ reopened, exported and used with the AI Review Assistant.
 
 The same downloads are available under **Past gradings** when selecting an existing **Saved grading run**. A legacy
 `section` column is omitted from downloaded `scores.csv` files; the original saved files
-remain untouched, and other field values and formula guards are preserved. Reports that
-do not need this compatibility adjustment are served as saved. An unavailable
-report is explained separately and does not hide other downloads. Older runs may not have
-all supporting reports; missing files expected by a newer run are identified as missing.
+remain untouched, and other field values and formula guards are preserved. Scores that
+do not need this compatibility adjustment are served as saved. A missing or unreadable
+scores report is explained instead of offering an empty download.
 Saved CSV reports stream directly from disk without a 2 MiB download limit. On-screen
 previews remain bounded at 2 MiB; larger scoresheets show a download notice instead of a
 partial marks table or partial AI student selection. Legacy section removal also streams
@@ -197,16 +195,35 @@ CSV download responses.
 
 ### Frontend code responsibilities
 
-The dashboard layout stays in `app/frontend/App.java`. Three small helpers under
-`app/backend/src/ui/javelit` handle non-visual work:
+The dashboard layout and browser session state stay in `app/frontend/App.java`.
+Classes under `app/backend/src/ui/javelit` separate the remaining responsibilities:
 
 - `BackendRunner`: launch the compiled backend, wait, clean up interrupted processes and preview logs.
-- `ReportFiles`: discover saved reports, explain missing files and prepare bounded previews.
+- `ReportFiles`: read the saved scores report and prepare bounded text previews.
 - `ReportDownloads`: serve complete CSV files and similarity reports through local download links.
+- `SavedRunCatalog`: find completed grading runs and their saved AI reports.
+- `ScoreTable`: interpret score CSV schemas and render escaped marks tables.
+- `CourseScoresheetExporter`: validate an uploaded template, call the existing exporter and clean temporary files.
+- `FrontendSettings`: load and validate frontend runtime options from the shared properties file.
 
-The existing `CsvCodec` handles CSV syntax. The helpers have no Javelit dependency, so they
-can be tested separately. Dashboard changes can use the existing App wrapper methods;
-there is no new job framework or change to grading rules.
+The existing `CsvCodec` handles CSV syntax. These services have no Javelit dependency and
+are tested directly; `App` no longer contains duplicate export, discovery or score-formatting
+implementations. Upload state belongs to Javelit's widgets rather than a second session cache.
+
+The `ui.*` settings in `app/backend/config/app.properties` control frontend work directories,
+auxiliary command timeouts and the initial plagiarism option. The frontend handles only
+the `scores.csv` download; supporting CSVs remain internal to saved-run storage and evidence.
+Tester folder and suffix settings use the existing
+`tester.folder` and `tester.suffix` keys. Settings are loaded at startup; restart the frontend
+after changing them. Older configuration files retain the previous defaults. Invalid timeout,
+and boolean settings fail with a configuration error. The JVM property
+`autograder.config` can select another properties file.
+
+This separates runtime configuration from implementation, following the
+[external configuration guidance](https://reflectoring.io/externalize-configuration/).
+Touched Java sources retain wildcard imports where appropriate, four-space indentation, descriptive names and
+class/method documentation following the relevant
+[Java code conventions](https://www.oracle.com/technetwork/java/codeconventions-150003.pdf).
 
 Verification on Windows, 26 October 2026: all 41 backend suites and 107 frontend checks
 passed. The optional `ui.javelit.BackendRunnerTest --long-run` check also completed a
@@ -278,7 +295,6 @@ arrangement step found a problem it could not fix.
 | -------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Mean, median, std dev, quartiles, mode | of total marks; std dev is the population form                                            |
 | Skewness                               | negative: a tail of low scores; positive: a tail of high scores                           |
-| Distribution                           | histogram of percentages with the counts a normal curve of the same mean/SD predicts      |
 | Facility                               | mean mark / max mark (0-1, higher is easier): Easy >= 0.85, Moderate >= 0.6, Hard >= 0.35 |
 | Discrimination                         | facility in the top 27% of the class minus the bottom 27% (>= 0.4 good, < 0 suspicious)   |
 | Test-case pass rate                    | share of students whose code reached a test and passed it                                 |
@@ -292,8 +308,6 @@ arrangement step found a problem it could not fix.
 ```properties
 # One folder per graded run; no student section assignments by default.
 results.dir=output/results
-# Only set this for a real instructor-provided roster used by the legacy web dashboard.
-roster.file=
 # Credit passed tests when a tester times out or crashes.
 grading.partial.credit=true
 # Optional tester maximum, question weight and per-anomaly penalty:
@@ -304,16 +318,12 @@ grading.partial.credit=true
 tester.timeout.seconds=3
 compile.timeout.seconds=30
 execution.threads=4
-execution.max.output.kb=512
-# Optional exact-byte override of the legacy KB limit:
-# tester.max.output.bytes=524288
-analytics.histogram.bins=10
 analytics.pass.percent=50
 ```
 
-The exact-byte output limit takes precedence when both keys are present. Compile and
-tester execution run in child processes with timeouts and bounded output capture.
-Truncation and compile/runtime failures remain review diagnostics. This is process
+Compiler and tester execution run in child processes with timeouts. Their output is
+read without a size limit, so programs that print heavily can use more grader memory.
+Compile/runtime failures remain review diagnostics. This is process
 isolation for grading, not an operating-system security sandbox.
 
 Option 2: Download JAR directly
@@ -338,7 +348,7 @@ decides what someone may do, and their sections decide whose results it applies 
 | Teaching assistant | only those assigned                             | results, analytics, test details and diagnostics (without evidence) for those sections, plus a marks export for them |
 | Student            | none                                            | their own marks and test outcomes, and the class mean/median                                                         |
 
-Students the roster leaves `Unassigned` are visible only to all-sections staff, as are
+Students with an `Unassigned` section are visible only to all-sections staff, as are
 batch-level diagnostics and failed-attempt reports. The server checks every request, so
 hiding a button is never the only protection.
 
@@ -354,13 +364,9 @@ web.demo.logins=true                               # LOCAL DEMO ONLY
 web.demo.password=Grader!Demo442
 ```
 
-- **Sections (legacy web dashboard)**: `roster.file` is blank by default and the bundled
-  `roster.csv` has no student assignments. The sample section catalogue and staff scopes
-  are demonstration access-control settings, not evidence of any student's actual section.
-  Only enable a roster when an instructor provides real assignments; its section IDs must
-  match `sections.csv`. Explicit assignments are stored privately in run metadata for access
-  control, never in generated scoresheets. Older saved runs retain their original scopes;
-  grade again without a roster to remove old demo assignments from a new run.
+- **Sections (legacy web dashboard)**: new grading runs leave student sections `Unassigned`.
+  Older saved runs retain their original access scopes. The sample section catalogue and
+  staff scopes are demonstration access-control settings, not student section assignments.
 - **Accounts** live in `users.csv` (`username,name,role,sections,active,password_hash`, with
   sections separated by `;` or `*` for all). Administrators manage them from the dashboard's
   Admin page; edits are written atomically. To set a hash by hand, run
@@ -380,7 +386,7 @@ web.demo.password=Grader!Demo442
 ## Controller lifecycle
 
 `GradingPipeline` is the single controller. It validates the settings, tester selection,
-marking scheme, optional roster, input manifest and output paths before arranging students.
+marking scheme, input manifest and output paths before arranging students.
 Folders may contain unsupported files: these become submission anomalies. A submissions
 ZIP must contain student ZIPs; a single student's ZIP belongs in a submissions folder.
 Ambiguous student identities, conflicting tester copies and overlapping input/output roots
@@ -389,7 +395,7 @@ fail preflight. Identical duplicate testers are reported and one copy is selecte
 The stages are **Preparing → Arranging → Testing → Saving → Completed**, with **Cancelled**
 or **Failed** as alternate terminal outcomes. Student compilation errors, missing sources,
 timeouts and runtime errors do not abort the batch. Infrastructure errors include the stage
-and original cause. Missing optional rosters retain the existing `Unassigned` behaviour.
+and original cause.
 
 Each run copies its input manifest into a fresh `work.dir/run-*` folder and arranges into
 `arranged.dir/run-*`. Successful workspaces remain available for inspection; remove old
@@ -408,15 +414,12 @@ uses the same config/override precedence, and post-run summaries use the run's s
 `output/results/<yyyyMMdd-HHmmss>/`
 
 - `scores.csv`: the marks sheet, one row per student (sub-questions, question totals, penalty, total, %, flags)
-- `parts.csv`: one row per student per sub-question (status, marks, remarks)
-- `tests.csv`: one row per test case (outcome, expected, actual)
 - `raw/<user>/<part>.txt`: tester output kept for review
 - `arrangement-report.csv`: arrangement diagnostics for that batch
-- `diagnostics.csv`: structured records across arrangement, compilation, execution and grading
 - `diagnostics.txt`: readable summary, record details and links to evidence
-- `diagnostics.properties`: diagnostic schema, attempt/outcome/coverage and artifact checksums
+- `diagnostics.properties`: structured diagnostic records, attempt/outcome/coverage and artifact checksums
 - `evidence/<record>-<channel>.txt`: separate original captured compiler/tester streams and exception traces
-- `run.properties`: run identity and completed storage version
+- `run.properties`: run identity, storage version, per-part results and individual test outcomes
 
 New runs are written to a private pending folder, then published with an atomic directory
 move. Incomplete pending data is neither listed nor loadable as a run. Concurrent saves get
@@ -425,10 +428,12 @@ atomic moves within the results directory; failures report an error without expo
 partially completed run. The `.publication.lock` file coordinates writers and should remain
 in place. Valid legacy runs remain readable.
 
-Controller runs use storage version 3: diagnostics and evidence are validated before the
+Controller runs use storage version 7: diagnostics and evidence are validated before the
 same atomic publication as marks. Missing or altered diagnostic artifacts invalidate that
 bundle; they do not silently become an empty report. Earlier save overloads still create
-version 2 runs. Valid version 2 and older runs remain readable, but their diagnostics say
+version 6 runs. Part and test results are stored in run metadata; structured diagnostics are
+stored in `diagnostics.properties`. New runs do not create `parts.csv`, `tests.csv` or `diagnostics.csv`.
+Valid older runs with these CSV files remain readable. Runs without diagnostic capture say
 **UNAVAILABLE**, since the missing original capture cannot be reconstructed honestly.
 
 Text that looks like a spreadsheet formula is prefixed with `'` so opening the CSV in Excel
@@ -575,7 +580,7 @@ export. Tests use synthetic identities and temporary files; no real roster is ch
 the new fixtures.
 
 Diagnostic suites cover immutable records, compiler/tester evidence (including cancellation,
-timeouts and output limits), UTF-8/CSV round trips, large separate streams, evidence corruption,
+timeouts), UTF-8/CSV round trips, large separate streams, evidence corruption,
 atomic bundle publication, failed/cancelled attempt storage and temporary fallback, listener
 failures and CLI filtering. The mixed workflow deletes
 scratch inputs before reopening diagnostics and verifies unchanged fresh/reopened course exports.
@@ -673,20 +678,20 @@ app/backend/src/
   validation/   arrangement, structure checks, header fixes
   compile/      tester discovery helpers
   execution/    TestExecutor + ProcessTestExecutor
-  grading/      grading engine and result storage
+  marking/      mark calculations and result storage
   analytics/    class analytics
   ai/           optional evidence-based assistance, provider boundary and separate report storage
   plagiarism/   token similarity, starter-code exclusion and side-by-side HTML reports
   grader/       GradingPipeline controller
-  csv/          raw CSV syntax (grading adds its own spreadsheet guards)
+  csv/          raw CSV syntax (marking adds its own spreadsheet guards)
   report/       arrangement report, run diagnostics and course scoresheet export
   auth/         password hashing, sessions, sign-in and lockout
   rbac/         roles, permissions, users, sections, access policy and audit log
   ui/cli/       command line
   ui/web/       web dashboard server and JSON API
 app/web/        dashboard browser app (index.html, css/, js/) and API.md
-app/backend/test/grading/GradingSelfTest.java
-app/backend/config/app.properties, roster.csv, sections.csv, users.csv
+app/backend/test/marking/GradingSelfTest.java
+app/backend/config/app.properties, sections.csv, users.csv
 data/           sample submissions and testers
 output/         generated (git-ignored)
 ```

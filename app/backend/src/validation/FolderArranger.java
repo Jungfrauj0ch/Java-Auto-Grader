@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 
+/** Prepares the question folders and reports missing folders or required files. */
 public class FolderArranger {
 
     private final Map<String, List<String>> expectedFiles;
@@ -40,6 +41,29 @@ public class FolderArranger {
         }
 
         resolveMisplacedFiles(extractedDir, arrangedDir, submission);
+
+        // Check the final structure after recovering any misplaced files.
+        for (Map.Entry<String, List<String>> entry : expectedFiles.entrySet()) {
+            Path questionDirectory = arrangedDir.resolve(entry.getKey());
+            if (!Files.isDirectory(questionDirectory)) {
+                submission.addAnomaly(AnomalyType.MISSING_QUESTION_FOLDER, entry.getKey(), false);
+                continue;
+            }
+            try {
+                if (FileTree.list(questionDirectory).isEmpty()) {
+                    submission.addAnomaly(AnomalyType.EMPTY_QUESTION_FOLDER, entry.getKey(), false);
+                    continue;
+                }
+            } catch (IOException e) {
+                submission.addAnomaly(AnomalyType.PROCESSING_ERROR, e.toString(), false);
+                continue;
+            }
+            for (String fileName : entry.getValue()) {
+                if (!Files.isRegularFile(questionDirectory.resolve(fileName))) {
+                    submission.addAnomaly(AnomalyType.MISSING_FILE, entry.getKey() + "/" + fileName, false);
+                }
+            }
+        }
     }
 
     // Find the best directory containing question folders.

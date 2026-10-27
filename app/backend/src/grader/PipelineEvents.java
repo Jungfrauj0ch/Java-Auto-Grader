@@ -1,6 +1,6 @@
 package grader;
 
-import grading.StudentResult;
+import marking.StudentResult;
 import java.nio.file.Path;
 import report.diagnostics.DiagnosticEntry.Severity;
 final class PipelineEvents implements PipelineListener {

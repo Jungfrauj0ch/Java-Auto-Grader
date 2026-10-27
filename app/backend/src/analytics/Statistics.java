@@ -7,8 +7,7 @@ import java.util.*;
  * Descriptive statistics for a set of marks. Every value is NaN for an empty set.
  *
  * Standard deviation is the population form (the class is the whole
- * population, not a sample); sampleStdDev() is there if a sample
- * estimate is wanted. Percentiles use linear interpolation between closest
+ * population, not a sample). Percentiles use linear interpolation between closest
  * ranks, the same method as Excel's PERCENTILE.INC.
  */
 public final class Statistics {
@@ -69,16 +68,8 @@ public final class Statistics {
         return isEmpty() ? Double.NaN : sorted[sorted.length - 1];
     }
 
-    public double variance() {
-        return variance;
-    }
-
     public double stdDev() {
         return Math.sqrt(variance);
-    }
-
-    public double sampleStdDev() {
-        return sorted.length < 2 ? Double.NaN : Math.sqrt(variance * sorted.length / (sorted.length - 1));
     }
 
     public double q1() {
@@ -153,9 +144,5 @@ public final class Statistics {
     public double zScore(double value) {
         double sd = stdDev();
         return sd == 0 || Double.isNaN(sd) ? 0 : (value - mean) / sd;
-    }
-
-    double[] sortedValues() {
-        return sorted.clone();
     }
 }

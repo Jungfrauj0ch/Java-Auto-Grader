@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 /* Verdict for one test case inside a tester. */
 public enum TestOutcome {

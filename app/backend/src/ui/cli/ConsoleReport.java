@@ -5,12 +5,10 @@ import java.io.PrintStream;
 import java.nio.file.Path;
 
 import analytics.*;
-import grading.*;
+import marking.*;
 
 /** Plain-text rendering of grading results and analytics for the console. ASCII only. */
 final class ConsoleReport {
-
-    private static final int BAR_WIDTH = 40;
 
     private final PrintStream out;
 
@@ -74,29 +72,8 @@ final class ConsoleReport {
             out.printf("  %-14s %s (sub-questions)%n", "Problems", problems);
         }
 
-        histogram(a.histogram());
         if (a.sections().size() > 1) {
             sections(a);
-        }
-    }
-
-    void histogram(Histogram h) {
-        out.println();
-        out.println("  Score distribution (% of max)   # = students   * = bell curve (normal fit)");
-        int peak = (int) Math.ceil(Math.max(h.maxCount(), h.maxExpected()));
-        double scale = peak == 0 ? 0 : (double) BAR_WIDTH / peak;
-        for (int i = 0; i < h.bins(); i++) {
-            char[] bar = new char[BAR_WIDTH + 1];
-            Arrays.fill(bar, ' ');
-            int filled = (int) Math.round(h.count(i) * scale);
-            for (int x = 0; x < filled && x < bar.length; x++) {
-                bar[x] = '#';
-            }
-            int curve = (int) Math.round(h.expected(i) * scale);
-            if (h.expected(i) > 0.05 && curve < bar.length) {
-                bar[curve] = '*';
-            }
-            out.printf("  %9s |%s %d%n", h.label(i), new String(bar).replaceFirst("\\s+$", ""), h.count(i));
         }
     }
 

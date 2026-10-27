@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 import java.util.*;
 import java.io.IOException;
@@ -77,7 +77,7 @@ public final class ResultStorePublicationTest {
         check(Arrays.equals(reportBytes, Files.readAllBytes(saved.resolve("arrangement-report.csv"))),
                 "arrangement report included without rewriting");
         check(Arrays.equals(reportBytes, Files.readAllBytes(report)), "source report preserved");
-        check(writes.equals(List.of("scores.csv", "parts.csv", "tests.csv", "Q1a.txt",
+        check(writes.equals(List.of("scores.csv", "Q1a.txt",
                 "arrangement-report.csv", "run.properties")), "completion metadata follows all outputs");
         check(noStages(root), "successful publication leaves no stage");
 
@@ -92,7 +92,7 @@ public final class ResultStorePublicationTest {
 
     // AI-assisted with Codex: deterministic I/O failures cover early, late and completion-metadata boundaries.
     private static void failedWrites(Path root) throws IOException {
-        for (String boundary : List.of("scores.csv", "parts.csv", "tests.csv", "Q1a.txt",
+        for (String boundary : List.of("scores.csv", "Q1a.txt",
                 "arrangement-report.csv", "run.properties")) {
             Path caseRoot = root.resolve(boundary);
             ResultStore reader = new ResultStore(caseRoot);
@@ -139,7 +139,7 @@ public final class ResultStorePublicationTest {
             for (int i = 0; i < count; i++) {
                 String username = "thread-" + i;
                 saves.add(pool.submit(() -> new ResultStore(root, file -> {
-                    if (file.getFileName().toString().equals("tests.csv")) {
+                    if (file.getFileName().toString().equals("scores.csv")) {
                         staged.countDown();
                         try {
                             if (!staged.await(20, TimeUnit.SECONDS)) { throw new IOException("Staging barrier timed out"); }
@@ -220,7 +220,7 @@ public final class ResultStorePublicationTest {
 
     private static void childSave(Path root, String tag) throws IOException {
         ResultStore store = new ResultStore(root.resolve("runs"), file -> {
-            if (file.getFileName().toString().equals("tests.csv")) {
+            if (file.getFileName().toString().equals("scores.csv")) {
                 Files.writeString(root.resolve(tag + ".ready"), "ready", StandardCharsets.UTF_8);
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
                 while (!Files.isRegularFile(root.resolve("release"))) {
@@ -240,6 +240,7 @@ public final class ResultStorePublicationTest {
     private static void legacyAndIncompleteRuns(Path root) throws IOException {
         ResultStore store = new ResultStore(root);
         Path legacy = store.save(run("legacy"));
+        ResultStoreIntegrityTest.makeLegacyRun(legacy);
         editMetadata(legacy, meta -> {
             meta.remove("storage.version");
             meta.remove("storage.state");
@@ -252,7 +253,7 @@ public final class ResultStorePublicationTest {
         check(store.load(legacy).students().size() == 1, "legacy run without metadata still loads");
 
         Path missingTests = store.save(run("missing-tests"));
-        Files.delete(missingTests.resolve("tests.csv"));
+        ResultStoreIntegrityTest.setMetadata(missingTests, "tests.count", null);
         rejects(() -> store.load(missingTests), "incomplete");
         rejects(() -> store.resolveRun(missingTests.toString()), "No saved run");
 

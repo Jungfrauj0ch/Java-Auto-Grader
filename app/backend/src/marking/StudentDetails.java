@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 /* Student identity fields read from submission comments or derived from the submission name. */
 public record StudentDetails(String orgDefinedId, String lastName, String firstName, String email) {

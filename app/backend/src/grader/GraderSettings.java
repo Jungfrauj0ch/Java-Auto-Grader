@@ -14,48 +14,35 @@ import config.AppConfig;
  *
  * <pre>
  * results.dir=output/results            where graded runs are saved
- * roster.file=                          optional username,section CSV
  * compile.timeout.seconds=30
  * execution.threads=4                   students graded in parallel
- * tester.max.output.bytes=524288        cap per captured stream; legacy execution.max.output.kb fallback
- * analytics.histogram.bins=10
  * analytics.pass.percent=50
  * </pre>
  */
 public record GraderSettings(
         Path resultsDir,
-        Path rosterFile,
         Duration runTimeout,
         Duration compileTimeout,
         int threads,
-        int maxOutputBytes,
         ClassAnalytics.Settings analytics) {
 
-
     public static GraderSettings from(AppConfig config) {
-        String roster = config.optional("roster.file", "");
+        String configuredPassPercent = config.optional("analytics.pass.percent", "50");
+        double passPercent = Double.NaN;
+        try {
+            passPercent = Double.parseDouble(configuredPassPercent);
+        } catch (NumberFormatException ignored) {
+            // Invalid and out-of-range values share the message below.
+        }
+        if (!(passPercent >= 0 && passPercent <= 100)) {
+            throw new IllegalStateException("Config value analytics.pass.percent=" + configuredPassPercent
+                    + " must be a percentage 0-100");
+        }
         return new GraderSettings(
                 Path.of(config.optional("results.dir", "output/results")),
-                roster.isEmpty() ? null : Path.of(roster),
                 Duration.ofSeconds(config.testerTimeoutSeconds()),
                 Duration.ofSeconds(config.compileTimeoutSeconds()),
                 config.positiveInt("execution.threads", Math.min(4, Runtime.getRuntime().availableProcessors())),
-                config.maxOutputBytes(),
-                new ClassAnalytics.Settings(
-                        config.positiveInt("analytics.histogram.bins", 10),
-                        percent(config, "analytics.pass.percent", 50)));
-    }
-
-    private static double percent(AppConfig config, String key, double fallback) {
-        String value = config.optional(key, String.valueOf(fallback));
-        try {
-            double parsed = Double.parseDouble(value);
-            if (parsed >= 0 && parsed <= 100) {
-                return parsed;
-            }
-        } catch (NumberFormatException ignored) {
-            // reported below
-        }
-        throw new IllegalStateException("Config value " + key + "=" + value + " must be a percentage 0-100");
+                new ClassAnalytics.Settings(passPercent));
     }
 }

@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 /*
  * One test case as reported by a tester.

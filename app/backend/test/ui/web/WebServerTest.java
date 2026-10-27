@@ -25,15 +25,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import auth.PasswordHasher;
 import config.AppConfig;
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.ResultStore;
-import grading.Roster;
-import grading.StudentResult;
-import grading.TestCaseResult;
-import grading.TestOutcome;
+import marking.GradeStatus;
+import marking.GradingRun;
+import marking.PartResult;
+import marking.QuestionResult;
+import marking.ResultStore;
+import marking.StudentResult;
+import marking.TestCaseResult;
+import marking.TestOutcome;
 import grader.PipelineStage;
 import rbac.Permission;
 import rbac.SectionDirectory;
@@ -340,6 +339,8 @@ public final class WebServerTest {
 
         Resp analytics = ta.get("api/runs/" + RUN + "/analytics");
         check(analytics.status() == 200 && analytics.json().get("students").equals(2L), "analytics over the TA's students");
+        check(!analytics.json().containsKey("histogram") && analytics.json().containsKey("totals"),
+                "analytics retains summary statistics without histogram data");
         List<Object> sections = list(analytics.json().get("sections"));
         check(sections.size() == 1 && obj(sections.get(0)).get("section").equals("G1"), "section comparison shows only G1");
         check(!analytics.body().contains("Unassigned") && !analytics.body().contains("stu.beta")
@@ -396,7 +397,7 @@ public final class WebServerTest {
         Client admin = signedIn(base, "root.admin", PASSWORD);
         Resp detail = admin.get("api/runs/" + RUN);
         check(usernames(detail.json().get("students")).equals(List.of(ALPHA, BETA, DELTA, GAMMA)), "an admin sees every student");
-        check(list(detail.json().get("sections")).equals(List.of("G1", "G2", Roster.UNASSIGNED)), "an admin sees every section");
+        check(list(detail.json().get("sections")).equals(List.of("G1", "G2", StudentResult.UNASSIGNED_SECTION)), "an admin sees every section");
         Map<String, Object> listed = obj(list(admin.get("api/runs").json().get("runs")).get(0));
         check(listed.get("source").equals("synthetic source") && listed.get("students").equals(4L), "all-section users see the source");
         check(admin.get("api/runs/" + RUN + "/students/" + DELTA).status() == 200, "an admin may open Unassigned students");
@@ -837,7 +838,7 @@ public final class WebServerTest {
                 student(ALPHA, "G1", 2, 6, "EXPECTED-ALPHA", "ACTUAL-ALPHA", "RAW-ALPHA-OUTPUT"),
                 student(GAMMA, "G1", 4, 3, "x", "x", ""),
                 student(BETA, "G2", 0, 0, "EXPECTED-BETA", "ACTUAL-BETA", "RAW-BETA"),
-                student(DELTA, Roster.UNASSIGNED, 1, 1, "", "", "")));
+                student(DELTA, StudentResult.UNASSIGNED_SECTION, 1, 1, "", "", "")));
         Instant started = Instant.parse("2026-10-13T04:00:00Z");
         RunDiagnostics diagnostics = new RunDiagnostics("attempt-synthetic-1", RUN, RunDiagnostics.Outcome.COMPLETED,
                 RunDiagnostics.Coverage.COMPLETE, started, started.plusSeconds(60), "synthetic source", List.of(

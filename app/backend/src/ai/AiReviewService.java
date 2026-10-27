@@ -1,8 +1,8 @@
 package ai;
 
 import config.AppConfig;
-import grading.GradingRun;
-import grading.ResultStore;
+import marking.GradingRun;
+import marking.ResultStore;
 import report.diagnostics.RunDiagnostics;
 
 import java.io.IOException;

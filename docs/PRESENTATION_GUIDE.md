@@ -34,8 +34,8 @@ Use one laptop and one browser. Keep a previously completed run ready as a clear
 | Arrangement | `validation.ArrangementPipeline`, `loader.ZipExtractor` | Finds files, repairs supported structural mistakes and records anomalies. |
 | Execution contract | `execution.TestExecutor` | Describes how one tester is executed; a substitute can be supplied in tests. |
 | Real execution | `execution.ProcessTestExecutor`, `execution.ProcessRunner` | Runs javac/java separately, captures output and enforces process limits. |
-| Marking | `grading.GradingEngine`, `grading.MarkingScheme` | Turns execution evidence into part/question/student marks and review flags. |
-| Saved results | `grading.ResultStore` | Writes a complete run into a staging folder, then publishes it; reloads without regrading. |
+| Marking | `marking.GradingEngine`, `marking.MarkingScheme` | Turns execution evidence into part/question/student marks and review flags. |
+| Saved results | `marking.ResultStore` | Writes a complete run into a staging folder, then publishes it; reloads without regrading. |
 | Diagnostics | `report.diagnostics` | Retains failures, anomalies and relevant evidence, including failed attempts. |
 | Analytics | `analytics.ClassAnalytics` | Computes statistics from marks already awarded. |
 | Similarity review | `plagiarism.SimilarityChecker`, `Fingerprinter` | Compares student-authored token fingerprints; requires human review. |
@@ -147,7 +147,7 @@ Credit classmates' work by the team's actual contribution agreement. Do not assi
 - Assignment brief: `CS102-Project-Auto Grading System.pdf`, pages 1-3 and 5-7 (provided outside the repository).
 - `README.md`: architecture, grading rules, tests and AI-use disclosures.
 - `docs/AI_ASSISTANCE.md`: evidence boundaries, provider behaviour and AI-use appendix.
-- `app/backend/src/grader/GradingPipeline.java`, `execution/TestExecutor.java`, `grading/GradingEngine.java`, `grading/ResultStore.java`.
+- `app/backend/src/grader/GradingPipeline.java`, `execution/TestExecutor.java`, `marking/GradingEngine.java`, `marking/ResultStore.java`.
 - `app/backend/src/plagiarism/SimilarityChecker.java`, `Fingerprinter.java`, `SourceLoader.java`.
 
 No live API inference, team rehearsal or cross-platform acceptance is certified by this guide.

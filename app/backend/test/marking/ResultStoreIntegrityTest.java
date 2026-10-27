@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 import java.util.*;
 import java.io.IOException;
@@ -74,8 +74,8 @@ public final class ResultStoreIntegrityTest {
                 "Calculated Final Grade Numerator", "Calculated Final Grade Denominator",
                 "Q1a", "Q2a", "Q2b", "Q1 total", "Q2 total", "penalty", "status", "flags", "penalty_reasons")),
                 "course scores schema includes identity fields and diagnostic columns");
-        check(Csv.read(saved.resolve("parts.csv")).get(0).equals(List.of("username", "question", "weight", "part",
-                "tester", "max", "awarded", "status", "passed", "tests", "remarks")), "parts schema unchanged");
+        check(!Files.exists(saved.resolve("parts.csv")), "new saved runs do not generate parts.csv");
+        check(!Files.exists(saved.resolve("tests.csv")), "new saved runs do not generate tests.csv");
     }
 
     private static void identityDetails(Path root) throws IOException {
@@ -175,31 +175,53 @@ public final class ResultStoreIntegrityTest {
 
     private static void invalidSavedNumbers(Path root) throws IOException {
         ResultStore store = new ResultStore(root);
-        for (String file : List.of("parts.csv", "scores.csv")) {
-            List<String> fields = file.equals("parts.csv") ? List.of("weight", "max", "awarded")
+        for (String file : List.of("run.properties", "scores.csv")) {
+            List<String> fields = file.equals("run.properties") ? List.of("weight", "max", "awarded")
                     : List.of("penalty", "total", "max");
             for (String field : fields) {
                 for (String value : List.of("", "not-a-number", "NaN", "Infinity", "-Infinity")) {
                     Path saved = store.save(preciseRun());
-                    replaceCell(saved.resolve(file), 1, field, value);
+                    if (file.equals("run.properties")) {
+                        setMetadata(saved, "part.0." + field, value);
+                    } else {
+                        replaceCell(saved.resolve(file), 1, field, value);
+                    }
                     rejects(() -> store.load(saved), file, "'" + field + "'", "amy");
                 }
                 if (!field.equals("penalty")) {
                     Path saved = store.save(preciseRun());
-                    removeColumn(saved.resolve(file), field);
+                    if (file.equals("run.properties")) {
+                        setMetadata(saved, "part.0." + field, null);
+                    } else {
+                        removeColumn(saved.resolve(file), field);
+                    }
                     rejects(() -> store.load(saved), file, "'" + field + "'", "<missing>");
                 }
             }
         }
         Path saved = store.save(preciseRun());
-        replaceCell(saved.resolve("tests.csv"), 1, "test", "NaN");
-        rejects(() -> store.load(saved), "tests.csv", "'test'", "amy");
+        setMetadata(saved, "test.0.test", "NaN");
+        rejects(() -> store.load(saved), "run.properties", "'test'", "amy");
+        for (String kind : List.of("part", "test")) {
+            for (String count : List.of("", "NaN", "-1", "1.5", "2147483648")) {
+                Path invalidCount = store.save(preciseRun());
+                setMetadata(invalidCount, kind + "s.count", count);
+                try {
+                    store.load(invalidCount);
+                    throw new AssertionError("Invalid saved record count was accepted");
+                } catch (IOException e) {
+                    check(e.getMessage().contains("Invalid saved " + kind + " count")
+                                    && e.getMessage().contains("run.properties"),
+                            "invalid record counts identify their metadata file");
+                }
+            }
+        }
     }
 
     private static void mismatchedMarks(Path root) throws IOException {
         ResultStore store = new ResultStore(root);
         Path oldPrecision = store.save(preciseRun());
-        replaceCell(oldPrecision.resolve("parts.csv"), 1, "weight", "0.33");
+        setMetadata(oldPrecision, "part.0.weight", "0.33");
         rejects(() -> store.load(oldPrecision), "reconstructs", "precision", "amy");
 
         for (String field : List.of("total", "max")) {
@@ -209,7 +231,7 @@ public final class ResultStoreIntegrityTest {
         }
 
         Path conflictingWeight = store.save(preciseRun());
-        replaceCell(conflictingWeight.resolve("parts.csv"), 3, "weight", "2");
+        setMetadata(conflictingWeight, "part.2.weight", "2");
         rejects(() -> store.load(conflictingWeight), "Conflicting weight", "amy", "Q2");
     }
 
@@ -245,7 +267,7 @@ public final class ResultStoreIntegrityTest {
 
         Path missingScore = store.save(pair);
         removeStudent(missingScore.resolve("scores.csv"), "ben");
-        rejects(() -> store.load(missingScore), "ben", "parts.csv", "scores.csv", "Regrade");
+        rejects(() -> store.load(missingScore), "ben", "run.properties", "scores.csv", "Regrade");
 
         Path duplicateScore = store.save(pair);
         List<List<String>> duplicate = mutableRows(duplicateScore.resolve("scores.csv"));
@@ -255,20 +277,20 @@ public final class ResultStoreIntegrityTest {
 
         Path missingBoth = store.save(pair);
         removeStudent(missingBoth.resolve("scores.csv"), "ben");
-        removeStudent(missingBoth.resolve("parts.csv"), "ben");
+        setMetadata(missingBoth, "parts.count", "1");
         rejects(() -> store.load(missingBoth), "student count", "is 2", "contains 1", "Regrade");
 
         for (String count : List.of("", "NaN", "-1", "1.5", "2147483648")) {
             Path invalidCount = store.save(pair);
-            setStudentCount(invalidCount, count);
+            setMetadata(invalidCount, "students", count);
             rejects(() -> store.load(invalidCount), "Invalid saved student count", "run.properties", "Regrade");
         }
         Path wrongCount = store.save(pair);
-        setStudentCount(wrongCount, "3");
+        setMetadata(wrongCount, "students", "3");
         rejects(() -> store.load(wrongCount), "student count", "is 3", "contains 2", "Regrade");
 
         Path legacy = store.save(pair);
-        setStudentCount(legacy, null);
+        setMetadata(legacy, "students", null);
         check(store.load(legacy).students().size() == 2, "legacy metadata without student count remains supported");
     }
 
@@ -280,19 +302,64 @@ public final class ResultStoreIntegrityTest {
         writeRows(file, rows);
     }
 
-    private static void setStudentCount(Path directory, String count) throws IOException {
+    static void setMetadata(Path directory, String key, String value) throws IOException {
         Path file = directory.resolve("run.properties");
         Properties meta = new Properties();
         try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             meta.load(reader);
         }
-        if (count == null) {
-            meta.remove("students");
+        if (value == null) {
+            meta.remove(key);
         } else {
-            meta.setProperty("students", count);
+            meta.setProperty(key, value);
         }
         try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
             meta.store(writer, "Student-count integrity fixture");
+        }
+    }
+
+    // Older saved-run fixtures still exercise the original CSV reader.
+    static void makeLegacyRun(Path directory) throws IOException {
+        Path file = directory.resolve("run.properties");
+        Properties metadata = new Properties();
+        try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            metadata.load(reader);
+        }
+        List<String> fields = List.of("username", "question", "weight", "part", "tester", "max", "awarded", "status", "remarks");
+        List<String> lines = new ArrayList<>();
+        lines.add(Csv.row(fields));
+        int count = Integer.parseInt(metadata.getProperty("parts.count"));
+        for (int index = 0; index < count; index++) {
+            List<String> values = new ArrayList<>();
+            for (String field : fields) {
+                values.add((String) metadata.remove("part." + index + "." + field));
+            }
+            lines.add(Csv.row(values));
+        }
+        Files.write(directory.resolve("parts.csv"), lines, StandardCharsets.UTF_8);
+        metadata.remove("parts.count");
+        List<String> testFields = List.of("username", "part", "test", "outcome", "description", "expected", "actual", "detail");
+        List<String> testLines = new ArrayList<>();
+        testLines.add(Csv.row(testFields));
+        int testCount = Integer.parseInt(metadata.getProperty("tests.count"));
+        for (int index = 0; index < testCount; index++) {
+            List<String> values = new ArrayList<>();
+            for (String field : testFields) {
+                values.add((String) metadata.remove("test." + index + "." + field));
+            }
+            testLines.add(Csv.row(values));
+        }
+        Files.write(directory.resolve("tests.csv"), testLines, StandardCharsets.UTF_8);
+        metadata.remove("tests.count");
+        boolean hasDiagnostics = metadata.containsKey("diagnostics.schema");
+        if (hasDiagnostics) {
+            report.diagnostics.DiagnosticsIOTest.makeLegacyReport(directory);
+            metadata.setProperty("diagnostics.schema", "1");
+            metadata.setProperty("diagnostics.csv", report.diagnostics.DiagnosticsIO.CSV_FILE);
+        }
+        metadata.setProperty("storage.version", hasDiagnostics ? "3" : "2");
+        try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            metadata.store(writer, "Legacy saved-run fixture");
         }
     }
 

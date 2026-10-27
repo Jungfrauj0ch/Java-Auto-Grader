@@ -1,6 +1,6 @@
 package grader;
 
-import grading.StudentResult;
+import marking.StudentResult;
 import java.nio.file.Path;
 import java.util.concurrent.CancellationException;
 

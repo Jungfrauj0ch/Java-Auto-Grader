@@ -13,12 +13,11 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import analytics.ClassAnalytics;
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.Roster;
-import grading.StudentResult;
+import marking.GradeStatus;
+import marking.GradingRun;
+import marking.PartResult;
+import marking.QuestionResult;
+import marking.StudentResult;
 import report.diagnostics.DiagnosticEntry;
 import report.diagnostics.DiagnosticsFormatter;
 import report.diagnostics.RunDiagnostics;
@@ -291,21 +290,21 @@ public final class AccessPolicyTest {
         }
         check(POLICY.sectionAllowed(PROF_G23, "g2") && POLICY.sectionAllowed(PROF_G23, "G3")
                 && !POLICY.sectionAllowed(PROF_G23, "G1"), "a section professor sees only their sections");
-        for (String unassigned : List.of(Roster.UNASSIGNED, "UNASSIGNED", "unassigned")) {
+        for (String unassigned : List.of(StudentResult.UNASSIGNED_SECTION, "UNASSIGNED", "unassigned")) {
             check(!POLICY.sectionAllowed(TA_G1, unassigned) && !POLICY.sectionAllowed(PROF_G23, unassigned),
                     "'" + unassigned + "' is hidden from section-scoped staff");
             check(POLICY.sectionAllowed(ADMIN, unassigned) && POLICY.sectionAllowed(PROF_ALL, unassigned),
                     "'" + unassigned + "' is visible to every-section staff");
         }
-        User unassignedTa = new User("ta.u", "x", Role.TA, false, Set.of(Roster.UNASSIGNED), true);
-        check(!POLICY.sectionAllowed(unassignedTa, Roster.UNASSIGNED),
+        User unassignedTa = new User("ta.u", "x", Role.TA, false, Set.of(StudentResult.UNASSIGNED_SECTION), true);
+        check(!POLICY.sectionAllowed(unassignedTa, StudentResult.UNASSIGNED_SECTION),
                 "listing 'Unassigned' does not grant the unassigned students");
         for (User user : List.of(ADMIN, PROF_ALL, PROF_G23, TA_G1, AMY)) {
             check(!POLICY.sectionAllowed(user, null), user.username() + " gets nothing for a null section");
         }
         check(POLICY.sectionAllowed(ADMIN, "G9") && POLICY.sectionAllowed(PROF_ALL, "anything"),
                 "every-section users pass any section name");
-        for (String section : List.of("G1", "g1", Roster.UNASSIGNED)) {
+        for (String section : List.of("G1", "g1", StudentResult.UNASSIGNED_SECTION)) {
             check(!POLICY.sectionAllowed(AMY, section), "a student passes no section check, even their own: " + section);
             check(!POLICY.sectionAllowed(ADMIN.withActive(false), section), "an inactive admin passes no section check");
             check(!POLICY.sectionAllowed(null, section), "no user passes no section check");
@@ -337,7 +336,7 @@ public final class AccessPolicyTest {
 
     private static void runScoping() {
         GradingRun run = run();
-        check(run.students().size() == 8 && run.sections().contains(Roster.UNASSIGNED), "fixture has an Unassigned student");
+        check(run.students().size() == 8 && run.sections().contains(StudentResult.UNASSIGNED_SECTION), "fixture has an Unassigned student");
 
         GradingRun admin = POLICY.scope(ADMIN, run);
         check(admin.students().equals(run.students()), "admin sees every student, including Unassigned");
@@ -373,7 +372,7 @@ public final class AccessPolicyTest {
                 "an empty run scopes to an empty run");
 
         check(POLICY.visibleSections(ADMIN, run).equals(run.sections()), "admin sees every section of the run");
-        check(POLICY.visibleSections(PROF_ALL, run).contains(Roster.UNASSIGNED), "a '*' professor sees Unassigned");
+        check(POLICY.visibleSections(PROF_ALL, run).contains(StudentResult.UNASSIGNED_SECTION), "a '*' professor sees Unassigned");
         check(POLICY.visibleSections(TA_G1, run).equals(List.of("G1", "g1")), "TA G1 sees both spellings of G1 only");
         check(POLICY.visibleSections(PROF_G23, run).equals(List.of("G2", "G3")), "a G2;G3 professor sees G2 and G3");
         check(POLICY.visibleSections(AMY, run).isEmpty(), "a student is offered no section filter");
@@ -411,7 +410,7 @@ public final class AccessPolicyTest {
         check(profKeys.equals(Set.of("G2", "G3")), "G2;G3 section statistics never mention G1 or Unassigned");
         Set<String> amyKeys = ClassAnalytics.compute(POLICY.scope(AMY, run).students()).sections().keySet();
         check(amyKeys.equals(Set.of("G1")), "a student's statistics mention only their own section");
-        check(ClassAnalytics.compute(run.students()).sections().containsKey(Roster.UNASSIGNED),
+        check(ClassAnalytics.compute(run.students()).sections().containsKey(StudentResult.UNASSIGNED_SECTION),
                 "unscoped analytics do include Unassigned, which is why scoping must come first");
 
         ClassAnalytics outside = ClassAnalytics.compute(POLICY.scope(TA_G1, run).students(), "G2",
@@ -523,7 +522,7 @@ public final class AccessPolicyTest {
         students.add(student("amy.tan.2025x", "G2", 7));
         students.add(student("ben.lim.2025", "G2", 3));
         students.add(student("cara.ong.2025", "G3", 10));
-        students.add(student("dan.koh.2025", Roster.UNASSIGNED, 5));
+        students.add(student("dan.koh.2025", StudentResult.UNASSIGNED_SECTION, 5));
         students.add(student("fay.2025", "G4", 8));
         return new GradingRun("20261013-120000", LocalDateTime.of(2026, 10, 13, 12, 0),
                 "C:/synthetic/submissions", students);

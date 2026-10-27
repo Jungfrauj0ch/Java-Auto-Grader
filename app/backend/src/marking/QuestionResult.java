@@ -1,9 +1,8 @@
-package grading;
+package marking;
 
 import java.util.*;
 
-
-/*
+/**
  * Marks for one question, the weighted sum of its parts (Q1 = Q1a + Q1b).
  *
  * question: question name
@@ -35,15 +34,5 @@ public record QuestionResult(String question, double weight, List<PartResult> pa
     public double fraction() {
         double max = maxMarks();
         return max > 0 ? awarded() / max : 0;
-    }
-
-    /* True if any part could not be graded normally. */
-    public boolean hasProblem() {
-        for (PartResult part : parts) {
-            if (part.status().isProblem()) {
-                return true;
-            }
-        }
-        return false;
     }
 }

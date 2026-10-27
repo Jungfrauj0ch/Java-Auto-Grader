@@ -9,7 +9,7 @@ import java.util.function.Consumer;
 
 import config.AppConfig;
 import execution.*;
-import grading.*;
+import marking.*;
 import model.*;
 import report.ArrangementReport;
 import validation.ArrangementPipeline;
@@ -75,7 +75,7 @@ public final class GradingPipeline {
     private synchronized TestExecutor executor() {
         if (executor == null) {
             GraderSettings value = settings();
-            executor = new ProcessTestExecutor(value.runTimeout(), value.compileTimeout(), value.maxOutputBytes());
+            executor = new ProcessTestExecutor(value.runTimeout(), value.compileTimeout());
         }
         return executor;
     }
@@ -83,9 +83,6 @@ public final class GradingPipeline {
     /** Outcome of a run: the graded results and the folder they were saved to. */
     public record Result(GradingRun run, Path savedTo, MarkingScheme scheme, GraderSettings settings,
             RunDiagnostics diagnostics) {
-        public Result(GradingRun run, Path savedTo, MarkingScheme scheme, GraderSettings settings) {
-            this(run, savedTo, scheme, settings, null);
-        }
     }
 
     public Result run(PipelineListener listener) throws IOException {
@@ -124,7 +121,7 @@ public final class GradingPipeline {
         GraderSettings runSettings = settings();
         state.prepared = PreparedInputs.prepare(config, runSettings, testersOverride, events);
         state.scheme = state.prepared.scheme;
-        state.resultsDirectory = PreparedInputs.canonical(runSettings.resultsDir());
+        state.resultsDirectory = PreparedInputs.resolveRealPath(runSettings.resultsDir());
         state.workspace = RunWorkspace.create(state.prepared.config, state.prepared.submissions, events);
         logMarkingScheme(state.prepared, events);
 
@@ -136,7 +133,7 @@ public final class GradingPipeline {
 
         events.checkCancelled();
         events.stage(PipelineStage.TESTING);
-        List<StudentResult> results = execute(submissions, state.prepared.scheme, state.prepared.roster, events,
+        List<StudentResult> results = execute(submissions, state.prepared.scheme, events,
                 diagnostics);
         events.checkCancelled();
 
@@ -242,7 +239,8 @@ public final class GradingPipeline {
         if (state.outcome == PipelineStage.CANCELLED) {
             diagnostics.message(events.currentStage().name(), "ATTEMPT_CANCELLED",
                     report.diagnostics.DiagnosticEntry.Severity.INFO, state.failure.toString());
-            if (state.failure.getSuppressed().length > 0) {
+            Throwable[] additionalErrors = state.failure.getSuppressed();
+            if (additionalErrors.length > 0) {
                 diagnostics.failure("CLEANUP", "", "", state.failure);
             }
             return;
@@ -325,7 +323,7 @@ public final class GradingPipeline {
         return submissions;
     }
 
-    private List<StudentResult> execute(List<Submission> submissions, MarkingScheme scheme, Roster roster,
+    private List<StudentResult> execute(List<Submission> submissions, MarkingScheme scheme,
             PipelineListener listener, DiagnosticCollector diagnostics) throws IOException {
 
         GradingEngine engine = new GradingEngine(scheme);
@@ -369,7 +367,7 @@ public final class GradingPipeline {
                     StudentDetails details = StudentDetails.fromSubmission(submission.getUsername(),
                             submission.getStudentName(), submission.getStudentEmail(), config.emailDomain());
                     StudentResult result = engine.grade(submission.getUsername(),
-                            roster.sectionOf(submission.getUsername()), runs, submission.getAnomalies())
+                            StudentResult.UNASSIGNED_SECTION, runs, submission.getAnomalies())
                             .withDetails(details);
                     diagnostics.graded(result);
                     listener.graded(result, progress.nextStudent(), submissions.size());

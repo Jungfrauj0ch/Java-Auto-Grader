@@ -1,6 +1,6 @@
 package grader;
 
-import grading.ResultStore;
+import marking.ResultStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicInteger;

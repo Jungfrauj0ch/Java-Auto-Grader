@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 import java.util.*;
 import csv.CsvCodec;
@@ -145,14 +145,15 @@ public final class ResultStoreDiagnosticsTest {
         Path saved = store.save(original, arrangement, originalReport);
         check(reader.load(saved).equals(original), "grade model, marks and raw output unchanged");
         check(reader.loadDiagnostics(saved).equals(originalReport), "all diagnostics and separate evidence round trip");
-        check(reader.resolveRun(RUN_ID).equals(saved), "v3 resolves by saved id");
+        check(reader.resolveRun(RUN_ID).equals(saved), "diagnostic run resolves by saved id");
         check(Arrays.equals(sourceBytes, Files.readAllBytes(arrangement)), "original arrangement report preserved");
         check(Arrays.equals(sourceBytes, Files.readAllBytes(saved.resolve("arrangement-report.csv"))), "arrangement copied into bundle");
         Properties meta = metadata(saved);
-        check(meta.getProperty("storage.version").equals("3"), "new overload declares v3");
+        check(meta.getProperty("storage.version").equals("7"), "diagnostic runs declare the metadata-based format");
         check(meta.getProperty("diagnostics.schema").equals(DiagnosticsIO.SCHEMA_VERSION), "diagnostic schema declared");
-        check(artifacts.containsAll(List.of(DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE))
-                && artifacts.size() > 3, "all diagnostic files and evidence observed");
+        check(artifacts.containsAll(List.of(DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE))
+                && artifacts.size() > 2, "all diagnostic files and evidence observed");
+        check(!Files.exists(saved.resolve(DiagnosticsIO.CSV_FILE)), "new diagnostic runs do not generate diagnostics.csv");
         check(writes.get(writes.size() - 1).equals("run.properties"), "saved-run completion metadata written last");
         check(reader.listRuns().equals(List.of(saved)), "published bundle becomes visible exactly once");
 
@@ -164,6 +165,10 @@ public final class ResultStoreDiagnosticsTest {
         check(Files.readString(collision.resolve(DiagnosticsIO.TEXT_FILE)).contains(actualId), "human report names actual saved run");
         check(originalReport.runId().equals(RUN_ID), "caller report is not mutated");
         check(reader.loadDiagnostics(saved).equals(originalReport), "collision never changes the previous report");
+        ResultStoreIntegrityTest.makeLegacyRun(collision);
+        check(reader.load(collision).students().equals(original.students())
+                        && reader.loadDiagnostics(collision).equals(originalReport.withRunId(actualId)),
+                "older v3 runs retain their marks and diagnostic evidence");
 
         Path template = root.resolve("course-template.csv");
         String csv = CsvCodec.row(ScoresheetTemplate.HEADER) + "\r\n"
@@ -218,15 +223,15 @@ public final class ResultStoreDiagnosticsTest {
             rejects(() -> store.resolveRun(saved.toString()), "No saved run");
             check(store.listRuns().equals(List.of(legacy)), "missing new artifact does not fall back to legacy: " + file);
         }
-        for (String file : List.of(DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE,
-                artifacts.stream().filter(p -> !Set.of(DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE,
+        for (String file : List.of(DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE,
+                artifacts.stream().filter(p -> !Set.of(DiagnosticsIO.TEXT_FILE,
                         DiagnosticsIO.METADATA_FILE).contains(p)).findFirst().orElseThrow())) {
             Path saved = store.save(run("fixture"), null, diagnostics("fixture"));
             Files.writeString(saved.resolve(file), "corrupted fixture\n", StandardCharsets.UTF_8);
             rejects(() -> store.loadDiagnostics(saved), "");
             check(store.listRuns().equals(List.of(legacy)), "corrupt diagnostics cannot poison other history: " + file);
         }
-        for (String key : List.of("diagnostics.schema", "diagnostics.csv", "diagnostics.text", "diagnostics.metadata", "storage.version")) {
+        for (String key : List.of("diagnostics.schema", "diagnostics.text", "diagnostics.metadata", "storage.version")) {
             Path saved = store.save(run("fixture"), null, diagnostics("fixture"));
             editMetadata(saved, meta -> meta.setProperty(key, "unsupported"));
             rejects(() -> store.loadDiagnostics(saved), "");
@@ -237,11 +242,10 @@ public final class ResultStoreDiagnosticsTest {
         rejects(() -> store.loadDiagnostics(lostVersion), "storage metadata");
 
         // AI-assisted with Codex: each reserved artifact still identifies v3 intent after both manifests are lost.
-        for (String remaining : List.of(DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE, DiagnosticsIO.EVIDENCE_DIRECTORY)) {
+        for (String remaining : List.of(DiagnosticsIO.TEXT_FILE, DiagnosticsIO.EVIDENCE_DIRECTORY)) {
             Path saved = store.save(run("fixture"), null, diagnostics("fixture"));
             Files.delete(saved.resolve("run.properties"));
             Files.delete(saved.resolve(DiagnosticsIO.METADATA_FILE));
-            if (!remaining.equals(DiagnosticsIO.CSV_FILE)) { Files.delete(saved.resolve(DiagnosticsIO.CSV_FILE)); }
             if (!remaining.equals(DiagnosticsIO.TEXT_FILE)) { Files.delete(saved.resolve(DiagnosticsIO.TEXT_FILE)); }
             if (!remaining.equals(DiagnosticsIO.EVIDENCE_DIRECTORY)) { delete(saved.resolve(DiagnosticsIO.EVIDENCE_DIRECTORY)); }
             rejects(() -> store.loadDiagnostics(saved), "storage metadata");
@@ -293,6 +297,7 @@ public final class ResultStoreDiagnosticsTest {
     private static void legacyAbsence(Path root) throws IOException {
         ResultStore store = new ResultStore(root);
         Path saved = store.save(run("legacy"));
+        ResultStoreIntegrityTest.makeLegacyRun(saved);
         // Older bundles stored scopes in scores.csv, including when metadata was absent.
         List<List<String>> legacyRows = Csv.read(saved.resolve("scores.csv"));
         List<String> legacyLines = new ArrayList<>();
@@ -303,7 +308,7 @@ public final class ResultStoreDiagnosticsTest {
         }
         Files.write(saved.resolve("scores.csv"), legacyLines, StandardCharsets.UTF_8);
         editMetadata(saved, meta -> meta.keySet().removeIf(key -> key.toString().startsWith("student.section.")));
-        check(metadata(saved).getProperty("storage.version").equals("2"), "old overload still writes v2");
+        check(metadata(saved).getProperty("storage.version").equals("2"), "legacy fixture retains the v2 format");
         check(Files.isRegularFile(saved.resolve("raw/legacy/Q1a.txt")), "legacy raw output is present without implying v3 diagnostics");
         for (int mode = 0; mode < 3; mode++) {
             if (mode == 1) {
@@ -355,7 +360,7 @@ public final class ResultStoreDiagnosticsTest {
     }
 
     private static void replaceDiagnostics(Path saved, RunDiagnostics report) throws IOException {
-        for (String file : List.of(DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE)) {
+        for (String file : List.of(DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE)) {
             Files.delete(saved.resolve(file));
         }
         Path evidence = saved.resolve(DiagnosticsIO.EVIDENCE_DIRECTORY);
@@ -376,7 +381,7 @@ public final class ResultStoreDiagnosticsTest {
     private static String relative(Path directory, Path file) { return directory.relativize(file).toString().replace('\\', '/'); }
 
     private static boolean isDiagnosticArtifact(String path) {
-        return !Set.of("scores.csv", "parts.csv", "tests.csv", "run.properties", "arrangement-report.csv").contains(path)
+        return !Set.of("scores.csv", "run.properties", "arrangement-report.csv").contains(path)
                 && !path.startsWith("raw/");
     }
 

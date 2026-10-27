@@ -1,7 +1,7 @@
 package grader;
 
 import java.util.*;
-import grading.ResultStore;
+import marking.ResultStore;
 import java.io.IOException;
 import java.nio.file.*;
 import java.time.Instant;

@@ -8,7 +8,7 @@ import java.util.function.UnaryOperator;
 import auth.AuthService;
 import auth.SessionManager;
 import config.AppConfig;
-import grading.ResultStore;
+import marking.ResultStore;
 import grader.GraderSettings;
 import rbac.AccessPolicy;
 import rbac.AccessSettings;

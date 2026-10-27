@@ -1,4 +1,4 @@
-package grading;
+package marking;
 
 import java.util.*;
 import java.io.IOException;
@@ -28,10 +28,8 @@ public final class GradingSelfTest {
         engineRules();
         studentTotals();
         statistics();
-        histogram();
         classAnalytics();
         csvAndStore();
-        roster();
         executor();
 
         System.out.println();
@@ -268,7 +266,7 @@ public final class GradingSelfTest {
         check(s.flags().stream().noneMatch(f -> f.contains("no name/email header")), "auto-fixed problem not flagged");
 
         StudentResult floor = new GradingEngine(MarkingScheme.of(List.of(Q1B), List.of(), Map.of(),
-                Map.of(AnomalyType.WRONG_FOLDER_NAME, 5.0), true)).grade("bob", Roster.UNASSIGNED,
+                Map.of(AnomalyType.WRONG_FOLDER_NAME, 5.0), true)).grade("bob", StudentResult.UNASSIGNED_SECTION,
                 List.of(run("Q1bTester", ExecutionStatus.COMPLETED, output(2, 1, true))),
                 List.of(new Anomaly(AnomalyType.WRONG_FOLDER_NAME, "", true)));
         check(floor.total() == 0, "total never below zero");
@@ -286,7 +284,6 @@ public final class GradingSelfTest {
         check(s.mean() == 5, "mean 5");
         check(s.median() == 4.5, "median 4.5");
         check(s.stdDev() == 2, "population sd 2");
-        check(approx(s.sampleStdDev(), Math.sqrt(32.0 / 7)), "sample sd");
         check(s.min() == 2 && s.max() == 9, "min/max");
         check(s.q1() == 4 && s.q3() == 5.5, "quartiles (PERCENTILE.INC)");
         check(s.modes().equals(List.of(4.0)), "mode 4");
@@ -299,32 +296,6 @@ public final class GradingSelfTest {
         Statistics empty = Statistics.of();
         check(empty.isEmpty() && Double.isNaN(empty.mean()) && Double.isNaN(empty.median()), "empty -> NaN");
         check(Statistics.of(1, 2, 3, 4).percentile(90) == 3.7, "interpolated percentile");
-    }
-
-    private static void histogram() {
-        section("Histogram and bell curve");
-        double[] values = {5, 15, 15, 45, 55, 55, 55, 65, 95, 100};
-        Histogram h = Histogram.of(values, 0, 100, 10);
-        int sum = 0;
-        for (int i = 0; i < h.bins(); i++) {
-            sum += h.count(i);
-        }
-        check(sum == values.length, "every value lands in a bin");
-        check(h.count(9) == 2, "100 goes in the last bin");
-        check(h.count(5) == 3, "55 x3 in the 50-60 bin");
-        check(h.label(0).equals("0-10"), "bin label");
-        check(approx(Histogram.normalCdf(0), 0.5) && Math.abs(Histogram.normalCdf(1.96) - 0.975) < 1e-3,
-                "normal CDF");
-
-        double expected = 0;
-        Histogram wide = Histogram.of(new double[] {40, 50, 60}, -1000, 1000, 20);
-        for (int i = 0; i < wide.bins(); i++) {
-            expected += wide.expected(i);
-        }
-        check(Math.abs(expected - 3) < 1e-3, "bell-curve counts sum to n over a wide range");
-
-        Histogram flat = Histogram.of(new double[] {50, 50}, 0, 100, 10);
-        check(flat.expected(5) == 2, "zero spread puts the whole curve in one bin");
     }
 
     private static StudentResult student(String name, String section, double q1a, double q2) {
@@ -440,20 +411,6 @@ public final class GradingSelfTest {
         check(threw, "loading a non-run folder gives a readable error");
     }
 
-    private static void roster() throws IOException {
-        section("Roster");
-        Path file = Files.createTempFile("roster", ".csv");
-        Files.writeString(file, "username,section\n# comment\namy.tan.2025,G1\nBOB.LEE.2024, G2 \n",
-                StandardCharsets.UTF_8);
-        Roster roster = Roster.load(file);
-        check(roster.size() == 2, "header and comment skipped");
-        check(roster.sectionOf("amy.tan.2025").equals("G1"), "exact match");
-        check(roster.sectionOf("2023-2024-bob.lee.2024").equals("G2"), "term-prefixed zip name matches, trimmed");
-        check(roster.sectionOf("someone.else").equals(Roster.UNASSIGNED), "unknown -> Unassigned");
-        check(Roster.load(null).size() == 0 && Roster.load(file.resolveSibling("nope.csv")).size() == 0,
-                "missing roster -> empty");
-    }
-
     // ---------------------------------------------------------------- executor
 
     private static void executor() throws IOException {
@@ -475,7 +432,7 @@ public final class GradingSelfTest {
                 "  }",
                 "}"));
 
-        ProcessTestExecutor executor = new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofSeconds(30), 64 * 1024);
+        ProcessTestExecutor executor = new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofSeconds(30));
         TesterInfoReader inspector = new TesterInfoReader("Tester.java");
         TesterInfo spec = inspector.inspect(tester, List.of("Qx"));
         GradingEngine engine = new GradingEngine(MarkingScheme.of(List.of(spec), List.of("Qx"), Map.of(), Map.of(),
