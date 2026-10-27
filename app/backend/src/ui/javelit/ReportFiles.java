@@ -6,8 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
-/** Saved report discovery and bounded previews. Downloads always use the complete file.
- * AI-assisted with Codex; legacy section removal preserves raw CSV values and source files.
+/**
+ * Saved report discovery and bounded previews. Downloads always use the
+ * complete file.
+ * AI-assisted with Codex; legacy section removal preserves raw CSV values and
+ * source files.
  */
 public final class ReportFiles {
     public static final int PREVIEW_BYTES = 2 * 1024 * 1024;
@@ -18,12 +21,18 @@ public final class ReportFiles {
             "Marks and status for each question part", "Individual test outcomes, expected and actual output",
             "Submission structure and automatic corrections");
 
-    private ReportFiles() { }
+    private ReportFiles() {
+    }
 
     public record Report(String filename, String description, Path file, String content,
             String error, String previewNotice, boolean omitSections) {
-        public boolean available() { return error.isEmpty(); }
-        public boolean previewAvailable() { return available() && previewNotice.isEmpty(); }
+        public boolean available() {
+            return error.isEmpty();
+        }
+
+        public boolean previewAvailable() {
+            return available() && previewNotice.isEmpty();
+        }
     }
 
     public static List<Report> list(Path run) {
@@ -34,8 +43,11 @@ public final class ReportFiles {
             try {
                 requireFile(file);
                 boolean omit = name.equals("scores.csv") && hasSections(file);
-                // Validate old CSV before offering an export, without loading the entire run in memory.
-                if (omit) { copyScores(file, OutputStream.nullOutputStream()); }
+                // Validate old CSV before offering an export, without loading the entire run in
+                // memory.
+                if (omit) {
+                    copyScores(file, OutputStream.nullOutputStream());
+                }
                 boolean large = Files.size(file) > PREVIEW_BYTES;
                 String preview = "";
                 if (!large) {
@@ -83,20 +95,29 @@ public final class ReportFiles {
         }
     }
 
-    /** Streams a legacy scoresheet with its section column omitted; never changes the original. */
+    /**
+     * Streams a legacy scoresheet with its section column omitted; never changes
+     * the original.
+     */
     public static void copyScores(Path file, OutputStream output) throws IOException {
         try (PushbackReader reader = reader(file)) {
             String first = readRecord(reader);
-            if (first == null) { return; }
+            if (first == null) {
+                return;
+            }
             List<List<String>> firstRows = CsvCodec.parse(first);
-            if (firstRows.isEmpty()) { return; }
+            if (firstRows.isEmpty()) {
+                return;
+            }
             List<String> header = firstRows.get(0);
             if (!header.contains("section")) {
                 Files.copy(file, output);
                 return;
             }
             Writer writer = new BufferedWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8));
-            if (first.startsWith("\uFEFF")) { writer.write('\uFEFF'); }
+            if (first.startsWith("\uFEFF")) {
+                writer.write('\uFEFF');
+            }
             String record = first;
             while (record != null) {
                 List<String> row = CsvCodec.parse(record).get(0);
@@ -105,7 +126,9 @@ public final class ReportFiles {
                 }
                 List<String> projected = new ArrayList<>();
                 for (int i = 0; i < header.size(); i++) {
-                    if (!header.get(i).equals("section")) { projected.add(row.get(i)); }
+                    if (!header.get(i).equals("section")) {
+                        projected.add(row.get(i));
+                    }
                 }
                 writer.write(CsvCodec.row(projected));
                 writer.write("\r\n");
@@ -121,7 +144,8 @@ public final class ReportFiles {
         return new PushbackReader(Files.newBufferedReader(file, StandardCharsets.UTF_8), 1);
     }
 
-    // Record boundaries are outside quoted fields; CsvCodec checks field syntax afterward.
+    // Record boundaries are outside quoted fields; CsvCodec checks field syntax
+    // afterward.
     private static String readRecord(PushbackReader reader) throws IOException {
         StringBuilder record = new StringBuilder();
         boolean quoted = false;
@@ -129,12 +153,17 @@ public final class ReportFiles {
         while ((value = reader.read()) != -1) {
             char c = (char) value;
             record.append(c);
-            if (c == '"') { quoted = !quoted; }
+            if (c == '"') {
+                quoted = !quoted;
+            }
             if (!quoted && (c == '\n' || c == '\r')) {
                 if (c == '\r') {
                     int next = reader.read();
-                    if (next == '\n') { record.append('\n'); }
-                    else if (next != -1) { reader.unread(next); }
+                    if (next == '\n') {
+                        record.append('\n');
+                    } else if (next != -1) {
+                        reader.unread(next);
+                    }
                 }
                 break;
             }

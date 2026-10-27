@@ -41,6 +41,7 @@ public final class FrontendStateTest {
                     "formula-guarded CSV usernames are decoded to the exact saved-run identifiers");
             checkScoreSchemas();
             checkSelectboxReruns();
+            checkNavigationAndUploads();
             String report = "<img src=x onerror=alert(1)>\nprivate student's feedback";
             String link = App.downloadLink(report, "ai-review.txt", "text/plain");
             check(!link.contains("<img") && link.contains("/download/"), "report text is not embedded as HTML");
@@ -147,6 +148,193 @@ public final class FrontendStateTest {
                         App.aiArguments(Path.of("saved"), "student", student, Path.of("context.txt"), null)
                                 .contains("--student=" + student)),
                 "course-format usernames form exact backend AI selection arguments");
+    }
+
+    // Render the real pages and update their actual Javelit widgets, without running student code.
+    private static void checkNavigationAndUploads() throws Exception {
+        Path output = Files.createDirectories(Path.of("output/ui-runs"));
+        Path fixture = Files.createTempDirectory(output, "frontend navigation, test-");
+        try {
+            Path savedRun = fixtureRun(fixture.resolve("results/20990101-000000"));
+            UiSession ui = new UiSession();
+            String home = ui.render("/");
+            check(home.contains("No batch has been graded in this session") && !home.contains("Marks overview"),
+                    "startup stays empty even when a completed historical run is present on disk");
+            check(home.contains("Past gradings") && !home.contains("How to use") && ui.gradeButtonDisabled(),
+                    "sidebar exposes grading and history without the removed help page");
+            String newGrading = ui.pagePath("New grading");
+            check(newGrading.startsWith("/") && newGrading.length() > 1,
+                    "the sidebar sends an explicit grading path instead of an empty home URL");
+
+            var submission = new io.javelit.core.JtUploadedFile("student/Q1/Main.java", "text/plain", new byte[0]);
+            var tester = new io.javelit.core.JtUploadedFile("Q1Tester.java", "text/plain", new byte[0]);
+            ui.update("submission-files", List.of(submission));
+            check(ui.render(newGrading).contains("Choose the tester files folder") && ui.gradeButtonDisabled(),
+                    "one uploaded folder gives specific next-step guidance and cannot start grading");
+            ui.update("tester-files", List.of(tester));
+            ui.render(newGrading);
+            check(!ui.gradeButtonDisabled(),
+                    "both uploaded folders enable the grading action");
+            check(ui.render("/saved-results").contains("Saved grading run"), "saved results is a separate navigable page");
+            ui.render(ui.pagePath("New grading"));
+            check(!ui.gradeButtonDisabled(),
+                    "uploaded folders survive a trip to another sidebar page");
+            ui.update("submission-files", List.of());
+            check(ui.render(newGrading).contains("Choose the student submissions folder") && ui.gradeButtonDisabled(),
+                    "removing uploaded submissions clears cached files and disables grading");
+
+            ui.render("/saved-results");
+            List<String> saved = App.savedRuns(Path.of("").toAbsolutePath(),
+                    Path.of("app/backend/config/app.properties"), "");
+            ui.update("saved-run-", saved.indexOf(savedRun.toString()));
+            String history = ui.render("/saved-results");
+            check(history.contains("Viewing saved marks from run") && history.contains("<jt-tabs")
+                            && history.contains("slot=\"tab_0\"") && history.contains("slot=\"tab_2\""),
+                    "history labels saved marks and provides native result tabs");
+            check(ui.resultTabPathsAreSelectorSafe(),
+                    "tab content uses CSS selector paths without Windows backslashes or raw run-folder names");
+            check(ui.tabHtml(0).contains("Marks overview") && !ui.tabHtml(0).contains("AI Review Assistant"),
+                    "marks and downloads stay inside the first tab");
+            check(ui.tabHtml(1).contains("No code similarity report is available")
+                            && !ui.tabHtml(1).contains("Marks overview"),
+                    "the similarity tab has its own missing-report state");
+            check(ui.tabHtml(2).contains("AI Review Assistant") && !ui.tabHtml(2).contains("Marks overview"),
+                    "AI tools stay inside their own tab");
+            ui.render("/saved-results");
+            check(ui.tabHtml(0).contains("Marks overview") && ui.tabHtml(2).contains("AI Review Assistant"),
+                    "tab contents remain in their containers after reruns");
+            String returned = ui.render(ui.pagePath("New grading"));
+            check(returned.contains("Student Submissions") && !returned.contains("Marks overview"),
+                    "viewing history does not turn old marks into a newly graded session result");
+        } finally {
+            try (var paths = Files.walk(fixture)) {
+                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(path);
+                }
+            }
+        }
+    }
+
+    private static final class UiSession {
+        final String session = "frontend-navigation-" + java.util.UUID.randomUUID();
+        final Class<?> manager = Class.forName("io.javelit.core.StateManager");
+        final Class<?> renderer = Class.forName("io.javelit.core.StateManager$RenderServer");
+        final Class<?> urlContext = Class.forName("io.javelit.core.UrlContext");
+        final java.lang.reflect.Method begin = manager.getDeclaredMethod("beginExecution", String.class, renderer);
+        final java.lang.reflect.Method end = manager.getDeclaredMethod("endExecution");
+        final java.lang.reflect.Method setUrl = manager.getDeclaredMethod("setUrlContext", String.class, urlContext);
+        final java.lang.reflect.Method update = manager.getDeclaredMethod("handleComponentUpdate", String.class, String.class, Object.class);
+        List<io.javelit.core.JtComponent<?>> components = new java.util.ArrayList<>();
+        Map<String, String> contentByContainer = new LinkedHashMap<>();
+        String html;
+
+        UiSession() throws Exception {
+            for (var method : List.of(begin, end, setUrl, update)) method.setAccessible(true);
+        }
+
+        String render(String route) throws Exception {
+            return render(route, 0);
+        }
+
+        private String render(String route, int reruns) throws Exception {
+            if (reruns > 5) throw new AssertionError("Page did not settle after rerunning");
+            var constructor = urlContext.getDeclaredConstructor(String.class, Map.class);
+            constructor.setAccessible(true);
+            setUrl.invoke(null, session, constructor.newInstance(route, Map.of()));
+            Object server = java.lang.reflect.Proxy.newProxyInstance(renderer.getClassLoader(), new Class<?>[] {renderer},
+                    (proxy, method, arguments) -> null);
+            begin.invoke(null, session, server);
+            boolean rerun = false;
+            try {
+                App.main(new String[0]);
+            } catch (RuntimeException e) {
+                if (!e.getClass().getSimpleName().equals("BreakAndReloadAppException")) throw e;
+                rerun = true;
+            } finally {
+                end.invoke(null);
+            }
+            if (rerun) return render(route, reruns + 1);
+            var executions = manager.getDeclaredField("LAST_EXECUTIONS");
+            executions.setAccessible(true);
+            Object execution = ((Map<?, ?>) executions.get(null)).get(session);
+            var containers = execution.getClass().getDeclaredField("containerToComponents");
+            containers.setAccessible(true);
+            components.clear();
+            contentByContainer.clear();
+            StringBuilder result = new StringBuilder();
+            var render = io.javelit.core.JtComponent.class.getDeclaredMethod("render");
+            render.setAccessible(true);
+            for (var entry : ((Map<?, ?>) containers.get(execution)).entrySet()) {
+                StringBuilder content = new StringBuilder();
+                for (Object value : ((Map<?, ?>) entry.getValue()).values()) {
+                    var component = (io.javelit.core.JtComponent<?>) value;
+                    components.add(component);
+                    content.append(render.invoke(component));
+                }
+                contentByContainer.put(((io.javelit.core.JtContainer) entry.getKey()).frontendDataContainerField(), content.toString());
+                result.append(content);
+            }
+            html = result.toString();
+            return html;
+        }
+
+        void update(String keyPart, Object value) throws Exception {
+            var userKey = io.javelit.core.JtComponent.class.getDeclaredMethod("getUserKey");
+            userKey.setAccessible(true);
+            for (var component : components) {
+                String key = (String) userKey.invoke(component);
+                if (key != null && key.contains(keyPart)) {
+                    update.invoke(null, session, component.getInternalKey(), value);
+                    return;
+                }
+            }
+            throw new AssertionError("Widget not rendered: " + keyPart);
+        }
+
+        String pagePath(String title) throws Exception {
+            var navigation = (io.javelit.core.NavigationComponent) components.stream()
+                    .filter(c -> c instanceof io.javelit.core.NavigationComponent).findFirst().orElseThrow();
+            var pages = new com.fasterxml.jackson.databind.ObjectMapper().readTree(navigation.getPagesJson());
+            for (var page : pages) {
+                if (page.path("title").asText().equals(title)) return page.path("urlPath").asText();
+            }
+            throw new AssertionError("Sidebar page not found: " + title);
+        }
+
+        String tabHtml(int index) throws Exception {
+            String prefix = tabPath(index);
+            StringBuilder result = new StringBuilder();
+            contentByContainer.forEach((path, content) -> {
+                if (path.equals(prefix) || path.startsWith(prefix + ",")) result.append(content);
+            });
+            return result.toString();
+        }
+
+        String tabPath(int index) throws Exception {
+            var component = components.stream().filter(c -> c instanceof io.javelit.components.layout.TabsComponent)
+                    .findFirst().orElseThrow();
+            var value = io.javelit.core.JtComponent.class.getDeclaredField("currentValue");
+            value.setAccessible(true);
+            var tabs = (io.javelit.components.layout.TabsComponent.Tabs) value.get(component);
+            return tabs.tab(index).frontendDataContainerField();
+        }
+
+        boolean resultTabPathsAreSelectorSafe() throws Exception {
+            for (int index = 0; index < 3; index++) {
+                String path = tabPath(index);
+                if (path.contains("\\") || path.contains("\"") || path.contains("\n") || path.contains("\r")
+                        || path.contains("frontend navigation, test-")) return false;
+            }
+            return true;
+        }
+
+        boolean gradeButtonDisabled() throws Exception {
+            var button = components.stream().filter(c -> c instanceof io.javelit.components.input.ButtonComponent)
+                    .findFirst().orElseThrow();
+            var disabled = button.getClass().getDeclaredField("disabled");
+            disabled.setAccessible(true);
+            return (boolean) disabled.get(button);
+        }
     }
 
     // Exercise the bundled framework's state restoration and actual rendered index, not just label mapping.

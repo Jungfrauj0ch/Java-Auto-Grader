@@ -125,16 +125,22 @@ Use JDK 21 or newer for Javelit 0.86.0, and run from the repository root:
 .\run.bat
 ```
 
-1. Upload the **Student Submissions** and **Tester Files** folders.
-2. Click **Run Batch Grading**. The completed run automatically saves its CSV reports.
-3. Under **CSV reports**, download the reports you need. No scoresheet upload is required.
+1. Open **New grading** in the sidebar and upload the **Student Submissions** and **Tester Files** folders.
+2. Check the file counts and similarity option, then click **Run Batch Grading**. The button becomes
+   available once both folders are selected. The completed run automatically saves its CSV reports.
+3. Review the completed batch under **Marks & downloads**, then download the CSV reports you need.
+   No scoresheet upload is required. Switch between the **Marks & downloads**, **Code similarity**,
+   and **AI review** tabs to explore the result.
+
+The initial **New grading** page shows no marks until a batch completes in the current browser session.
+Use **Past gradings** in the sidebar to reopen a previous run; its banner identifies those marks as
+historical. Changing uploaded files does not recalculate a completed batch.
+Uploads remain available when switching sidebar pages;
+removing an upload clears its selected files and disables grading until both folders are selected again.
 
 | Download | Contents |
 | --- | --- |
 | `scores.csv` | Per-part and per-question marks, penalties, final totals, maximum marks and review flags |
-| `diagnostics.csv` | Anomalies and errors across the grading run |
-| `parts.csv` | Marks, status and remarks for each question part |
-| `tests.csv` | Individual test outcomes with expected and actual output |
 | `arrangement-report.csv` | Submission structure checks and automatic corrections |
 
 New `scores.csv` files begin with course identity columns (`OrgDefinedId`, `Username`,
@@ -149,7 +155,7 @@ are derived from the account name; emails use the configured `email.domain`.
 Saved runs in the previous CSV format can still be
 reopened, exported and used with the AI Review Assistant.
 
-The same downloads are available when selecting an existing **Saved grading run**. A legacy
+The same downloads are available under **Past gradings** when selecting an existing **Saved grading run**. A legacy
 `section` column is omitted from downloaded `scores.csv` files; the original saved files
 remain untouched, and other field values and formula guards are preserved. Reports that
 do not need this compatibility adjustment are served as saved. An unavailable
@@ -168,14 +174,13 @@ This remains a synchronous grading flow with stage messages; it does not promise
 per-student progress, a cancel button, or crash recovery.
 
 **Optional roster export:** open the collapsed **Optional: export using an existing course
-scoresheet** section below the marks overview. Upload `IS442-ScoreSheet.csv` (one CSV, up
+scoresheet** section in **Marks & downloads**, or on **New grading** before the first batch. Upload `IS442-ScoreSheet.csv` (one CSV, up
 to 2 MiB), then click **Fill course scoresheet for selected run**. The template, validation
 messages and **Download course-scoresheet.csv** link all stay inside this section. This
 section starts collapsed and stays open through actions while a template is uploaded.
 Filling a template does not execute student code again. If a template is uploaded before starting a new batch,
 its completed copy is prepared automatically afterward in the same optional section.
-Changing the run, replacing/removing the upload, clicking
-**Clear scoresheet template**, or starting a new attempt clears the displayed course download.
+Changing the run, replacing/removing the upload, or starting a new attempt clears the displayed course download.
 Previously issued links keep their original contents until they expire.
 
 The original template and saved grading results remain unchanged. Identity cells, row order,
