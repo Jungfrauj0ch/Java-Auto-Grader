@@ -41,6 +41,7 @@ public final class FrontendStateTest {
             checkScoreSchemas();
             checkSelectboxReruns();
             checkNavigationAndUploads();
+            checkHistoryAcrossHotReload();
             String report = "<img src=x onerror=alert(1)>\nprivate student's feedback";
             String link = App.downloadLink(report, "ai-review.txt", "text/plain");
             check(!link.contains("<img") && link.contains("/download/"), "report text is not embedded as HTML");
@@ -197,13 +198,14 @@ public final class FrontendStateTest {
         Path fixture = Files.createTempDirectory(output, "frontend navigation, test-");
         try {
             Path savedRun = fixtureRun(fixture.resolve("results/20990101-000000"));
+            Files.writeString(savedRun.resolve("scores.csv"), "username,total,max,status,flags\namy,10,10,OK,\n");
             UiSession ui = new UiSession();
             String home = ui.render("/");
             check(home.contains("No batch has been graded in this session") && !home.contains("Marks overview"),
                     "startup stays empty even when a completed historical run is present on disk");
             check(home.contains("Past gradings") && !home.contains("How to use") && ui.gradeButtonDisabled(),
                     "sidebar exposes grading and history without the removed help page");
-            String newGrading = ui.pagePath("New grading");
+            String newGrading = ui.pagePath("Run grading");
             check(newGrading.startsWith("/") && newGrading.length() > 1,
                     "the sidebar sends an explicit grading path instead of an empty home URL");
 
@@ -216,8 +218,66 @@ public final class FrontendStateTest {
             ui.render(newGrading);
             check(!ui.gradeButtonDisabled(),
                     "both uploaded folders enable the grading action");
+            ui.update("course-template-initial", List.of(new io.javelit.core.JtUploadedFile(
+                    "course-template.csv", "text/csv", "username,total\n".getBytes(StandardCharsets.UTF_8))));
+            check(ui.render(newGrading).contains("Cancel scoresheet export"),
+                    "a selected scoresheet template has a discoverable exit");
+            ui.update("cancel-scoresheet-export", true);
+            String closedExport = ui.render(newGrading);
+            check(!closedExport.contains("course-template.csv") && !ui.gradeButtonDisabled(),
+                    "cancelling export removes its upload while preserving grading inputs");
+            check(ui.html.contains("Total submission files selected") && ui.html.contains("Total tester files selected")
+                            && !ui.html.contains("Total files selected:") && !ui.html.contains("Review selected")
+                            && ui.html.contains("Cancel grading") && !ui.html.contains("Undo selection change")
+                            && !ui.html.contains("Cancel setup")
+                            && !ui.html.contains("Redo selection change"),
+                    "clear file totals replace the filename review sections and keep undo available");
+            ui.update("undo-grading-inputs", true);
+            ui.render(newGrading);
+            check(ui.gradeButtonDisabled() && ui.hasUploadTotal("tester", 0),
+                    "undo restores the previous folder selection in the actual uploader");
+            ui.update("tester-files", List.of(tester));
+            ui.render(newGrading);
+            check(!ui.gradeButtonDisabled() && ui.hasUploadTotal("tester", 1),
+                    "selecting a tester folder after undo updates the visible total");
+            ui.update("tester-files", List.of(new io.javelit.core.JtUploadedFile("notes.txt", "text/plain", new byte[0])));
+            String invalid = ui.render(newGrading);
+            check(ui.gradeButtonDisabled() && invalid.contains("alert") && invalid.contains("No tester Java files")
+                            && invalid.contains("Upload grading tests"),
+                    "invalid tester selection shows an accessible red error and a correction beside the action");
+            ui.update("undo-grading-inputs", true);
+            ui.render(newGrading);
+            check(!ui.gradeButtonDisabled(), "undo recovers immediately from an invalid tester folder");
+            var ready = new java.util.concurrent.CountDownLatch(1);
+            GradingTask running = new GradingTask(progress -> {
+                progress.accept("Test batch is running");
+                ready.countDown();
+                new java.util.concurrent.CountDownLatch(1).await();
+                return null;
+            });
+            try {
+                check(ready.await(3, java.util.concurrent.TimeUnit.SECONDS), "background work starts without blocking rendering");
+                ui.putState("grading-task", running);
+                String active = ui.render(newGrading);
+                check(ui.gradeButtonDisabled() && active.contains("Cancel grading") && !active.contains("Refresh grading status")
+                                && active.contains("<grading-status-update hidden"),
+                        "a running batch keeps cancellation and automatic status updates without a refresh button");
+                check(ui.hasUploadTotal("submission", 1) && ui.hasUploadTotal("tester", 1),
+                        "selected file totals remain visible while grading");
+                ui.update("cancel-grading", true);
+                ui.render(newGrading);
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
+                while (!running.done() && System.nanoTime() < deadline) Thread.sleep(10);
+                check(running.done() && running.cancellationRequested(), "Cancel grading interrupts the active worker");
+                String cancelled = ui.render(newGrading);
+                check(cancelled.contains("Grading cancelled") && !ui.gradeButtonDisabled()
+                                && ui.hasUploadTotal("tester", 1) && !cancelled.contains("<grading-status-update"),
+                        "cancellation keeps selections for an immediate retry and shows its outcome");
+            } finally {
+                running.cancel();
+            }
             check(ui.render("/saved-results").contains("Saved grading run"), "saved results is a separate navigable page");
-            ui.render(ui.pagePath("New grading"));
+            ui.render(ui.pagePath("Run grading"));
             check(!ui.gradeButtonDisabled(),
                     "uploaded folders survive a trip to another sidebar page");
             ui.update("submission-files", List.of());
@@ -236,17 +296,43 @@ public final class FrontendStateTest {
                     "tab content uses CSS selector paths without Windows backslashes or raw run-folder names");
             check(ui.tabHtml(0).contains("Marks overview") && !ui.tabHtml(0).contains("AI Review Assistant"),
                     "marks and downloads stay inside the first tab");
+            check(ui.tabHtml(0).contains("Expand table") && ui.tabHtml(0).contains("max-height:320px"),
+                    "the marks table starts compact with an expand control");
+            ui.update("marks-table-size-", true);
+            ui.render("/saved-results");
+            check(ui.tabHtml(0).contains("Collapse table") && ui.tabHtml(0).contains("max-height:80vh"),
+                    "expanding the marks table shows a larger view and a collapse control");
+            ui.update("marks-table-size-", true);
+            ui.render("/saved-results");
+            check(ui.tabHtml(0).contains("Expand table") && ui.tabHtml(0).contains("max-height:320px"),
+                    "collapsing restores the compact marks table");
             check(ui.tabHtml(1).contains("No code similarity report is available")
                             && !ui.tabHtml(1).contains("Marks overview"),
                     "the similarity tab has its own missing-report state");
             check(ui.tabHtml(2).contains("AI Review Assistant") && !ui.tabHtml(2).contains("Marks overview"),
                     "AI tools stay inside their own tab");
+            ui.putState("ai-preview", "Preview fixture for cancellation");
+            ui.putState("ai-hash", "a".repeat(64));
+            check(ui.render("/saved-results").contains("Cancel AI review"), "AI preview offers a labeled exit");
+            ui.update("cancel-ai-review", true);
+            String closedAi = ui.render("/saved-results");
+            check(!closedAi.contains("Preview fixture for cancellation") && !closedAi.contains("Cancel AI review"),
+                    "cancelling AI review removes the preview and generation authorization");
             ui.render("/saved-results");
             check(ui.tabHtml(0).contains("Marks overview") && ui.tabHtml(2).contains("AI Review Assistant"),
                     "tab contents remain in their containers after reruns");
-            String returned = ui.render(ui.pagePath("New grading"));
+            String returned = ui.render(ui.pagePath("Run grading"));
             check(returned.contains("Student Submissions") && !returned.contains("Marks overview"),
                     "viewing history does not turn old marks into a newly graded session result");
+            GradingTask completed = new GradingTask(progress -> new GradingTask.Result(savedRun, "completed fixture", ""));
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
+            while (!completed.done() && System.nanoTime() < deadline) Thread.sleep(10);
+            check(completed.done(), "completed job makes its result available to the UI");
+            ui.putState("grading-task", completed);
+            String completedPage = ui.render(newGrading);
+            check(completedPage.contains("Completed batch") && completedPage.contains("Marks overview")
+                            && !completedPage.contains("Grading cancelled"),
+                    "completed background results are collected into the session and clear obsolete cancellation feedback");
         } finally {
             try (var paths = Files.walk(fixture)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
@@ -256,7 +342,76 @@ public final class FrontendStateTest {
         }
     }
 
+    private static void checkHistoryAcrossHotReload() throws Exception {
+        try (var firstLoader = reloadedAppLoader(); var secondLoader = reloadedAppLoader()) {
+            Class<?> first = firstLoader.loadClass("App");
+            Class<?> second = secondLoader.loadClass("App");
+            check(first != second, "hot-reload fixture uses separate definitions of the same App class");
+            UiSession ui = new UiSession();
+            ui.application = () -> invokeApplication(first);
+            ui.render("/new-grading");
+            var submission = new io.javelit.core.JtUploadedFile("student/Q1/Main.java", "text/plain", new byte[] {1, 2});
+            var tester = new io.javelit.core.JtUploadedFile("Q1Tester.java", "text/plain", new byte[] {3, 4});
+            ui.update("submission-files", List.of(submission));
+            ui.render("/new-grading");
+            ui.update("tester-files", List.of(tester));
+            ui.render("/new-grading");
+            Object history = ui.getState("grading-history");
+            check(history instanceof Map<?, ?>, "session history contains reload-independent data rather than App instances");
+
+            ui.application = () -> invokeApplication(second);
+            ui.render("/new-grading");
+            check(!ui.gradeButtonDisabled() && ui.hasUploadTotal("submission", 1) && ui.hasUploadTotal("tester", 1),
+                    "selected uploads remain usable after App is reloaded by a different class loader");
+            check(ui.getState("grading-history") == history, "hot reload preserves the existing selection history");
+            ui.update("undo-grading-inputs", true);
+            ui.render("/new-grading");
+            check(ui.gradeButtonDisabled() && ui.hasUploadTotal("tester", 0) && ui.hasUploadTotal("submission", 1),
+                    "history created before hot reload can still restore the previous uploads");
+            ui.update("tester-files", List.of(tester));
+            ui.render("/new-grading");
+
+            // Simulate an old session containing an application object instead of plain data.
+            ui.putState("grading-history", new Object());
+            ui.putState("restore-grading-inputs", true);
+            ui.putState("backend-log", "keep existing results state");
+            ui.render("/new-grading");
+            check(ui.getState("grading-history") instanceof Map<?, ?> && !ui.gradeButtonDisabled()
+                            && ui.hasUploadTotal("submission", 1) && ui.hasUploadTotal("tester", 1),
+                    "an existing session with stale App$InputHistory recovers without losing its selected uploads");
+            check(ui.getState("backend-log").equals("keep existing results state"),
+                    "recovering legacy history leaves unrelated results state intact");
+        }
+    }
+
+    private static java.net.URLClassLoader reloadedAppLoader() {
+        return new java.net.URLClassLoader(new java.net.URL[] {
+                App.class.getProtectionDomain().getCodeSource().getLocation()}, App.class.getClassLoader()) {
+            @Override
+            protected synchronized Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (!name.equals("App") && !name.startsWith("App$")) return super.loadClass(name, resolve);
+                Class<?> loaded = findLoadedClass(name);
+                if (loaded == null) loaded = findClass(name);
+                if (resolve) resolveClass(loaded);
+                return loaded;
+            }
+        };
+    }
+
+    private static void invokeApplication(Class<?> application) {
+        try {
+            application.getMethod("main", String[].class).invoke(null, (Object) new String[0]);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            if (e.getCause() instanceof RuntimeException failure) throw failure;
+            if (e.getCause() instanceof Error failure) throw failure;
+            throw new IllegalStateException(e.getCause());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static final class UiSession {
+        Runnable application = () -> App.main(new String[0]);
         final String session = "frontend-navigation-" + java.util.UUID.randomUUID();
         final Class<?> manager = Class.forName("io.javelit.core.StateManager");
         final Class<?> renderer = Class.forName("io.javelit.core.StateManager$RenderServer");
@@ -277,6 +432,11 @@ public final class FrontendStateTest {
             return render(route, 0);
         }
 
+        boolean hasUploadTotal(String kind, int count) {
+            return html.replace("&lt;", "<").replace("&gt;", ">")
+                    .contains("Total " + kind + " files selected: <strong>" + count + "</strong>");
+        }
+
         private String render(String route, int reruns) throws Exception {
             if (reruns > 5) throw new AssertionError("Page did not settle after rerunning");
             var constructor = urlContext.getDeclaredConstructor(String.class, Map.class);
@@ -287,7 +447,7 @@ public final class FrontendStateTest {
             begin.invoke(null, session, server);
             boolean rerun = false;
             try {
-                App.main(new String[0]);
+                application.run();
             } catch (RuntimeException e) {
                 if (!e.getClass().getSimpleName().equals("BreakAndReloadAppException")) throw e;
                 rerun = true;
@@ -330,6 +490,25 @@ public final class FrontendStateTest {
                 }
             }
             throw new AssertionError("Widget not rendered: " + keyPart);
+        }
+
+        @SuppressWarnings("unchecked")
+        void putState(String key, Object value) throws Exception {
+            userState().put(key, value);
+        }
+
+        Object getState(String key) throws Exception {
+            return userState().get(key);
+        }
+
+        @SuppressWarnings("unchecked")
+        private Map<String, Object> userState() throws Exception {
+            var sessions = manager.getDeclaredField("SESSIONS");
+            sessions.setAccessible(true);
+            Object internal = ((Map<?, ?>) sessions.get(null)).get(session);
+            var userState = internal.getClass().getDeclaredField("userState");
+            userState.setAccessible(true);
+            return (Map<String, Object>) userState.get(internal);
         }
 
         String pagePath(String title) throws Exception {

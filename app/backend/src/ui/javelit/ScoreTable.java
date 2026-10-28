@@ -27,6 +27,11 @@ public final class ScoreTable {
 
     /** Builds an escaped HTML marks table without changing the saved CSV. */
     public static String scoresTable(String csv) {
+        return scoresTable(csv, false);
+    }
+
+    /** Expands the scrollable table to most of the viewport when requested. */
+    public static String scoresTable(String csv, boolean expanded) {
         List<List<String>> rows = parseCsv(csv);
         if (rows.isEmpty()) {
             return "<p>No results available.</p>";
@@ -60,7 +65,8 @@ public final class ScoreTable {
         }
 
         StringBuilder html = new StringBuilder(
-                "<div style='overflow:auto;max-height:320px'><table "
+                "<div tabindex='0' role='region' aria-label='Marks overview' style='overflow:auto;max-height:"
+                        + (expanded ? "80vh" : "320px") + "'><table "
                         + "style='border-collapse:collapse;width:100%'>");
 
         for (int i = 0; i < rows.size(); i++) {
