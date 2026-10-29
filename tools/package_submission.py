@@ -14,7 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = [f"{name}.{suffix}" for name in ("compile", "run", "dashboard")
            for suffix in ("bat", "sh")]
-CONFIG_FILES = ("app.properties", "dummy.properties", "sections.csv", "users.csv")
+CONFIG_FILES = ("app.properties", "dummy.properties")
 
 
 def project_files():
@@ -29,9 +29,8 @@ def project_files():
     for name in CONFIG_FILES:
         files["app/backend/config/" + name] = ROOT / "app/backend/config" / name
     # These are supplied assessment resources, including required exercise .class files.
-    # Keep the native dashboard's static assets because its backend/CLI remains available.
     for folder in ("data/student-submission", "data/Tester-Files", "data/RenameToYourUsername",
-                   "data/dummy", "app/web"):
+                   "data/dummy"):
         for source in sorted((ROOT / folder).rglob("*")):
             if source.is_file() and source.name != ".DS_Store" and "__MACOSX" not in source.parts:
                 files[source.relative_to(ROOT).as_posix()] = source
@@ -73,7 +72,6 @@ Release layout:
     media/             empty; this UI needs no separate media assets
     app/backend/config external configuration, with no assumed student sections
     data/              assessment resources and synthetic robustness fixtures
-    app/web/           retained legacy dashboard assets
 
 All release Java sources, including the frontend, compile into classes/.
 Javelit also compiles/reloads its source while running. The launch script supplies

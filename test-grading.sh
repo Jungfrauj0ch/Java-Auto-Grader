@@ -17,9 +17,7 @@ for test in ui.javelit.BackendRunnerTest ui.javelit.ReportDownloadsTest marking.
     report.diagnostics.DiagnosticsModelTest report.diagnostics.DiagnosticsIOTest \
     report.scoresheet.ScoresheetTemplateTest report.scoresheet.ScoresheetReconciliationTest \
     report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest report.scoresheet.ScoresheetJobTest \
-    ai.AiReviewTest ai.OpenAiProviderTest ai.AiReviewJobTest \
-    auth.AuthServiceTest rbac.SectionDirectoryTest rbac.UserDirectoryTest rbac.AccessPolicyTest \
-    ui.web.JsonTest ui.web.WebServerTest
+    ai.AiReviewTest ai.OpenAiProviderTest ai.AiReviewJobTest
 do
     java -cp "$OUT" "$test" || exit "$?"
 done
