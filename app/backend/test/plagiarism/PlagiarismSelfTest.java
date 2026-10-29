@@ -11,7 +11,7 @@ import filesystem.FileTree;
 
 /**
  * Self-checking tests for the plagiarism check. No external libraries:
- * run with test-grading.bat / test-grading.sh from the project root.
+ * run with tools/test.bat / tools/test.sh from the project root.
  */
 public final class PlagiarismSelfTest {
 

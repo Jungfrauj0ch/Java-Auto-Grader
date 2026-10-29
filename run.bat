@@ -1,4 +1,5 @@
 @echo off
+rem Compiles the backend, then opens the Javelit app in the browser (http://localhost:8080).
 setlocal
 cd /d "%~dp0"
 
@@ -20,11 +21,10 @@ if %JAVAC_MAJOR% LSS 21 goto unsupportedJava
 
 set "APP_SOURCE=app/frontend/App.java"
 set "APP_CLASSES=app/backend/classes"
-set "JAVELIT_JAR=javelit.jar"
+set "JAVELIT_JAR=lib/javelit.jar"
 if exist "src\frontend\App.java" (
     set "APP_SOURCE=src/frontend/App.java"
     set "APP_CLASSES=classes"
-    set "JAVELIT_JAR=lib/javelit.jar"
 )
 if not exist "%JAVELIT_JAR%" (
     echo Javelit is missing: %JAVELIT_JAR%. Restore the bundled library before launching.

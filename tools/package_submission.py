@@ -12,9 +12,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = [f"{name}.{suffix}" for name in ("compile", "run", "dashboard")
-           for suffix in ("bat", "sh")]
-CONFIG_FILES = ("app.properties", "dummy.properties")
+SCRIPTS = [f"{name}.{suffix}" for name in ("compile", "run") for suffix in ("bat", "sh")]
+CONFIG_FILES = ("app.properties",)
 
 
 def project_files():
@@ -23,7 +22,7 @@ def project_files():
     for source in sorted((ROOT / "app/backend/src").rglob("*.java")):
         files["src/backend/" + source.relative_to(ROOT / "app/backend/src").as_posix()] = source
     files["src/frontend/App.java"] = ROOT / "app/frontend/App.java"
-    files["lib/javelit.jar"] = ROOT / "javelit.jar"
+    files["lib/javelit.jar"] = ROOT / "lib/javelit.jar"
     for name in SCRIPTS + ["README.md"]:
         files[name] = ROOT / name
     for name in CONFIG_FILES:
@@ -59,7 +58,7 @@ macOS/Linux (use sh even if executable permissions were not preserved):
     sh compile.sh
     sh run.sh
 
-run compiles before opening the application. dashboard is an alias for run.
+run compiles before opening the application at http://localhost:8080.
 Upload data/student-submission and data/Tester-Files, then Run Batch Grading.
 Results and CSV reports are saved under output/. No API key is needed for grading.
 Optional AI generation reads its key from the environment; no credential is bundled.
@@ -83,9 +82,9 @@ If GX-TY is shown, replace it with the actual group/team ID before submission.
 The deck remains a team-review draft until rehearsed and its AI-use appendix checked.
 README.md describes the development repository; use this file for release paths.
 
-Excluded: obsolete root src/grader, app/dashboard, backup data, application .class
-files, output runs, local credentials, and test build output. Required exercise
-.class resources under data/ are intentionally retained.
+Excluded: automated tests, developer tools, application .class files, output runs,
+local credentials, and test build output. Required exercise .class resources under
+data/ are intentionally retained.
 """
 
 
