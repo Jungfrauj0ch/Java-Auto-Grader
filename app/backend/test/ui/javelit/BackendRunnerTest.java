@@ -29,6 +29,7 @@ public final class BackendRunnerTest {
             timeout(root, runner);
             interruption(root, runner);
             cancellableTask(root, runner);
+            progressReports(root, runner);
             missingClasses(root);
             if (List.of(args).contains("--long-run")) {
                 System.out.println("Starting optional 125-second command; the grading wait must exceed the old 120-second limit.");
@@ -189,8 +190,37 @@ public final class BackendRunnerTest {
         check(task.done(), "background task finishes within the cleanup deadline");
     }
 
+    private static void progressReports(Path root, BackendRunner runner) throws Exception {
+        List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Path progressFile = root.resolve("progress.txt");
+        runner.command(MAIN, List.of("child", "progress"), root.resolve("progress.log"), 0, progressFile, lines::add);
+        check(lines.contains("1 3 Grading students") && lines.contains("3 3 Grading students"),
+                "progress lines written by the backend reach the frontend while it runs: " + lines);
+        check(lines.indexOf("1 3 Grading students") < lines.indexOf("3 3 Grading students")
+                        && lines.stream().distinct().count() == lines.size(),
+                "progress arrives in order and an unchanged line is not repeated");
+
+        GradingTask task = new GradingTask(progress -> {
+            progress.update("Grading students", 2, 5);
+            Thread.sleep(300);
+            return new GradingTask.Result(root, "", "");
+        });
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (!task.status().counted() && System.nanoTime() < deadline) Thread.sleep(10);
+        check(task.status().equals(new GradingTask.Status("Grading students", 2, 5)) && task.message().equals("Grading students"),
+                "a task exposes its count and message together");
+        awaitTask(task);
+    }
+
     private static void child(String[] args) throws Exception {
         switch (args[1]) {
+            case "progress" -> {
+                Path file = Path.of(System.getProperty(BackendRunner.PROGRESS_PROPERTY));
+                for (int done = 1; done <= 3; done++) {
+                    Files.writeString(file, done + " 3 Grading students");
+                    Thread.sleep(700);
+                }
+            }
             case "regular" -> {
                 System.out.println("stdin=" + System.in.read());
                 System.err.println("stderr captured");

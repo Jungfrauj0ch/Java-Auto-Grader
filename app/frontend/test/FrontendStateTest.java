@@ -179,6 +179,14 @@ public final class FrontendStateTest {
         String legacy = "username,section,Q1 total,penalty,total,max,percent,status,flags\n"
                 + "amy,G1,9,0,9,10,90.0,OK,\n";
         String legacyRendered = ScoreTable.scoresTable(legacy);
+        List<GradingTask.Status> seen = new ArrayList<>();
+        GradingTask.Progress recorder = (message, done, total) -> seen.add(new GradingTask.Status(message, done, total));
+        App.reportBackendProgress("23 60 Grading students", recorder);
+        App.reportBackendProgress("not a progress line", recorder);
+        check(seen.equals(List.of(new GradingTask.Status("Grading students", 23, 60)))
+                        && App.progressText(seen.get(0)).equals("Grading students: 23 of 60")
+                        && App.progressText(new GradingTask.Status("Saving results", 0, 0)).equals("Saving results"),
+                "backend progress lines become a counted status, and malformed lines are ignored");
         String mixed = "username,section,Q1 total,penalty,total,max,percent,status,flags\n"
                 + "amy,G1,9,0,9,10,90.0,REVIEW,Submission: Zip name does not look like a username (amy)\n"
                 + "bob,G1,0,0,0,10,0.0,REVIEW,\"Q1: Compile error - Q1.java:3: error\nSubmission: Java file has no name/email header\"\n"
@@ -348,6 +356,9 @@ public final class FrontendStateTest {
             check(completedPage.contains("Completed batch") && completedPage.contains("Marks overview")
                             && !completedPage.contains("Grading cancelled"),
                     "completed background results are collected into the session and clear obsolete cancellation feedback");
+            check(completedPage.contains("Grading complete: ") && completedPage.contains(" student · ")
+                            && completedPage.indexOf("Grading complete: ") < completedPage.indexOf("Marks overview"),
+                    "a finished batch puts its summary above the results, next to the Run button");
         } finally {
             try (var paths = Files.walk(fixture)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {

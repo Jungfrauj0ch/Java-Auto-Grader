@@ -57,7 +57,10 @@ public final class App {
         Jt.header("Java Auto-Grader").use(Jt.SIDEBAR);
         Jt.text("Grade a new batch or revisit past gradings.").use(Jt.SIDEBAR);
         if (task != null && !task.done()) {
-            Jt.info(task.message() + " Open Run grading to check progress or cancel.").use(Jt.SIDEBAR);
+            // Javelit's info box never wraps its text, which overflows the narrow sidebar.
+            Jt.html("<div style=\"background:#eff6ff;color:#1e3a8a;border-radius:8px;padding:0.6rem 0.75rem;"
+                    + "font-size:0.9rem\"><strong>" + escapeHtml(progressText(task.status())) + "</strong><br>"
+                    + "Open Run grading to check progress or cancel.</div>").use(Jt.SIDEBAR);
         }
         Jt.navigation(
                 Jt.page("/new-grading", App::showNewGrading).title("Run grading").home(),
@@ -128,7 +131,7 @@ public final class App {
             }
         }
         if (busy) {
-            showBusy(task.message());
+            showBusy(task.status());
             if (Jt.button("Cancel grading").key("cancel-grading").disabled(task.cancellationRequested()).use(actions.col(1))) {
                 task.cancel();
                 Jt.rerun();
@@ -157,9 +160,11 @@ public final class App {
             if (previous) {
                 Jt.info("These marks were saved before the current attempt. The current batch status is shown above.").use();
             } else {
-                Jt.success("Grading is complete. These are the results of your most recent batch in this session.").use();
+                // The headline numbers go right under the Run button; the Marks tab then skips its own copy.
+                String summary = runSummary(Path.of(latest));
+                Jt.success(summary.isEmpty() ? "Grading is complete." : "Grading complete: " + summary + ".").use();
             }
-            showRunResults(Path.of(latest));
+            showRunResults(Path.of(latest), previous);
         } else {
             showHint("No batch has been graded in this session. Previous marks are available under Past gradings.",
                     JtContainer.MAIN);
@@ -406,7 +411,7 @@ public final class App {
     }
 
     private static GradingTask.Result grade(List<JtUploadedFile> submissions, List<JtUploadedFile> testers,
-            boolean checkPlagiarism, java.util.function.Consumer<String> progress) throws IOException, InterruptedException {
+            boolean checkPlagiarism, GradingTask.Progress progress) throws IOException, InterruptedException {
         Path resultsDir = null;
         String log = "";
         try {
@@ -428,9 +433,10 @@ public final class App {
             saveFiles(submissions, submissionDir);
             saveFiles(testers, testerDir);
 
-            progress.accept("Please wait Grading the uploaded submissions..");
+            progress.accept("Starting the grader...");
             resultsDir = run.resolve("results");
-            log = BACKEND.grade(submissionDir, testerDir, resultsDir, run.resolve("backend.log"));
+            log = BACKEND.grade(submissionDir, testerDir, resultsDir, run.resolve("backend.log"),
+                    line -> reportBackendProgress(line, progress));
 
             Path scores = findScores(resultsDir);
             String similarityError = "";
@@ -455,10 +461,37 @@ public final class App {
         }
     }
 
-    private static void showBusy(String message) {
+    /** Reads a backend progress line, "done total message", into the task's progress. */
+    static void reportBackendProgress(String line, GradingTask.Progress progress) {
+        String[] parts = line.split(" ", 3);
+        try {
+            progress.update(parts.length > 2 ? parts[2] : "Grading...", Integer.parseInt(parts[0]),
+                    Integer.parseInt(parts[1]));
+        } catch (NumberFormatException | ArrayIndexOutOfBoundsException malformed) {
+            // Keep the previous progress rather than show a broken line.
+        }
+    }
+
+    /** "Grading students: 23 of 60" when counted, otherwise the step's message. */
+    static String progressText(GradingTask.Status status) {
+        return status.counted()
+                ? status.message() + ": " + status.done() + " of " + status.total()
+                : status.message();
+    }
+
+    private static void showBusy(GradingTask.Status status) {
+        String bar = "";
+        if (status.counted()) {
+            int percent = (int) Math.round(100.0 * Math.min(status.done(), status.total()) / status.total());
+            bar = "<div role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"" + status.total()
+                    + "\" aria-valuenow=\"" + status.done() + "\" aria-label=\"" + escapeHtml(status.message()) + "\""
+                    + " style=\"height:8px;border-radius:4px;background:#e2e8f0;overflow:hidden\">"
+                    + "<div style=\"height:100%;width:" + percent + "%;background:#2563eb;transition:width 0.4s\"></div></div>";
+        }
         Jt.html("""
+                <div style="padding:0.75rem 0">
                 <div role="status" aria-live="polite" aria-atomic="true"
-                     style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 0">
+                     style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.5rem">
                     <style>
                         .grading-spinner { width:1.25rem;height:1.25rem;flex-shrink:0;box-sizing:border-box;
                             border:3px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;
@@ -467,7 +500,7 @@ public final class App {
                         @media (prefers-reduced-motion:reduce) { .grading-spinner { animation:none; } }
                     </style>
                     <span class="grading-spinner" aria-hidden="true"></span>
-                    <strong>""" + escapeHtml(message) + "</strong></div>")
+                    <strong>""" + escapeHtml(progressText(status)) + "</strong></div>" + bar + "</div>")
                 .width("stretch").use();
     }
 
@@ -495,7 +528,7 @@ public final class App {
             if (selected == null) {
                 return;
             }
-            showRunResults(Path.of(selected));
+            showRunResults(Path.of(selected), true);
         } catch (IOException | IllegalArgumentException e) {
             showError("Saved results could not be opened.",
                     "Try loading the saved results again, or return to Run grading to create a new batch.", e.getMessage(), JtContainer.MAIN);
@@ -520,7 +553,22 @@ public final class App {
         return students > 0 ? label + " · " + students + " students" : label;
     }
 
-    private static void showRunResults(Path folder) {
+    /** "7 students · average … · 1 similar pair", or "" when the scores cannot be previewed. */
+    private static String runSummary(Path folder) {
+        Report scores = ReportFiles.scores(folder);
+        if (!scores.previewAvailable()) {
+            return "";
+        }
+        String summary = ScoreTable.summary(scores.content());
+        OptionalInt flaggedPairs = flaggedPairCount(folder);
+        if (flaggedPairs.isPresent()) {
+            int pairs = flaggedPairs.getAsInt();
+            summary += " · " + pairs + (pairs == 1 ? " similar pair" : " similar pairs");
+        }
+        return summary;
+    }
+
+    private static void showRunResults(Path folder, boolean showSummary) {
         // Javelit inserts layout keys into CSS selectors without escaping Windows path separators.
         String tabsKey = "result-tabs-" + UUID.nameUUIDFromBytes(
                 folder.toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8));
@@ -537,12 +585,9 @@ public final class App {
             TypedMap state = Jt.sessionState();
             if (scores.previewAvailable()) {
                 Jt.subheader("Marks overview").use(marks);
-                String summary = ScoreTable.summary(scores.content());
-                if (flaggedPairs.isPresent()) {
-                    int pairs = flaggedPairs.getAsInt();
-                    summary += " · " + pairs + (pairs == 1 ? " similar pair" : " similar pairs");
+                if (showSummary) {
+                    Jt.html("<p style=\"margin:0;font-weight:600\">" + escapeHtml(runSummary(folder)) + "</p>").use(marks);
                 }
-                Jt.html("<p style=\"margin:0;font-weight:600\">" + escapeHtml(summary) + "</p>").use(marks);
                 String expandedKey = "marks-table-expanded-" + tabsKey;
                 boolean expanded = state.getBoolean(expandedKey, false);
                 if (Jt.button(expanded ? "Collapse table" : "Expand table").type("tertiary")
