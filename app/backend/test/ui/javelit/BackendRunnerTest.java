@@ -27,8 +27,10 @@ public final class BackendRunnerTest {
             regularCommands(root, runner);
             previews(root);
             timeout(root, runner);
-            interruption(root, runner);
+            interruption(root, runner, false);
+            interruption(root, runner, true);
             cancellableTask(root, runner);
+            progressReports(root, runner);
             missingClasses(root);
             if (List.of(args).contains("--long-run")) {
                 System.out.println("Starting optional 125-second command; the grading wait must exceed the old 120-second limit.");
@@ -105,14 +107,22 @@ public final class BackendRunnerTest {
         check(stopped(parent) && stopped(child), "timeout stops both backend and its child");
     }
 
-    private static void interruption(Path root, BackendRunner runner) throws Exception {
-        Path parent = root.resolve("cancel-parent.pid");
-        Path child = root.resolve("cancel-child.pid");
+    private static void interruption(Path root, BackendRunner runner, boolean withProgress) throws Exception {
+        String prefix = withProgress ? "cancel-progress" : "cancel";
+        Path parent = root.resolve(prefix + "-parent.pid");
+        Path child = root.resolve(prefix + "-child.pid");
+        Path log = root.resolve(prefix + ".log");
+        var progressSeen = new java.util.concurrent.CountDownLatch(1);
         AtomicReference<Throwable> result = new AtomicReference<>();
         Thread worker = new Thread(() -> {
             try {
-                runner.command(MAIN, List.of("child", "tree", parent.toString(), child.toString()),
-                        root.resolve("cancel.log"), 0);
+                List<String> arguments = List.of("child", "tree", parent.toString(), child.toString());
+                if (withProgress) {
+                    runner.command(MAIN, arguments, log, 0, root.resolve(prefix + ".txt"),
+                            line -> progressSeen.countDown());
+                } else {
+                    runner.command(MAIN, arguments, log, 0);
+                }
                 result.set(new AssertionError("interrupted command completed"));
             } catch (Throwable failure) {
                 result.set(failure);
@@ -121,13 +131,17 @@ public final class BackendRunnerTest {
         worker.start();
         try {
             waitForFile(child);
+            if (withProgress) {
+                check(progressSeen.await(10, TimeUnit.SECONDS),
+                        "progress polling is active before interrupting the backend tree");
+            }
             worker.interrupt();
             worker.join(8000);
             check(!worker.isAlive(), "interruption returns after bounded cleanup");
             check(result.get() instanceof InterruptedException, "interruption propagates to caller");
             check(stopped(parent) && stopped(child), "interruption stops backend and child");
-            Files.delete(root.resolve("cancel.log"));
-            check(!Files.exists(root.resolve("cancel.log")), "redirected log is released after interruption");
+            Files.delete(log);
+            check(!Files.exists(log), "redirected log is released after interruption");
         } finally {
             worker.interrupt();
             worker.join(8000);
@@ -189,8 +203,37 @@ public final class BackendRunnerTest {
         check(task.done(), "background task finishes within the cleanup deadline");
     }
 
+    private static void progressReports(Path root, BackendRunner runner) throws Exception {
+        List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Path progressFile = root.resolve("progress.txt");
+        runner.command(MAIN, List.of("child", "progress"), root.resolve("progress.log"), 0, progressFile, lines::add);
+        check(lines.contains("1 3 Grading students") && lines.contains("3 3 Grading students"),
+                "progress lines written by the backend reach the frontend while it runs: " + lines);
+        check(lines.indexOf("1 3 Grading students") < lines.indexOf("3 3 Grading students")
+                        && lines.stream().distinct().count() == lines.size(),
+                "progress arrives in order and an unchanged line is not repeated");
+
+        GradingTask task = new GradingTask(progress -> {
+            progress.update("Grading students", 2, 5);
+            Thread.sleep(300);
+            return new GradingTask.Result(root, "", "");
+        });
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (!task.status().counted() && System.nanoTime() < deadline) Thread.sleep(10);
+        check(task.status().equals(new GradingTask.Status("Grading students", 2, 5)) && task.message().equals("Grading students"),
+                "a task exposes its count and message together");
+        awaitTask(task);
+    }
+
     private static void child(String[] args) throws Exception {
         switch (args[1]) {
+            case "progress" -> {
+                Path file = Path.of(System.getProperty(BackendRunner.PROGRESS_PROPERTY));
+                for (int done = 1; done <= 3; done++) {
+                    Files.writeString(file, done + " 3 Grading students");
+                    Thread.sleep(700);
+                }
+            }
             case "regular" -> {
                 System.out.println("stdin=" + System.in.read());
                 System.err.println("stderr captured");
@@ -213,6 +256,10 @@ public final class BackendRunnerTest {
                 Process spawned = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), MAIN,
                         "child", "sleep", "60000").inheritIO().start();
                 Files.writeString(Path.of(args[3]), Long.toString(spawned.pid()));
+                String progressFile = System.getProperty(BackendRunner.PROGRESS_PROPERTY, "");
+                if (!progressFile.isBlank()) {
+                    Files.writeString(Path.of(progressFile), "0 1 Grading fixture");
+                }
                 Thread.sleep(60000);
             }
             default -> throw new IllegalArgumentException("Unknown child fixture");

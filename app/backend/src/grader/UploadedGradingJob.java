@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 import config.AppConfig;
+import marking.StudentResult;
 
 /* Runs one Javelit upload in a separate JVM. */
 public final class UploadedGradingJob {
@@ -23,7 +24,42 @@ public final class UploadedGradingJob {
                             "results.dir", args[3],
                             "work.dir", runFolder.resolve("work").toString(),
                             "arranged.dir", runFolder.resolve("arranged").toString()));
+            ProgressFile progressFile = ProgressFile.fromSystemProperty();
             var result = new GradingPipeline(config, Path.of(args[2])).run(new PipelineListener() {
+                private PipelineStage stage = PipelineStage.PREPARING;
+                private int submissions;
+
+                @Override
+                public void stage(PipelineStage next) {
+                    stage = next;
+                    if (progressFile == null) {
+                        return;
+                    }
+                    // Testing reports students; show the count from the start rather than a stage name.
+                    if (next == PipelineStage.TESTING && submissions > 0) {
+                        progressFile.write(0, submissions, "Grading students");
+                    } else {
+                        progressFile.write(0, 0, next.displayName());
+                    }
+                }
+
+                // Counts submissions while arranging. While testing it counts tester runs, so students
+                // are reported by graded() instead.
+                @Override
+                public void progress(int done, int total, String message) {
+                    if (progressFile != null && stage == PipelineStage.ARRANGING) {
+                        submissions = total;
+                        progressFile.write(done, total, "Unpacking submissions");
+                    }
+                }
+
+                @Override
+                public void graded(StudentResult student, int done, int total) {
+                    if (progressFile != null) {
+                        progressFile.write(done, total, "Grading students");
+                    }
+                }
+
                 @Override
                 public void log(String message) {
                     System.out.println(message);
