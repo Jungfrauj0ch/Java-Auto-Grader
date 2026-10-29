@@ -494,7 +494,7 @@ public final class App {
         String latest = Jt.sessionState().getString("latest-run", "");
         List<String> runs;
         try {
-            runs = savedRuns(ROOT, CONFIG, latest);
+            runs = newestFirst(savedRuns(ROOT, CONFIG, latest), latest);
         } catch (IOException | IllegalArgumentException e) {
             showError("Saved gradings could not be listed.",
                     "Check that the output folder can be opened, then reload this page.", e.getMessage(), JtContainer.MAIN);
@@ -526,15 +526,22 @@ public final class App {
             return;
         }
         Jt.html(statTiles(dashboard)).width("stretch").use();
-        // Javelit derives keys from a widget's settings, so repeated layouts need their own keys.
+        showDistribution(dashboard, JtContainer.MAIN);
+        // Javelit sizes columns by their content, so only the two bar charts share a row; tables get the full width.
         var charts = Jt.columns(2).key("dashboard-charts").use();
-        showDistribution(dashboard, charts.col(0));
-        showDifficulty(dashboard.analytics(), charts.col(1));
-        var details = Jt.columns(2).key("dashboard-details").use();
-        showOutcomes(dashboard.analytics(), details.col(0));
-        showHardestTests(dashboard.analytics(), details.col(1));
+        showDifficulty(dashboard.analytics(), charts.col(0));
+        showOutcomes(dashboard.analytics(), charts.col(1));
+        showHardestTests(dashboard.analytics(), JtContainer.MAIN);
         showQuestionBreakdown(dashboard.analytics());
         showFollowUps(dashboard);
+    }
+
+    // Run folders are named by grading time, so sorting by name puts the newest first; this session's batch stays on top.
+    static List<String> newestFirst(List<String> runs, String latest) {
+        List<String> sorted = new ArrayList<>(runs);
+        sorted.sort(Comparator.comparing((String run) -> !run.equals(latest))
+                .thenComparing(run -> String.valueOf(Path.of(run).getFileName()), Comparator.reverseOrder()));
+        return sorted;
     }
 
     // "20261029-235327" reads as "29 Oct 2026, 23:53:27"; other folder names are shown unchanged.
@@ -557,7 +564,7 @@ public final class App {
         Statistics totals = analytics.totals();
         String outOf = " / " + mark(analytics.maxTotal());
         StringBuilder html = new StringBuilder("<div style=\"display:grid;gap:0.75rem;margin:0.25rem 0 1rem;"
-                + "grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr))\">");
+                + "grid-template-columns:repeat(auto-fit,minmax(13rem,1fr))\">");
         statTile(html, "Students graded", String.valueOf(analytics.size()), "in this run");
         statTile(html, "Class average", mark(totals.mean()) + outOf,
                 percent(analytics.percents().mean()) + " of the marks");
@@ -620,7 +627,7 @@ public final class App {
                 valueAxis("Average % of the marks", 100, false), true,
                 List.of(bars("Class average", averages, CHART_BLUE, true, "{c}%")),
                 "{b}: {c}% of the marks on average");
-        Jt.echarts(chartJson(option)).height(Math.max(340, 80 + 36 * parts.size())).use(parent);
+        Jt.echarts(chartJson(option)).height(Math.max(340, 120 + 36 * parts.size())).use(parent);
         Jt.text("Shorter bars were harder. Exact figures are in the question breakdown below.").use(parent);
     }
 
@@ -647,7 +654,7 @@ public final class App {
                 List.of(bars("Graded normally", normal, CHART_BLUE, true, "{c}"),
                         bars("Could not be graded normally", problems, CHART_RED, true, "{c}")),
                 "{b}: {c}<br/>{a}");
-        Jt.echarts(chartJson(option)).height(Math.max(280, 120 + 36 * outcomes.size())).use(parent);
+        Jt.echarts(chartJson(option)).height(Math.max(340, 120 + 36 * outcomes.size())).use(parent);
         var table = Jt.expander("Show as a table").key("dashboard-outcomes-table").use(parent);
         Jt.table(rows).use(table);
     }
@@ -661,8 +668,8 @@ public final class App {
         }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (TestCaseStat test : tests) {
-            rows.add(row("Test", test.label(), "Checks", shorten(test.description(), 60),
-                    "Passed", test.passed() + " of " + test.attempts(), "Pass rate", percent(test.passRate() * 100)));
+            rows.add(row("Test", test.label().replace(' ', ' '), "Checks", shorten(test.description(), 60),
+                    "Passed", test.passed() + " of " + test.attempts(), "Pass rate", percent(test.passRate() * 100)));
         }
         Jt.table(rows).use(parent);
         Jt.text("Lowest pass rates among students whose code reached the test.").use(parent);
@@ -688,10 +695,11 @@ public final class App {
     private static Map<String, Object> itemRow(ItemAnalytics item) {
         String discrimination = Double.isNaN(item.discrimination()) ? "-"
                 : String.format(Locale.ROOT, "%.2f (%s)", item.discrimination(), item.discriminationQuality());
-        return row("Question", item.name(), "Marks", mark(item.maxMarks()), "Average", mark(item.stats().mean()),
-                "Average %", percent(item.facility() * 100), "Difficulty", item.difficulty(),
-                "Discrimination", discrimination, "Full marks", percent(item.fullMarksRate() * 100),
-                "Zero", percent(item.zeroRate() * 100));
+        // Few, short columns so the table fits Javelit's centred page without scrolling sideways.
+        return row("Question", item.name(), "Max", mark(item.maxMarks()),
+                "Average", mark(item.stats().mean()) + " (" + percent(item.facility() * 100) + ")",
+                "Difficulty", item.difficulty(), "Discrimination", discrimination,
+                "Full marks", percent(item.fullMarksRate() * 100), "Zero", percent(item.zeroRate() * 100));
     }
 
     private static void showFollowUps(ClassDashboard dashboard) {
@@ -711,9 +719,10 @@ public final class App {
             for (String reason : followUp.reasons()) {
                 reasons.add(shorten(reason, 140));
             }
+            // Non-breaking spaces keep short values on one line beside the long reasons column.
             rows.add(row("Student", StudentDetails.accountName(student.username()),
-                    "Mark", mark(student.total()) + " / " + mark(student.maxTotal()),
-                    "Percent", percent(student.percent()), "Rank", followUp.rank() + " of " + analytics.size(),
+                    "Mark", mark(student.total()) + " / " + mark(student.maxTotal()),
+                    "Percent", percent(student.percent()), "Rank", followUp.rank() + " of " + analytics.size(),
                     "Why", String.join("; ", reasons)));
         }
         Jt.table(rows).use();
@@ -745,7 +754,8 @@ public final class App {
         axis.put("inverse", topDown);
         axis.put("axisTick", Map.of("show", false));
         axis.put("axisLine", Map.of("lineStyle", Map.of("color", CHART_AXIS)));
-        axis.put("axisLabel", Map.of("color", CHART_TEXT));
+        // Show every category label; ECharts otherwise skips some on narrow charts.
+        axis.put("axisLabel", Map.of("color", CHART_TEXT, "interval", 0));
         if (title != null) {
             axis.put("name", title);
             axis.put("nameLocation", "middle");

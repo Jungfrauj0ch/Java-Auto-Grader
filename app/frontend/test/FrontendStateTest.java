@@ -356,6 +356,11 @@ public final class FrontendStateTest {
                             dashboardStudent("2023-2024-eve.low.2025", 0,
                                     List.of("Q1a: Compile error - missing semicolon")))))
                     .toAbsolutePath().normalize();
+            check(App.newestFirst(List.of("a/20261012-090000", "b/20261030-090000", "c/20261015-090000"), "")
+                            .equals(List.of("b/20261030-090000", "c/20261015-090000", "a/20261012-090000"))
+                            && App.newestFirst(List.of("b/20261030-090000", "a/20261012-090000"), "a/20261012-090000")
+                            .get(0).equals("a/20261012-090000"),
+                    "the dashboard lists runs newest first, with this session's batch on top");
             UiSession ui = new UiSession();
             ui.render("/dashboard");
             check(ui.pagePath("Dashboard").equals("/dashboard"), "the sidebar opens the class dashboard");
