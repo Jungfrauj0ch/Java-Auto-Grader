@@ -139,7 +139,7 @@ grading, not from an AI response.
 2. Under **Step 2: Tester files**, choose `data/Tester-Files`.
 3. Turn **Check plagiarism** off for this focused AI exercise, then click
    **Run Batch Grading**. Confirm the six totals above.
-4. In **Marks & downloads**, under **CSV reports**, download `scores.csv` as the before-generation copy.
+4. In **Score Report**, under **CSV reports**, download `scores.csv` as the before-generation copy.
 5. Open the **AI review** tab, set **Review type** to **Student feedback** and
    **Student** to `jing.lim.2021`. Leave **Assessment context (optional)** empty.
 6. Click **Preview AI input**. Confirm the provider is Groq and the model matches your

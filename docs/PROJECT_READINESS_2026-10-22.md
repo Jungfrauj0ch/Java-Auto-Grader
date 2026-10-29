@@ -1,5 +1,9 @@
 # Project readiness review - 22 October 2026
 
+Historical snapshot: the alternative launch scripts mentioned below were removed on
+30 October 2026. The current UI uses the compile and run scripts; the development
+test launchers remain available separately.
+
 This review compares the local combined branch with the original CS102 project brief,
 its rubric, the team's brainstorming document, and GitHub's current branches and PRs.
 It records remaining work; it does not claim instructor acceptance or a predicted mark.

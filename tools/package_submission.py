@@ -12,7 +12,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = [f"{name}.{suffix}" for name in ("compile", "run", "dashboard", "grade", "serve")
+SCRIPTS = [f"{name}.{suffix}" for name in ("compile", "run")
            for suffix in ("bat", "sh")]
 CONFIG_FILES = ("app.properties", "dummy.properties", "sections.csv", "users.csv")
 
@@ -60,7 +60,7 @@ macOS/Linux (use sh even if executable permissions were not preserved):
     sh compile.sh
     sh run.sh
 
-run compiles before opening the application. dashboard is an alias for run.
+run compiles before opening the application.
 Upload data/student-submission and data/Tester-Files, then Run Batch Grading.
 Results and CSV reports are saved under output/. No API key is needed for grading.
 Optional AI generation reads its key from the environment; no credential is bundled.
@@ -79,8 +79,8 @@ All release Java sources, including the frontend, compile into classes/.
 Javelit also compiles/reloads its source while running. The launch script supplies
 classes/ as its backend classpath. No precompiled application classes are needed.
 
-Optional command line: grade.bat run (Windows) or sh grade.sh run.
-Optional legacy dashboard: serve.bat (Windows) or sh serve.sh.
+Optional command line after compilation: java -cp classes ui.cli.GraderCli run
+Optional legacy dashboard after compilation: java -cp classes ui.cli.ServeLauncher
 These are compatibility tools; the presentation's primary application is Javelit.
 
 Presentation: {slides or 'NOT INCLUDED - this is a development package'}

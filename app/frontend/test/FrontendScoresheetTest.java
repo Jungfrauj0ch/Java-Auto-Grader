@@ -26,7 +26,7 @@ public final class FrontendScoresheetTest {
             return;
         }
         Path root = Files.createTempDirectory("frontend course scoresheet-");
-        try {
+        try (ReportDownloads downloads = new ReportDownloads()) {
             interruptionCleanup(root);
             Path first = saveRun(root.resolve("first results"), 12.34, 0.67);
             Path second = saveRun(root.resolve("second results"), 20, 0);
@@ -103,7 +103,7 @@ public final class FrontendScoresheetTest {
                             && !arguments.contains("--overwrite"),
                     "structured CLI arguments bind the selected run, snapshot and separate destination");
 
-            String link = App.downloadLink(result.csv(), "course-scoresheet.csv", "text/csv");
+            String link = downloads.textLink(result.csv(), "course-scoresheet.csv", "text/csv");
             URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("'>Download")));
             var response = HttpClient.newHttpClient().send(HttpRequest.newBuilder(uri).GET().build(),
                     HttpResponse.BodyHandlers.ofByteArray());
@@ -113,7 +113,6 @@ public final class FrontendScoresheetTest {
                     "download is delivered as a CSV attachment");
             System.out.println("FrontendScoresheetTest: " + checks + " checks passed.");
         } finally {
-            App.stopDownloads();
             try (var paths = Files.walk(root)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
                     Files.deleteIfExists(path);

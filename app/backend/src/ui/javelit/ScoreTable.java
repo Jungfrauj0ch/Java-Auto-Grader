@@ -27,12 +27,7 @@ public final class ScoreTable {
                 .filter(value -> !value.isBlank()).distinct().sorted().toList();
     }
 
-    /** Builds an escaped HTML marks table without changing the saved CSV. */
-    public static String scoresTable(String csv) {
-        return scoresTable(csv, false);
-    }
-
-    /** Expands the scrollable table to most of the viewport when requested. */
+    /** Builds an escaped marks table, optionally expanded to most of the viewport. */
     public static String scoresTable(String csv, boolean expanded) {
         List<List<String>> rows = parseCsv(csv);
         if (rows.isEmpty()) {

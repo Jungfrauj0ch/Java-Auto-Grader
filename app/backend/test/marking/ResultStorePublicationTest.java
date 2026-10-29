@@ -240,7 +240,9 @@ public final class ResultStorePublicationTest {
     private static void legacyAndIncompleteRuns(Path root) throws IOException {
         ResultStore store = new ResultStore(root);
         Path legacy = store.save(run("legacy"));
+        check(ui.javelit.SavedRunCatalog.isRun(legacy), "current metadata-based run appears in frontend history");
         ResultStoreIntegrityTest.makeLegacyRun(legacy);
+        check(ui.javelit.SavedRunCatalog.isRun(legacy), "older CSV-based run remains discoverable by the frontend");
         editMetadata(legacy, meta -> {
             meta.remove("storage.version");
             meta.remove("storage.state");
@@ -254,6 +256,9 @@ public final class ResultStorePublicationTest {
 
         Path missingTests = store.save(run("missing-tests"));
         ResultStoreIntegrityTest.setMetadata(missingTests, "tests.count", null);
+        Files.copy(legacy.resolve("parts.csv"), missingTests.resolve("parts.csv"));
+        check(!ui.javelit.SavedRunCatalog.isRun(missingTests),
+                "stray legacy CSV cannot hide missing embedded tests in a current run");
         rejects(() -> store.load(missingTests), "incomplete");
         rejects(() -> store.resolveRun(missingTests.toString()), "No saved run");
 

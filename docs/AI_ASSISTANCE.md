@@ -86,8 +86,8 @@ An API account with access to the configured model is required for real generati
 Groq offers a free tier with limits; the application cannot guarantee a particular account's
 eligibility, remaining quota or future pricing. Check the project's organisation tier before
 testing. Create the key through [Groq Console](https://console.groq.com/keys).
-The launcher compiles first; `dashboard.bat` is also available on Windows. The separate
-`serve.bat` dashboard has no AI Review Assistant controls.
+The UI launcher (`run.bat` or `run.sh`) compiles first. The alternative dashboard
+(`java -cp app/backend/classes ui.cli.ServeLauncher`) has no AI Review Assistant controls.
 
 Example Groq settings in `app/backend/config/app.properties`:
 
@@ -216,21 +216,22 @@ traceability, **not factual correctness**. Instructors still verify the suggeste
 
 ```powershell
 # Local preview of the latest saved run
-.\grade.bat ai-review --mode class
+java -cp app/backend/classes ui.cli.GraderCli ai-review --mode class
 
 # Exact student in a specific saved run; no request until --generate is present
-.\grade.bat ai-review --run 20261020-120000 --mode student --student example.student.2025
+java -cp app/backend/classes ui.cli.GraderCli ai-review --run 20261020-120000 --mode student --student example.student.2025
 
 # Additional test ideas with a UTF-8 assessment context file
-.\grade.bat ai-review --mode tests --context-file assessment.txt
+java -cp app/backend/classes ui.cli.GraderCli ai-review --mode tests --context-file assessment.txt
 
 # One explicit provider call, with the Preview hash from the inspected preview
-.\grade.bat ai-review --mode class --generate --preview-hash <preview-sha256>
+java -cp app/backend/classes ui.cli.GraderCli ai-review --mode class --generate --preview-hash <preview-sha256>
 
 # Reopen and integrity-check an existing report without calling the provider
-.\grade.bat ai-report "output/results/.ai-reviews/<run>/<review>/report.txt"
+java -cp app/backend/classes ui.cli.GraderCli ai-report "output/results/.ai-reviews/<run>/<review>/report.txt"
 ```
 
+Compile with `compile.bat` or `sh compile.sh` before running these commands.
 Use `--results <dir>` and `--config <file>` as with other commands. `--run` also accepts
 a saved-run directory. `--student` is only meaningful for student mode; `--section` is
 rejected for AI reviews to avoid silently changing scope. `--preview-hash` is optional
@@ -293,10 +294,10 @@ marks or Spring/Next.js dependencies.
 
 ## Verification and demonstration
 
-```powershell
-.\test-grading.bat
-.\test-frontend.bat
-```
+Run `test-grading.bat` and `test-frontend.bat` on Windows, or `sh test-grading.sh` and
+`sh test-frontend.sh` on macOS/Linux. These development scripts run the Java test entry
+points under `app/backend/test` and `app/frontend/test`, including the performance dashboard.
+The submission package needs only the compile and run launchers.
 
 Backend AI tests use synthetic saved runs, injected providers and a localhost HTTP server.
 They cover scope/redaction/bounds, unknown references, malformed responses, unavailable

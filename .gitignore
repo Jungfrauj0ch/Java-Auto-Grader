@@ -13,7 +13,7 @@ __MACOSX/
 # Javelit dashboard build output
 target/
 
-# Quang's original arrangement module (src/grader): build output of its test.sh
+# Legacy compiler and test output
 classes/*
 !classes/.gitkeep
 out/
