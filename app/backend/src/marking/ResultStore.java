@@ -316,24 +316,17 @@ public final class ResultStore {
         Path metaFile = dir.resolve("run.properties");
 
         Map<String, List<TestCaseResult>> testsByPart = new HashMap<>();
-        Path testsFile = dir.resolve(meta.containsKey("tests.count") ? "run.properties" : "tests.csv");
-        if (meta.containsKey("tests.count") || Files.isRegularFile(testsFile)) {
-            for (Map<String, String> r : storedRecords(dir, meta, "test", TEST_FIELDS)) {
-                String key = r.get("username") + "\u0000" + r.get("part");
-                List<TestCaseResult> testCases = testsByPart.get(key);
-                if (testCases == null) {
-                    testCases = new ArrayList<>();
-                    testsByPart.put(key, testCases);
-                }
-                testCases.add(new TestCaseResult(requiredInt(r, "test", testsFile), r.get("description"),
-                        r.get("expected"), r.get("actual"), TestOutcome.valueOf(r.get("outcome")), r.get("detail")));
-            }
+        for (Map<String, String> r : storedRecords(dir, meta, "test", TEST_FIELDS)) {
+            String key = r.get("username") + "\u0000" + r.get("part");
+            List<TestCaseResult> testCases = testsByPart.computeIfAbsent(key, ignored -> new ArrayList<>());
+            testCases.add(new TestCaseResult(requiredInt(r, "test", metaFile), r.get("description"),
+                    r.get("expected"), r.get("actual"), TestOutcome.valueOf(r.get("outcome")), r.get("detail")));
         }
 
         // Group parts by student and question while preserving file order.
         Map<String, Map<String, List<PartResult>>> parts = new LinkedHashMap<>();
         Map<String, Double> weights = new HashMap<>(); // Keyed by student and question.
-        Path partsFile = dir.resolve(meta.containsKey("parts.count") ? "run.properties" : "parts.csv");
+        Path partsFile = metaFile;
         for (Map<String, String> r : storedRecords(dir, meta, "part", PART_FIELDS)) {
             String user = r.get("username");
             String part = r.get("part");
@@ -409,12 +402,7 @@ public final class ResultStore {
         return new GradingRun(runId, created, meta.getProperty("source", dir.toString()), students);
     }
 
-    /*
-     * Loads the run's report without regrading; older bundles explicitly lack
-     * complete diagnostic capture.
-     */
-    // Older runs have no diagnostics; newer runs must include the full diagnostic
-    // bundle.
+    /** Loads captured diagnostics; version 6 runs explicitly have no diagnostic bundle. */
     public RunDiagnostics loadDiagnostics(Path dir) throws IOException {
         PublishedRun published = publishedMetadata(dir);
         if (published.diagnostics() != null) {
@@ -490,12 +478,13 @@ public final class ResultStore {
                 throw new IOException("Invalid saved-run metadata: " + metadata, e);
             }
         }
-        String version = meta.getProperty("storage.version");
-        boolean embeddedTests = STORAGE_VERSION.equals(version) || DIAGNOSTICS_STORAGE_VERSION.equals(version);
-        boolean embeddedParts = "4".equals(version) || "5".equals(version) || embeddedTests;
-        boolean hasDiagnostics = "3".equals(version) || "5".equals(version) || DIAGNOSTICS_STORAGE_VERSION.equals(version);
-        // Diagnostic files without their manifest indicate a damaged bundle, not a
-        // legacy run.
+        String version = meta.getProperty("storage.version", "");
+        if (!Set.of(STORAGE_VERSION, DIAGNOSTICS_STORAGE_VERSION).contains(version)
+                || !"complete".equals(meta.getProperty("storage.state"))) {
+            throw new IOException("Saved grading run is incomplete or has unsupported storage metadata: " + dir.toAbsolutePath());
+        }
+        boolean hasDiagnostics = DIAGNOSTICS_STORAGE_VERSION.equals(version);
+        // Diagnostic files without their manifest indicate a damaged bundle.
         boolean declaresDiagnostics = false;
         for (String key : meta.stringPropertyNames()) {
             if (key.startsWith("diagnostics.")) {
@@ -504,7 +493,7 @@ public final class ResultStore {
             }
         }
         if (!declaresDiagnostics) {
-            List<String> diagnosticFiles = List.of(DiagnosticsIO.METADATA_FILE, DiagnosticsIO.CSV_FILE,
+            List<String> diagnosticFiles = List.of(DiagnosticsIO.METADATA_FILE,
                     DiagnosticsIO.TEXT_FILE, DiagnosticsIO.EVIDENCE_DIRECTORY);
             for (String name : diagnosticFiles) {
                 if (Files.exists(dir.resolve(name), LinkOption.NOFOLLOW_LINKS)) {
@@ -516,26 +505,18 @@ public final class ResultStore {
         if (declaresDiagnostics && !hasDiagnostics) {
             throw new IOException("Diagnostic bundle is missing supported storage metadata: " + metadata);
         }
-        if ((embeddedParts && !meta.containsKey("parts.count"))
-                || (!embeddedParts && !meta.containsKey("parts.count")
-                        && !Files.isRegularFile(dir.resolve("parts.csv")))) {
+        if (!meta.containsKey("parts.count")) {
             throw new IOException("Saved grading run is incomplete (part records missing): " + dir.toAbsolutePath());
         }
-        if (version != null && ((!Set.of("2", "3", "4", "5", STORAGE_VERSION, DIAGNOSTICS_STORAGE_VERSION).contains(version))
-                || !"complete".equals(meta.getProperty("storage.state"))
-                || (embeddedTests ? !meta.containsKey("tests.count") : !Files.isRegularFile(dir.resolve("tests.csv")))
+        if (!meta.containsKey("tests.count")
                 || (meta.containsKey("arrangement.report")
                         && (!"arrangement-report.csv".equals(meta.getProperty("arrangement.report"))
-                                || !Files.isRegularFile(dir.resolve("arrangement-report.csv")))))) {
+                                || !Files.isRegularFile(dir.resolve("arrangement-report.csv"))))) {
             throw new IOException(
                     "Saved grading run is incomplete or has unsupported storage metadata: " + dir.toAbsolutePath());
         }
-        if (embeddedParts) {
-            storedRecords(dir, meta, "part", PART_FIELDS);
-        }
-        if (embeddedTests) {
-            storedRecords(dir, meta, "test", TEST_FIELDS);
-        }
+        storedRecords(dir, meta, "part", PART_FIELDS);
+        storedRecords(dir, meta, "test", TEST_FIELDS);
         RunDiagnostics diagnostics = hasDiagnostics ? readDiagnostics(dir, meta) : null;
         return new PublishedRun(meta, diagnostics);
     }
@@ -543,12 +524,10 @@ public final class ResultStore {
     private record PublishedRun(Properties metadata, RunDiagnostics diagnostics) {
     }
 
-    // Treat the manifest as authoritative; corruption must not fall back to legacy
-    // handling.
+    // Treat the manifest as authoritative; incomplete diagnostics cannot become an empty report.
     private static RunDiagnostics readDiagnostics(Path dir, Properties metadata) throws IOException {
         String schema = metadata.getProperty("diagnostics.schema", "");
-        if (!Set.of("1", DiagnosticsIO.SCHEMA_VERSION).contains(schema)
-                || (schema.equals("1") && !DiagnosticsIO.CSV_FILE.equals(metadata.getProperty("diagnostics.csv")))
+        if (!DiagnosticsIO.SCHEMA_VERSION.equals(schema)
                 || !DiagnosticsIO.TEXT_FILE.equals(metadata.getProperty("diagnostics.text"))
                 || !DiagnosticsIO.METADATA_FILE.equals(metadata.getProperty("diagnostics.metadata"))) {
             throw new IOException("Missing or unsupported diagnostic manifest in " + dir.resolve("run.properties"));
@@ -568,7 +547,7 @@ public final class ResultStore {
             }
         }
         verifyStudentCount(metadata, subjects.size(), dir.resolve("run.properties"));
-        Path parts = dir.resolve(metadata.containsKey("parts.count") ? "run.properties" : "parts.csv");
+        Path parts = dir.resolve("run.properties");
         for (Map<String, String> row : storedRecords(dir, metadata, "part", PART_FIELDS)) {
             String student = requiredText(row, "username", parts);
             List<DiagnosticSubject> targets = subjects.get(student);
@@ -721,13 +700,10 @@ public final class ResultStore {
         return converted.toLowerCase(Locale.ROOT);
     }
 
-    // New runs store part and test results in metadata; older runs keep their original CSVs.
+    /** Reads part or test records from the run metadata. */
     private static List<Map<String, String>> storedRecords(Path directory, Properties metadata, String kind,
             List<String> fields) throws IOException {
         String countValue = metadata.getProperty(kind + "s.count");
-        if (countValue == null) {
-            return records(directory.resolve(kind + "s.csv"));
-        }
         int count;
         try {
             count = Integer.parseInt(countValue);

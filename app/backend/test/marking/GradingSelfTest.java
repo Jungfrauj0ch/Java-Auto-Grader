@@ -12,7 +12,7 @@ import model.*;
 
 /**
  * Self-checking tests for the grading engine and analytics. No external libraries:
- * run with test-grading.bat / test-grading.sh from the project root.
+ * run this class's main method from the IDE with the backend classes on the classpath.
  */
 public final class GradingSelfTest {
 

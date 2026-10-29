@@ -65,8 +65,8 @@ API usage may incur charges. Preview makes no network request. There is no autom
 during grading, no automatic retry, and no hidden fallback that labels canned output as AI.
 An API account with access to the configured model is required for real generation.
 Create the key through the [OpenAI API dashboard](https://platform.openai.com/api-keys).
-The launcher compiles first; `dashboard.bat` is also available on Windows. The separate
-`serve.bat` dashboard has no AI Review Assistant controls.
+The UI launcher (`run.bat` or `run.sh`) compiles first. The alternative dashboard
+(`java -cp app/backend/classes ui.cli.ServeLauncher`) has no AI Review Assistant controls.
 
 Optional settings in `app/backend/config/app.properties`:
 
@@ -120,21 +120,22 @@ traceability, **not factual correctness**. Instructors still verify explanations
 
 ```powershell
 # Local preview of the latest saved run
-.\grade.bat ai-review --mode class
+java -cp app/backend/classes ui.cli.GraderCli ai-review --mode class
 
 # Exact student in a specific saved run; no request until --generate is present
-.\grade.bat ai-review --run 20261020-120000 --mode student --student example.student.2025
+java -cp app/backend/classes ui.cli.GraderCli ai-review --run 20261020-120000 --mode student --student example.student.2025
 
 # Additional test ideas with a UTF-8 assessment context file
-.\grade.bat ai-review --mode tests --context-file assessment.txt
+java -cp app/backend/classes ui.cli.GraderCli ai-review --mode tests --context-file assessment.txt
 
 # One explicit provider call, with the hash from the inspected preview
-.\grade.bat ai-review --mode class --generate --preview-hash <preview-sha256>
+java -cp app/backend/classes ui.cli.GraderCli ai-review --mode class --generate --preview-hash <preview-sha256>
 
 # Reopen and integrity-check an existing report without calling the provider
-.\grade.bat ai-report "output/results/.ai-reviews/<run>/<review>/report.txt"
+java -cp app/backend/classes ui.cli.GraderCli ai-report "output/results/.ai-reviews/<run>/<review>/report.txt"
 ```
 
+Compile with `compile.bat` or `sh compile.sh` before running these commands.
 Use `--results <dir>` and `--config <file>` as with other commands. `--run` also accepts
 a saved-run directory. `--student` is only meaningful for student mode; `--section` is
 rejected for AI reviews to avoid silently changing scope. `--preview-hash` is optional
@@ -174,10 +175,8 @@ reports; it does not copy their grading suggestions or require their Spring/Next
 
 ## Verification and demonstration
 
-```powershell
-.\test-grading.bat
-.\test-frontend.bat
-```
+Run the Java test entry points under `app/backend/test` and `app/frontend/test` from
+the IDE. Test launch scripts have been removed; the UI needs only compile and run scripts.
 
 Backend AI tests use synthetic saved runs, injected providers and a localhost HTTP server.
 They cover scope/redaction/bounds, unknown references, malformed responses, unavailable

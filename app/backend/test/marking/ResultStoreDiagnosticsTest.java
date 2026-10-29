@@ -25,7 +25,7 @@ public final class ResultStoreDiagnosticsTest {
             failingWrites(root.resolve("failures"), artifacts);
             incompleteBundles(root.resolve("incomplete"), artifacts);
             referenceValidation(root.resolve("references"));
-            legacyAbsence(root.resolve("legacy"));
+            diagnosticsNotCaptured(root.resolve("grades-only"));
             concurrentAllocation(root.resolve("threads"));
             postPublicationWarnings(root.resolve("post-publication"));
             System.out.println("ResultStoreDiagnosticsTest: " + checks + " checks passed.");
@@ -153,7 +153,7 @@ public final class ResultStoreDiagnosticsTest {
         check(meta.getProperty("diagnostics.schema").equals(DiagnosticsIO.SCHEMA_VERSION), "diagnostic schema declared");
         check(artifacts.containsAll(List.of(DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE))
                 && artifacts.size() > 2, "all diagnostic files and evidence observed");
-        check(!Files.exists(saved.resolve(DiagnosticsIO.CSV_FILE)), "new diagnostic runs do not generate diagnostics.csv");
+        check(!Files.exists(saved.resolve("diagnostics.csv")), "diagnostic runs do not generate diagnostics.csv");
         check(writes.get(writes.size() - 1).equals("run.properties"), "saved-run completion metadata written last");
         check(reader.listRuns().equals(List.of(saved)), "published bundle becomes visible exactly once");
 
@@ -165,10 +165,6 @@ public final class ResultStoreDiagnosticsTest {
         check(Files.readString(collision.resolve(DiagnosticsIO.TEXT_FILE)).contains(actualId), "human report names actual saved run");
         check(originalReport.runId().equals(RUN_ID), "caller report is not mutated");
         check(reader.loadDiagnostics(saved).equals(originalReport), "collision never changes the previous report");
-        ResultStoreIntegrityTest.makeLegacyRun(collision);
-        check(reader.load(collision).students().equals(original.students())
-                        && reader.loadDiagnostics(collision).equals(originalReport.withRunId(actualId)),
-                "older v3 runs retain their marks and diagnostic evidence");
 
         Path template = root.resolve("course-template.csv");
         String csv = CsvCodec.row(ScoresheetTemplate.HEADER) + "\r\n"
@@ -294,34 +290,19 @@ public final class ResultStoreDiagnosticsTest {
         check(store.loadDiagnostics(partial).coverage() == RunDiagnostics.Coverage.PARTIAL, "explicit partial coverage remains honest");
     }
 
-    private static void legacyAbsence(Path root) throws IOException {
+    private static void diagnosticsNotCaptured(Path root) throws IOException {
         ResultStore store = new ResultStore(root);
-        Path saved = store.save(run("legacy"));
-        ResultStoreIntegrityTest.makeLegacyRun(saved);
-        // Older bundles stored scopes in scores.csv, including when metadata was absent.
-        List<List<String>> legacyRows = Csv.read(saved.resolve("scores.csv"));
-        List<String> legacyLines = new ArrayList<>();
-        for (int i = 0; i < legacyRows.size(); i++) {
-            List<String> row = new ArrayList<>(legacyRows.get(i));
-            row.add(i == 0 ? "section" : run("legacy").students().get(i - 1).section());
-            legacyLines.add(Csv.row(row));
-        }
-        Files.write(saved.resolve("scores.csv"), legacyLines, StandardCharsets.UTF_8);
-        editMetadata(saved, meta -> meta.keySet().removeIf(key -> key.toString().startsWith("student.section.")));
-        check(metadata(saved).getProperty("storage.version").equals("2"), "legacy fixture retains the v2 format");
-        check(Files.isRegularFile(saved.resolve("raw/legacy/Q1a.txt")), "legacy raw output is present without implying v3 diagnostics");
-        for (int mode = 0; mode < 3; mode++) {
-            if (mode == 1) {
-                editMetadata(saved, meta -> { meta.remove("storage.version"); meta.remove("storage.state"); });
-            } else if (mode == 2) { Files.delete(saved.resolve("run.properties")); }
-            RunDiagnostics unavailable = store.loadDiagnostics(saved);
-            check(unavailable.coverage() == RunDiagnostics.Coverage.UNAVAILABLE && unavailable.entries().isEmpty(),
-                    "legacy diagnostic absence is explicitly unavailable");
-            check(unavailable.attemptId().isEmpty() && unavailable.startedAt() == null && unavailable.finishedAt() == null,
-                    "legacy loading never invents an attempt or exact timestamps");
-            check(store.load(saved).students().equals(run("legacy").students()), "legacy grades remain readable");
-            check(store.listRuns().equals(List.of(saved)), "legacy run remains discoverable");
-        }
+        GradingRun original = run("grades-only");
+        Path saved = store.save(original);
+        check(metadata(saved).getProperty("storage.version").equals("6"), "grades-only run uses the supported metadata format");
+        check(Files.isRegularFile(saved.resolve("raw/grades-only/Q1a.txt")), "raw output does not imply diagnostic capture");
+        RunDiagnostics unavailable = store.loadDiagnostics(saved);
+        check(unavailable.coverage() == RunDiagnostics.Coverage.UNAVAILABLE && unavailable.entries().isEmpty(),
+                "missing diagnostic capture is explicitly unavailable");
+        check(unavailable.attemptId().isEmpty() && unavailable.startedAt() == null && unavailable.finishedAt() == null,
+                "grades-only run does not invent an attempt or exact timestamps");
+        check(store.load(saved).students().equals(original.students()), "grades-only run retains its marks");
+        check(store.listRuns().equals(List.of(saved)), "grades-only run remains discoverable");
     }
 
     private static void concurrentAllocation(Path root) throws Exception {

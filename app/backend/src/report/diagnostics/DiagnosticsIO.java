@@ -15,8 +15,6 @@ import java.time.Instant;
 // Preserve original evidence, record values and artifact associations.
 public final class DiagnosticsIO {
     public static final String SCHEMA_VERSION = "2";
-    // Read older saved reports without generating this CSV for new reports.
-    public static final String CSV_FILE = "diagnostics.csv";
     public static final String TEXT_FILE = "diagnostics.txt";
     public static final String METADATA_FILE = "diagnostics.properties";
     public static final String EVIDENCE_DIRECTORY = "evidence";
@@ -39,7 +37,7 @@ public final class DiagnosticsIO {
     public static void write(RunDiagnostics report, Path directory, WriteObserver observer) throws IOException {
         Files.createDirectories(directory);
         Path root = directory.toRealPath();
-        for (String name : List.of(CSV_FILE, TEXT_FILE, METADATA_FILE, EVIDENCE_DIRECTORY)) {
+        for (String name : List.of(TEXT_FILE, METADATA_FILE, EVIDENCE_DIRECTORY)) {
             if (Files.exists(root.resolve(name), LinkOption.NOFOLLOW_LINKS)) {
                 throw new IOException("Diagnostic artifact already exists: " + root.resolve(name));
             }
@@ -107,27 +105,24 @@ public final class DiagnosticsIO {
         Properties meta = new UniqueProperties();
         meta.load(new StringReader(Files.readString(metadataFile, StandardCharsets.UTF_8)));
         String schema = required(meta, "schema.version");
-        if (!Set.of("1", SCHEMA_VERSION).contains(schema)) {
+        if (!SCHEMA_VERSION.equals(schema)) {
             throw new IOException("Unsupported diagnostics schema in " + metadataFile);
         }
-        boolean embeddedRecords = SCHEMA_VERSION.equals(schema);
         int entriesCount = count(meta, "entry.count");
         int artifactCount = count(meta, "artifact.count");
-        int baseFields = BASE_KEYS.size() + (embeddedRecords ? 2 : 0);
-        if (artifactCount < (embeddedRecords ? 1 : 2) || meta.size() != baseFields + 3L * artifactCount) {
+        int baseFields = BASE_KEYS.size() + 2;
+        if (artifactCount < 1 || meta.size() != baseFields + 3L * artifactCount) {
             throw new IOException("Diagnostic artifact manifest is incomplete or has unexpected fields: " + metadataFile);
         }
         Set<String> expectedKeys = new HashSet<>(BASE_KEYS);
-        if (embeddedRecords) {
-            expectedKeys.add("records");
-            expectedKeys.add("records.sha256");
-        }
+        expectedKeys.add("records");
+        expectedKeys.add("records.sha256");
         Map<String, Path> artifacts = new LinkedHashMap<>();
         for (int i = 1; i <= artifactCount; i++) {
             String prefix = "artifact." + i + ".";
             for (String suffix : List.of("path", "bytes", "sha256")) { expectedKeys.add(prefix + suffix); }
             String relative = required(meta, prefix + "path");
-            if (!(!embeddedRecords && relative.equals(CSV_FILE)) && !relative.equals(TEXT_FILE)
+            if (!relative.equals(TEXT_FILE)
                     && !relative.matches("evidence/[0-9]{6,}-[0-9]{6,}\\.txt")) {
                 throw new IOException("Invalid diagnostic artifact path: " + relative);
             }
@@ -143,26 +138,18 @@ public final class DiagnosticsIO {
         if (!meta.stringPropertyNames().equals(expectedKeys)) {
             throw new IOException("Unexpected diagnostic metadata fields: " + metadataFile);
         }
-        if ((!embeddedRecords && !artifacts.containsKey(CSV_FILE)) || !artifacts.containsKey(TEXT_FILE)) {
-            throw new IOException("Diagnostic records or text report are missing from the manifest");
+        if (!artifacts.containsKey(TEXT_FILE)) {
+            throw new IOException("Diagnostic text report is missing from the manifest");
         }
-        List<List<String>> rows;
-        if (embeddedRecords) {
-            String records = required(meta, "records");
-            if (!hash(utf8(records)).equals(required(meta, "records.sha256"))) {
-                throw new IOException("Diagnostic record checksum mismatch: " + metadataFile);
-            }
-            rows = CsvCodec.parse(records);
-        } else {
-            rows = CsvCodec.read(artifacts.get(CSV_FILE));
+        String records = required(meta, "records");
+        if (!hash(utf8(records)).equals(required(meta, "records.sha256"))) {
+            throw new IOException("Diagnostic record checksum mismatch: " + metadataFile);
         }
+        List<List<String>> rows = CsvCodec.parse(records);
         if (rows.isEmpty() || !rows.get(0).equals(HEADER) || rows.size() - 1 != entriesCount) {
             throw new IOException("Diagnostic record header or count does not match its manifest");
         }
         Set<String> referenced = new HashSet<>(List.of(TEXT_FILE));
-        if (!embeddedRecords) {
-            referenced.add(CSV_FILE);
-        }
         List<DiagnosticEntry> entries = new ArrayList<>();
         for (int row = 1; row < rows.size(); row++) {
             List<String> cells = new ArrayList<>();
@@ -249,7 +236,7 @@ public final class DiagnosticsIO {
     private static void validateEvidenceDirectory(Path root, Set<String> referenced) throws IOException {
         Path directory = root.resolve(EVIDENCE_DIRECTORY);
         Set<String> expected = new HashSet<>(referenced);
-        expected.remove(CSV_FILE); expected.remove(TEXT_FILE);
+        expected.remove(TEXT_FILE);
         if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) {
             if (!expected.isEmpty()) { throw new IOException("Diagnostic evidence directory is missing"); }
             return;

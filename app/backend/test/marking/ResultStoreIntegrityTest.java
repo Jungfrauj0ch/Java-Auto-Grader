@@ -318,51 +318,6 @@ public final class ResultStoreIntegrityTest {
         }
     }
 
-    // Older saved-run fixtures still exercise the original CSV reader.
-    static void makeLegacyRun(Path directory) throws IOException {
-        Path file = directory.resolve("run.properties");
-        Properties metadata = new Properties();
-        try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            metadata.load(reader);
-        }
-        List<String> fields = List.of("username", "question", "weight", "part", "tester", "max", "awarded", "status", "remarks");
-        List<String> lines = new ArrayList<>();
-        lines.add(Csv.row(fields));
-        int count = Integer.parseInt(metadata.getProperty("parts.count"));
-        for (int index = 0; index < count; index++) {
-            List<String> values = new ArrayList<>();
-            for (String field : fields) {
-                values.add((String) metadata.remove("part." + index + "." + field));
-            }
-            lines.add(Csv.row(values));
-        }
-        Files.write(directory.resolve("parts.csv"), lines, StandardCharsets.UTF_8);
-        metadata.remove("parts.count");
-        List<String> testFields = List.of("username", "part", "test", "outcome", "description", "expected", "actual", "detail");
-        List<String> testLines = new ArrayList<>();
-        testLines.add(Csv.row(testFields));
-        int testCount = Integer.parseInt(metadata.getProperty("tests.count"));
-        for (int index = 0; index < testCount; index++) {
-            List<String> values = new ArrayList<>();
-            for (String field : testFields) {
-                values.add((String) metadata.remove("test." + index + "." + field));
-            }
-            testLines.add(Csv.row(values));
-        }
-        Files.write(directory.resolve("tests.csv"), testLines, StandardCharsets.UTF_8);
-        metadata.remove("tests.count");
-        boolean hasDiagnostics = metadata.containsKey("diagnostics.schema");
-        if (hasDiagnostics) {
-            report.diagnostics.DiagnosticsIOTest.makeLegacyReport(directory);
-            metadata.setProperty("diagnostics.schema", "1");
-            metadata.setProperty("diagnostics.csv", report.diagnostics.DiagnosticsIO.CSV_FILE);
-        }
-        metadata.setProperty("storage.version", hasDiagnostics ? "3" : "2");
-        try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-            metadata.store(writer, "Legacy saved-run fixture");
-        }
-    }
-
     private static void replaceCell(Path file, int rowNumber, String field, String value) throws IOException {
         List<List<String>> rows = mutableRows(file);
         int column = column(rows.get(0), field);

@@ -42,25 +42,26 @@ Needs a JDK 17 or newer (`javac` on the PATH). Run everything from the project f
 
 |                              | Windows            | macOS / Linux       |
 | ---------------------------- | ------------------ | ------------------- |
-| Interactive menu             | `grade.bat`        | `./grade.sh`        |
-| Grade everything             | `grade.bat run`    | `./grade.sh run`    |
 | Javelit frontend (JDK 21+)    | `run.bat`          | `./run.sh`          |
-| Web dashboard                | `serve.bat`        | `./serve.sh`        |
-| Self-test                    | `test-grading.bat` | `./test-grading.sh` |
+| Compile backend              | `compile.bat`      | `sh compile.sh`     |
 
-Each script compiles first. `run.bat` / `run.sh` now open the Javelit frontend.
-`dashboard.bat` / `dashboard.sh` are aliases for the same application. The launchers
+Only the compile and UI startup scripts are retained. `run.bat` / `run.sh` compile
+the backend and open the Javelit frontend. The launchers
 pass the compiled backend on Javelit's classpath; use them instead of launching `App.java` alone.
-Use `.\grade.bat run --config "path with spaces/app.properties"` for a command-line batch;
+After editing backend helpers in `app/backend/src`, stop Javelit with `Ctrl+C` and
+restart with `run.bat` / `./run.sh`. Reloading the page only reloads the frontend;
+the launcher rebuilds the backend. If a new helper method reports `cannot find symbol`,
+restart through the launcher so the frontend uses the updated compiled classes.
+After compiling, use `java -cp app/backend/classes ui.cli.GraderCli run --config "path with spaces/app.properties"` for a command-line batch;
 the legacy `Main` class also remains available for CLI, AI and export integrations.
 CLI options include `--config custom.properties --submissions inputs --testers testers`.
-The web dashboard launcher accepts a config path or named options too.
+`ui.cli.ServeLauncher` accepts a config path or named options too.
 The legacy Swing GUI was removed in the latest team update; use one of the web interfaces below.
 
 ### Command line
 
 ```
-grade [command] [options]
+java -cp app/backend/classes ui.cli.GraderCli [command] [options]
 
   menu                 interactive menu (default)
   run                  arrange, compile, test and grade every submission, then show the summary
@@ -92,7 +93,7 @@ Exit codes: 0 success, 1 failure, 2 bad usage.
 
 ### Web dashboard
 
-`serve.bat` / `./serve.sh` (or `grade serve`) starts a browser dashboard on this computer and
+After compiling, `java -cp app/backend/classes ui.cli.ServeLauncher` starts the alternative browser dashboard and
 prints its address, normally `http://127.0.0.1:8090/`. Open it, sign in, and press Ctrl+C in the
 terminal to stop it. `--port <n>` picks another port (`--port 0` takes any free one) and
 `--config <file>` another config. Each person sees only what their role and sections allow:
@@ -128,9 +129,37 @@ Use JDK 21 or newer for Javelit 0.86.0, and run from the repository root:
 1. Open **New grading** in the sidebar and upload the **Student Submissions** and **Tester Files** folders.
 2. Check the file counts and similarity option, then click **Run Batch Grading**. The button becomes
    available once both folders are selected. The completed run automatically saves its CSV reports.
-3. Review the completed batch under **Marks & downloads**, then download the CSV reports you need.
-   No scoresheet upload is required. Switch between the **Marks & downloads**, **Code similarity**,
-   and **AI review** tabs to explore the result.
+3. Review the completed batch under **Performance dashboard**. The summary cards show the
+   class average (with median), **Minimum score**, **Maximum score**, and **Meet benchmark**
+   as “x out of y”. Three class-level charts show the **score distribution as a line graph**,
+   **students who scored full marks**, and
+   **Question averages**. Hover over the graphs to inspect values.
+   Missing question data is explained instead of showing
+   misleading empty graphs.
+4. Open **Student scores & reports** to download the CSV reports you need. No scoresheet upload is
+   required. **Code similarity** and **AI review** remain available in their own tabs.
+
+The dashboard reads the complete saved grading results without running student code again.
+Final scores include question weights and penalties; question scores are shown before the
+final penalty deduction. All graphs use the whole selected run. The benchmark uses the current `analytics.pass.percent`
+configuration (50% by default), and is labelled separately from review flags. Students with
+no available marks are excluded from score statistics.
+
+The full-marks chart shows the percentage of students in the run earning all available
+marks for each question. Bar labels show percentages, such as 85.71% for 6 out of 7 students;
+hover over a bar to see the student count. Students without an
+assessable result are not counted as earning full marks. Final penalties do not affect
+question completion. Minimum and maximum scores are final marks
+after weights and penalties, among students with available marks; actual zero scores are included.
+
+Question averages show the mean percentage of available marks earned for each question,
+before final penalties. For example, scores of 10/10, 5/10 and 0/10 give a 50% average.
+Students without an assessable result for a question are excluded from that question's
+average. This chart replaces the student-results breakdown.
+
+The **Backend output** preview hides workspace, arranged-submission, arrangement-report,
+saved-results and saved-diagnostics location notices. Grading messages remain visible.
+The full backend log remains unchanged on disk.
 
 The initial **New grading** page shows no marks until a batch completes in the current browser session.
 Use **Past gradings** in the sidebar to reopen a previous run; its banner identifies those marks as
@@ -141,6 +170,7 @@ removing an upload clears its selected files and disables grading until both fol
 | Download | Contents |
 | --- | --- |
 | `scores.csv` | Per-part and per-question marks, penalties, final totals, maximum marks and review flags |
+| `arrangement-report.csv` | Submission arrangement issues and fixes saved for the selected run |
 
 New `scores.csv` files begin with course identity columns (`OrgDefinedId`, `Username`,
 `Last Name`, `First Name`, `Email`) and `Calculated Final Grade Numerator` / `Denominator`.
@@ -172,7 +202,7 @@ This remains a synchronous grading flow with stage messages; it does not promise
 per-student progress, a cancel button, or crash recovery.
 
 **Optional roster export:** open the collapsed **Optional: export using an existing course
-scoresheet** section in **Marks & downloads**, or on **New grading** before the first batch. Upload `IS442-ScoreSheet.csv` (one CSV, up
+scoresheet** section in **Student scores & reports**, or on **New grading** before the first batch. Upload `IS442-ScoreSheet.csv` (one CSV, up
 to 2 MiB), then click **Fill course scoresheet for selected run**. The template, validation
 messages and **Download course-scoresheet.csv** link all stay inside this section. This
 section starts collapsed and stays open through actions while a template is uploaded.
@@ -189,13 +219,19 @@ retain their existing mark or blank and produce a warning. An export error leave
 results available. After a browser session ends, upload the template again to export a
 saved run. See [course export rules](#course-scoresheet-export) for the full validation policy.
 
-Run `.\test-frontend.bat` (or `./test-frontend.sh`) to compile the backend and check the
-frontend state helpers, generated report downloads, real saved-run course exports and
-CSV download responses.
+Frontend test sources remain in `app/frontend/test` and can be run from the IDE with
+`javelit.jar` and the compiled backend on the classpath. They check frontend state,
+report downloads and real saved-run course exports. Test launch scripts are not needed
+to run the UI and have been removed.
 
 ### Frontend code responsibilities
 
 The dashboard layout and browser session state stay in `app/frontend/App.java`.
+Its nested `PerformanceDashboard` builds class summaries and the three charts, so Javelit
+reloads the chart code together with the page. This avoids linking a new page to an old
+dashboard class cached in the backend class loader. Both question charts share one set
+of question summaries and the same percentage-bar options. Dashboard styles cover the
+visible score cards and are kept in a readable CSS text block.
 Classes under `app/backend/src/ui/javelit` separate the remaining responsibilities:
 
 - `BackendRunner`: launch the compiled backend, wait, clean up interrupted processes and preview logs.
@@ -211,8 +247,12 @@ are tested directly; `App` no longer contains duplicate export, discovery or sco
 implementations. Upload state belongs to Javelit's widgets rather than a second session cache.
 
 The `ui.*` settings in `app/backend/config/app.properties` control frontend work directories,
-auxiliary command timeouts and the initial plagiarism option. The frontend handles only
-the `scores.csv` download; supporting CSVs remain internal to saved-run storage and evidence.
+auxiliary command timeouts and the initial plagiarism option. The frontend offers
+`scores.csv` and `arrangement-report.csv` downloads from the selected saved run.
+`diagnostics.csv`, `parts.csv` and `tests.csv` are retired. Their writers, legacy readers
+and test generators have been removed. Saved history supports metadata-based run versions
+6 and 7; older CSV-based runs must be graded again from the original submissions.
+Backend diagnostics metadata and evidence still validate saved results and record grading failures.
 Tester folder and suffix settings use the existing
 `tester.folder` and `tester.suffix` keys. Settings are loaded at startup; restart the frontend
 after changing them. Older configuration files retain the previous defaults. Invalid timeout,
@@ -426,14 +466,15 @@ move. Incomplete pending data is neither listed nor loadable as a run. Concurren
 distinct IDs without replacing existing results. This requires a filesystem supporting
 atomic moves within the results directory; failures report an error without exposing a
 partially completed run. The `.publication.lock` file coordinates writers and should remain
-in place. Valid legacy runs remain readable.
+in place. Saved history accepts complete metadata-based runs in storage versions 6 and 7.
 
 Controller runs use storage version 7: diagnostics and evidence are validated before the
 same atomic publication as marks. Missing or altered diagnostic artifacts invalidate that
 bundle; they do not silently become an empty report. Earlier save overloads still create
 version 6 runs. Part and test results are stored in run metadata; structured diagnostics are
 stored in `diagnostics.properties`. New runs do not create `parts.csv`, `tests.csv` or `diagnostics.csv`.
-Valid older runs with these CSV files remain readable. Runs without diagnostic capture say
+CSV-based storage versions 1–5 and diagnostic schema 1 are no longer supported.
+Version 6 runs without diagnostic capture say
 **UNAVAILABLE**, since the missing original capture cannot be reconstructed honestly.
 
 Text that looks like a spreadsheet formula is prefixed with `'` so opening the CSV in Excel
@@ -474,16 +515,16 @@ publication goes into a separate report under `.attempts`, with outcome **COMPLE
 link to the saved run ID. This preserves the completed marks and their original evidence.
 
 ```powershell
-# Inspect the latest completed run, or select an ID shown by .\grade.bat runs.
-.\grade.bat diagnostics
-.\grade.bat diagnostics --run <run-id>
+# After compiling, inspect the latest completed run or select an ID from the runs command.
+java -cp app/backend/classes ui.cli.GraderCli diagnostics
+java -cp app/backend/classes ui.cli.GraderCli diagnostics --run <run-id>
 # Use the exact archive username shown in the report, including any year prefix.
-.\grade.bat diagnostics --run <run-id> --student "2023-2024-example.student" --details
+java -cp app/backend/classes ui.cli.GraderCli diagnostics --run <run-id> --student "2023-2024-example.student" --details
 # Inspect the folder printed after a failed/cancelled attempt, even with an invalid config.
-.\grade.bat diagnostics --attempt "output/results/.attempts/<unique-folder>" --details
+java -cp app/backend/classes ui.cli.GraderCli diagnostics --attempt "output/results/.attempts/<unique-folder>" --details
 ```
 
-Use `./grade.sh` on macOS/Linux. Replace placeholders with actual IDs or paths. `--attempt`
+These Java commands also work on macOS/Linux. Replace placeholders with actual IDs or paths. `--attempt`
 and `--run` are mutually exclusive. `--student`, `--details` and `--attempt` apply only to
 `diagnostics`. Filters change the displayed records; summary totals still describe the whole
 report. The analytics section filter does not restrict diagnostics. Menu option **10** opens
@@ -500,15 +541,15 @@ uploaded before grading, and also supports exporting a selected saved run afterw
 
 ```powershell
 # Select a saved run from the IDs printed here.
-.\grade.bat runs
+java -cp app/backend/classes ui.cli.GraderCli runs
 # Check the template and proposed changes without writing a file.
-.\grade.bat export-scoresheet output/course-marks.csv --template "path/to/IS442-ScoreSheet.csv" --run <run-id> --check
+java -cp app/backend/classes ui.cli.GraderCli export-scoresheet output/course-marks.csv --template "path/to/IS442-ScoreSheet.csv" --run <run-id> --check
 # Export once the preview has no blocking conflicts.
-.\grade.bat export-scoresheet output/course-marks.csv --template "path/to/IS442-ScoreSheet.csv" --run <run-id>
+java -cp app/backend/classes ui.cli.GraderCli export-scoresheet output/course-marks.csv --template "path/to/IS442-ScoreSheet.csv" --run <run-id>
 ```
 
 Replace `<run-id>` with an actual ID (omit `--run` to use the latest saved run).
-On macOS/Linux use `./grade.sh` with the same arguments. Paths containing spaces must be
+The same Java commands work on macOS/Linux. Paths containing spaces must be
 quoted. `scoresheet.template` in `app/backend/config/app.properties` provides an optional
 template default; `--template` overrides it. Relative paths use the project working directory.
 The template is only read when this export is requested. Keep the original template separately.
@@ -567,8 +608,8 @@ student ZIPs. Additional unmatched results correctly block this export.
 
 ## Tests
 
-`test-grading.bat` / `./test-grading.sh` compiles `app/backend/src` with `app/backend/test` and
-runs each test entry point, stopping on failure. Existing grading tests cover tester parsing,
+Backend test sources remain in `app/backend/test`; run their standalone Java entry points
+from the IDE with the backend sources compiled. Existing grading tests cover tester parsing,
 marking rules, analytics and real JVM execution (compile error, infinite loop, `System.exit`).
 Additional suites cover saved-run precision/corruption, raw CSV syntax, template validation,
 matching and eligibility, protected writes, six-student save/reopen/export consistency and CLI

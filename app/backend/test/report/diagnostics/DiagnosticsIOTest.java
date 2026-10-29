@@ -18,7 +18,7 @@ public final class DiagnosticsIOTest {
         try {
             roundTrip(root.resolve("roundtrip"));
             deterministic(root.resolve("deterministic"));
-            cleanAndLegacy(root.resolve("clean"));
+            coverageStates(root.resolve("coverage"));
             missingAndCorrupt(root.resolve("corrupt"));
             unsafeAssociations(root.resolve("associations"));
             writingFailures(root.resolve("failure"));
@@ -55,7 +55,7 @@ public final class DiagnosticsIOTest {
         check(loaded.equals(report), "all fields and original bounded evidence round trip");
         check(writes.get(writes.size() - 1).getFileName().toString().equals(DiagnosticsIO.METADATA_FILE), "manifest written last");
         check(writes.size() == 5, "every text/evidence/metadata artifact observed");
-        check(!Files.exists(dir.resolve(DiagnosticsIO.CSV_FILE)), "new reports do not generate diagnostics.csv");
+        check(!Files.exists(dir.resolve("diagnostics.csv")), "reports do not generate diagnostics.csv");
         check(loaded.entries().get(2).evidence().get("stdout").length() > 65536, "diagnostic output bypasses grading 64KiB cap");
         check(loaded.entries().get(2).evidence().get("stderr").equals(report.entries().get(2).evidence().get("stderr")),
                 "large stdout never consumes stderr evidence");
@@ -103,7 +103,7 @@ public final class DiagnosticsIOTest {
         }
     }
 
-    private static void cleanAndLegacy(Path root) throws Exception {
+    private static void coverageStates(Path root) throws Exception {
         RunDiagnostics clean = new RunDiagnostics("clean", "run", RunDiagnostics.Outcome.COMPLETED,
                 RunDiagnostics.Coverage.COMPLETE, START, START, "", List.of());
         DiagnosticsIO.write(clean, root.resolve("complete"));
@@ -115,10 +115,10 @@ public final class DiagnosticsIOTest {
         check(DiagnosticsIO.read(root.resolve("unavailable")).equals(unavailable), "legacy unavailable fields round trip without invented timestamps");
         check(!DiagnosticsFormatter.format(unavailable).contains("No warnings or errors"), "unavailable never described as clean");
         check(DiagnosticsFormatter.format(clean.withCoverage(RunDiagnostics.Coverage.PARTIAL)).contains("Evidence is partial"), "partial evidence explicit");
-        Path legacy = root.resolve("legacy-schema");
-        DiagnosticsIO.write(sample(), legacy);
-        makeLegacyReport(legacy);
-        check(DiagnosticsIO.read(legacy).equals(sample()), "older CSV-based diagnostic reports remain readable");
+        Path retired = root.resolve("retired-schema");
+        DiagnosticsIO.write(sample(), retired);
+        editMeta(retired, meta -> meta.setProperty("schema.version", "1"));
+        rejects(() -> DiagnosticsIO.read(retired), "retired CSV-based schema is rejected");
     }
 
     private static void missingAndCorrupt(Path root) throws Exception {
@@ -223,31 +223,6 @@ public final class DiagnosticsIOTest {
                 MessageDigest.getInstance("SHA-256").digest(records.getBytes(StandardCharsets.UTF_8))));
         try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
             metadata.store(writer, "Edited records fixture");
-        }
-    }
-
-    public static void makeLegacyReport(Path directory) throws IOException {
-        Path file = directory.resolve(DiagnosticsIO.METADATA_FILE);
-        Properties metadata = new Properties();
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            metadata.load(reader);
-        }
-        byte[] records = ((String) metadata.remove("records")).getBytes(StandardCharsets.UTF_8);
-        metadata.remove("records.sha256");
-        Files.write(directory.resolve(DiagnosticsIO.CSV_FILE), records);
-        int index = Integer.parseInt(metadata.getProperty("artifact.count")) + 1;
-        metadata.setProperty("schema.version", "1");
-        metadata.setProperty("artifact.count", Integer.toString(index));
-        metadata.setProperty("artifact." + index + ".path", DiagnosticsIO.CSV_FILE);
-        metadata.setProperty("artifact." + index + ".bytes", Integer.toString(records.length));
-        try {
-            metadata.setProperty("artifact." + index + ".sha256", HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256").digest(records)));
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new AssertionError(e);
-        }
-        try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-            metadata.store(writer, "Legacy diagnostic fixture");
         }
     }
 

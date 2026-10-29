@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** AI-assisted with Codex: publication, concurrency and legacy compatibility regressions. */
+/** Publication, concurrency and supported saved-format regressions. */
 public final class ResultStorePublicationTest {
     private static final String RUN_ID = "20261013-120000";
     private static final AtomicInteger CHECKS = new AtomicInteger();
@@ -26,7 +26,7 @@ public final class ResultStorePublicationTest {
             failedWrites(root.resolve("failures"));
             concurrentThreads(root.resolve("threads"));
             concurrentProcesses(root.resolve("processes"));
-            legacyAndIncompleteRuns(root.resolve("legacy"));
+            supportedAndIncompleteRuns(root.resolve("formats"));
             unsafeStorageNames(root.resolve("names"));
             resultsWithoutRawFiles(root.resolve("no-raw"));
             System.out.println("ResultStorePublicationTest: " + CHECKS.get() + " checks passed.");
@@ -236,21 +236,25 @@ public final class ResultStorePublicationTest {
         store.save(run(tag));
     }
 
-    // AI-assisted with Codex: legacy CSV folders remain readable; new incomplete formats cannot masquerade as history.
-    private static void legacyAndIncompleteRuns(Path root) throws IOException {
+    /** Only complete metadata-based runs belong in saved history. */
+    private static void supportedAndIncompleteRuns(Path root) throws IOException {
         ResultStore store = new ResultStore(root);
-        Path legacy = store.save(run("legacy"));
-        ResultStoreIntegrityTest.makeLegacyRun(legacy);
-        editMetadata(legacy, meta -> {
-            meta.remove("storage.version");
-            meta.remove("storage.state");
-        });
-        Files.delete(legacy.resolve("tests.csv"));
-        check(store.load(legacy).students().get(0).total() == run("legacy").students().get(0).total(),
-                "legacy run without new marker and optional tests retains marks");
-        check(store.resolveRun(RUN_ID).equals(legacy), "legacy id still resolves");
-        Files.delete(legacy.resolve("run.properties"));
-        check(store.load(legacy).students().size() == 1, "legacy run without metadata still loads");
+        Path complete = store.save(run("complete"));
+        check(store.load(complete).students().equals(run("complete").students()), "complete metadata-based run retains marks");
+        check(store.resolveRun(RUN_ID).equals(complete), "supported run id resolves");
+
+        for (String version : List.of("1", "2", "3", "4", "5", "999")) {
+            Path unsupported = store.save(run("unsupported-" + version));
+            editMetadata(unsupported, meta -> meta.setProperty("storage.version", version));
+            rejects(() -> store.load(unsupported), "unsupported");
+            rejects(() -> store.resolveRun(unsupported.toString()), "No saved run");
+        }
+        Path unversioned = store.save(run("unversioned"));
+        editMetadata(unversioned, meta -> meta.remove("storage.version"));
+        rejects(() -> store.load(unversioned), "unsupported");
+        Path missingMetadata = store.save(run("missing-metadata"));
+        Files.delete(missingMetadata.resolve("run.properties"));
+        rejects(() -> store.load(missingMetadata), "unsupported");
 
         Path missingTests = store.save(run("missing-tests"));
         ResultStoreIntegrityTest.setMetadata(missingTests, "tests.count", null);
@@ -262,22 +266,18 @@ public final class ResultStorePublicationTest {
         rejects(() -> store.load(incomplete), "incomplete");
         rejects(() -> store.resolveRun(incomplete.getFileName().toString()), "No saved run");
 
-        Path unknownVersion = store.save(run("future"));
-        editMetadata(unknownVersion, meta -> meta.setProperty("storage.version", "999"));
-        rejects(() -> store.load(unknownVersion), "unsupported");
-
         Path missingReport = store.save(run("missing-report"));
         editMetadata(missingReport, meta -> meta.setProperty("arrangement.report", "arrangement-report.csv"));
         rejects(() -> store.load(missingReport), "incomplete");
 
         Path pending = root.resolve(".pending-abandoned");
         Files.createDirectory(pending);
-        Files.copy(legacy.resolve("scores.csv"), pending.resolve("scores.csv"));
-        Files.copy(legacy.resolve("parts.csv"), pending.resolve("parts.csv"));
+        Files.copy(complete.resolve("scores.csv"), pending.resolve("scores.csv"));
+        Files.copy(complete.resolve("run.properties"), pending.resolve("run.properties"));
         rejects(() -> store.load(pending), "unpublished");
         rejects(() -> store.resolveRun(pending.toString()), "No saved run");
-        check(store.listRuns().equals(List.of(legacy)), "discovery excludes all new incomplete and abandoned runs");
-        check(store.latestRun().orElseThrow().equals(legacy), "latest falls back to complete legacy run");
+        check(store.listRuns().equals(List.of(complete)), "discovery excludes retired formats, incomplete and abandoned runs");
+        check(store.latestRun().orElseThrow().equals(complete), "latest selects the complete supported run");
     }
 
     private static void unsafeStorageNames(Path root) throws IOException {

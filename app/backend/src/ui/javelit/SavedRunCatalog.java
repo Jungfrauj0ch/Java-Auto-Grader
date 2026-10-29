@@ -46,15 +46,13 @@ public final class SavedRunCatalog {
                 || !Files.isRegularFile(path.resolve("scores.csv"))) {
             return false;
         }
-        if (Files.isRegularFile(path.resolve("parts.csv"))) {
-            return true;
-        }
         Properties metadata = new Properties();
         try (var reader = Files.newBufferedReader(path.resolve("run.properties"), java.nio.charset.StandardCharsets.UTF_8)) {
             metadata.load(reader);
-            return Set.of("4", "5", "6", "7").contains(metadata.getProperty("storage.version", ""))
+            return Set.of("6", "7").contains(metadata.getProperty("storage.version", ""))
                     && "complete".equals(metadata.getProperty("storage.state"))
-                    && Integer.parseInt(metadata.getProperty("parts.count", "-1")) >= 0;
+                    && Integer.parseInt(metadata.getProperty("parts.count", "-1")) >= 0
+                    && Integer.parseInt(metadata.getProperty("tests.count", "-1")) >= 0;
         } catch (IOException | IllegalArgumentException e) {
             return false;
         }

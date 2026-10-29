@@ -11,7 +11,7 @@ import filesystem.FileTree;
 
 /**
  * Self-checking tests for the plagiarism check. No external libraries:
- * run with test-grading.bat / test-grading.sh from the project root.
+ * run this class's main method from the IDE with the backend classes on the classpath.
  */
 public final class PlagiarismSelfTest {
 
