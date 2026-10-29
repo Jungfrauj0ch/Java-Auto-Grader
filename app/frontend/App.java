@@ -1,5 +1,6 @@
 //DEPS io.javelit:javelit:0.86.0
 
+import io.javelit.components.layout.ColumnsComponent;
 import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
 import io.javelit.core.*;
 import io.javelit.datastructure.TypedMap;
@@ -70,28 +71,50 @@ public final class App {
         TypedMap history = inputHistory(state);
         TypedMap current = currentInputs(history);
         Jt.title("Run grading").use();
-        Jt.text("Choose both folders, then run to see score output").use();
+        Jt.text("Choose both folders, then run grading.").use();
         var columns = Jt.columns(2).use();
 
-        Jt.subheader("Upload student submissions").width("stretch").use(columns.col(0));
-        List<JtUploadedFile> submissions = busy ? selectedUploads(current, "submissions") : Jt.fileUploader("Student Submissions")
+        // The uploader labels double as step headings, so no separate subheaders are needed.
+        // Labels are Markdown: "1." would become a list item, so the steps are spelled out.
+        String submissionsLabel = "Step 1: Student submissions (folder of .zip files)";
+        String testersLabel = "Step 2: Tester files (names end in " + SETTINGS.testerSuffix() + ")";
+        if (busy) Jt.text(submissionsLabel).use(columns.col(0));
+        List<JtUploadedFile> submissions = busy ? selectedUploads(current, "submissions") : Jt.fileUploader(submissionsLabel)
                 .key("submission-files")
                 .acceptMultipleFiles(MultipleFiles.DIRECTORY)
                 .use(columns.col(0));
         showUploadTotal(submissions, "submission", columns.col(0));
 
-        Jt.subheader("Upload grading tests").width("stretch").use(columns.col(1));
-        List<JtUploadedFile> testers = busy ? selectedUploads(current, "testers") : Jt.fileUploader("Tester Files")
+        if (busy) Jt.text(testersLabel).use(columns.col(1));
+        List<JtUploadedFile> testers = busy ? selectedUploads(current, "testers") : Jt.fileUploader(testersLabel)
                 .key("tester-files")
                 .acceptMultipleFiles(MultipleFiles.DIRECTORY)
                 .use(columns.col(1));
         showUploadTotal(testers, "tester", columns.col(1));
 
-        Jt.subheader("Step 3: Run grading").width("stretch").use();
+        boolean hasFolders = !submissions.isEmpty() && !testers.isEmpty();
+        boolean validTesters = testers.isEmpty() || containsTesterSource(testers, SETTINGS.testerSuffix());
+        boolean ready = hasFolders && validTesters;
+        if (!hasFolders) {
+            showHint(submissions.isEmpty() && testers.isEmpty()
+                    ? "Choose the student submissions folder and the grading tests folder above."
+                    : submissions.isEmpty() ? "Choose the student submissions folder above to continue."
+                    : "Choose the tester files folder under Step 2 to continue.", JtContainer.MAIN);
+        }
+        if (!validTesters) {
+            showError("No tester Java files were found.", "Choose the folder containing files ending in "
+                    + SETTINGS.testerSuffix() + " under Step 2.", null, JtContainer.MAIN);
+        }
+
+        // One action row: Run, the secondary button, then the plagiarism toggle. Components are created in
+        // logic order (the toggle feeds the selection history), not in the order they appear.
+        // The toggle stretches to fill its column, so a fourth, empty column keeps its switch near its label.
+        var actions = Jt.columns(4).widths(List.of(0.18, 0.18, 0.22, 0.42)).gap(ColumnsComponent.Gap.SMALL)
+                .verticalAlignment(ColumnsComponent.VerticalAlignment.CENTER).use();
         boolean checkPlagiarism = busy ? current.getBoolean("similarity") : Jt.toggle("Check plagiarism").value(SETTINGS.checkPlagiarism())
                 .key("include-similarity")
                 .help("After grading, compare students' code for each question. Similarity needs instructor review.")
-                .use();
+                .use(actions.col(2));
         Map<String, Object> selection = inputSnapshot(submissions, testers, checkPlagiarism);
         Deque<Map<String, Object>> undo = inputUndo(history);
         if (!selection.equals(history.get("current"))) {
@@ -99,27 +122,14 @@ public final class App {
             if (undo.size() > 10) undo.removeLast();
             history.put("current", selection);
         }
-        boolean hasFolders = !submissions.isEmpty() && !testers.isEmpty();
-        boolean validTesters = testers.isEmpty() || containsTesterSource(testers, SETTINGS.testerSuffix());
-        boolean ready = hasFolders && validTesters;
-        if (!hasFolders) {
-            Jt.info(submissions.isEmpty() && testers.isEmpty()
-                    ? "Choose the student submissions folder and the grading tests folder above."
-                    : submissions.isEmpty() ? "Choose the student submissions folder above to continue."
-                    : "Choose the tester files folder under Upload grading tests to continue.").use();
-        }
-        if (!validTesters) {
-            showError("No tester Java files were found.", "Choose the folder containing files ending in "
-                    + SETTINGS.testerSuffix() + " under Upload grading tests.", null, JtContainer.MAIN);
-        }
 
         // Keep the primary action first; selection history never changes saved marks.
-        if (Jt.button("Run Batch Grading").type("primary").disabled(!ready || busy).key("run-grading").use()) {
+        if (Jt.button("Run Batch Grading").type("primary").disabled(!ready || busy).key("run-grading").use(actions.col(0))) {
             startGrading(submissions, testers, checkPlagiarism);
             Jt.rerun();
         }
         if (!busy) {
-            if (Jt.button("Cancel grading").key("undo-grading-inputs").disabled(undo.isEmpty()).use()) {
+            if (Jt.button("Cancel grading").key("undo-grading-inputs").disabled(undo.isEmpty()).use(actions.col(1))) {
                 history.put("current", undo.pop());
                 state.put("restore-grading-inputs", true);
                 Jt.rerun();
@@ -127,7 +137,7 @@ public final class App {
         }
         if (busy) {
             showBusy(task.message());
-            if (Jt.button("Cancel grading").key("cancel-grading").disabled(task.cancellationRequested()).use()) {
+            if (Jt.button("Cancel grading").key("cancel-grading").disabled(task.cancellationRequested()).use(actions.col(1))) {
                 task.cancel();
                 Jt.rerun();
             }
@@ -159,8 +169,8 @@ public final class App {
             }
             showRunResults(Path.of(latest));
         } else {
-            Jt.info("No batch has been graded in this session. Previous marks are available under Past gradings.")
-                    .use();
+            showHint("No batch has been graded in this session. Previous marks are available under Past gradings.",
+                    JtContainer.MAIN);
             showOptionalScoresheet(null, JtContainer.MAIN);
         }
     }
@@ -170,6 +180,12 @@ public final class App {
                 + "background:#f1f5f9;color:#334155\">Total "
                 + escapeHtml(kind) + " files selected: <strong>"
                 + files.size() + "</strong></span>").width("content").use(parent);
+    }
+
+    // One quiet line of guidance; a full callout box is too heavy for a short hint.
+    private static void showHint(String message, JtContainer parent) {
+        Jt.html("<p style=\"margin:0;color:#64748b;font-size:0.9rem\">" + escapeHtml(message) + "</p>")
+                .width("stretch").use(parent);
     }
 
     private static Map<String, Object> inputSnapshot(List<JtUploadedFile> submissions, List<JtUploadedFile> testers,

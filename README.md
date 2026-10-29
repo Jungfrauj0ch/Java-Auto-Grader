@@ -125,7 +125,7 @@ Use JDK 21 or newer for Javelit 0.86.0, and run from the repository root:
 .\run.bat
 ```
 
-1. Open **New grading** in the sidebar and upload the **Student Submissions** and **Tester Files** folders.
+1. Open **New grading** in the sidebar and upload the **Step 1: Student submissions** and **Step 2: Tester files** folders.
 2. Check the file counts and similarity option, then click **Run Batch Grading**. The button becomes
    available once both folders are selected. The completed run automatically saves its CSV reports.
 3. Review the completed batch under **Marks & downloads**, then download the CSV reports you need.

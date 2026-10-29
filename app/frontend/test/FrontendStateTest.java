@@ -243,7 +243,7 @@ public final class FrontendStateTest {
             ui.update("tester-files", List.of(new io.javelit.core.JtUploadedFile("notes.txt", "text/plain", new byte[0])));
             String invalid = ui.render(newGrading);
             check(ui.gradeButtonDisabled() && invalid.contains("alert") && invalid.contains("No tester Java files")
-                            && invalid.contains("Upload grading tests"),
+                            && invalid.contains("under Step 2"),
                     "invalid tester selection shows an accessible red error and a correction beside the action");
             ui.update("undo-grading-inputs", true);
             ui.render(newGrading);
@@ -322,7 +322,7 @@ public final class FrontendStateTest {
             check(ui.tabHtml(0).contains("Marks overview") && ui.tabHtml(2).contains("AI Review Assistant"),
                     "tab contents remain in their containers after reruns");
             String returned = ui.render(ui.pagePath("Run grading"));
-            check(returned.contains("Student Submissions") && !returned.contains("Marks overview"),
+            check(returned.contains("Step 1: Student submissions") && !returned.contains("Marks overview"),
                     "viewing history does not turn old marks into a newly graded session result");
             GradingTask completed = new GradingTask(progress -> new GradingTask.Result(savedRun, "completed fixture", ""));
             long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
