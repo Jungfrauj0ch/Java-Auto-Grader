@@ -40,10 +40,12 @@ public final class AiReviewCliTest {
             Map<String, String> before = snapshot(saved);
             Result preview = invoke(config, "ai-review");
             check(preview.code() == 0 && preview.err().isEmpty(), "default class preview needs no API credentials");
+            check(preview.out().contains("Prompt version: grading-assistant-v5"),
+                    "frontend backend preview identifies the revised advice instructions");
             check(preview.out().contains("Local preview only.") && preview.out().contains("Input hash: "),
                     "default operation explicitly explains its local-only boundary");
-            String hash = preview.out().lines().filter(line -> line.startsWith("Input hash: "))
-                    .reduce((a, b) -> b).orElseThrow().substring("Input hash: ".length());
+            String hash = preview.out().lines().filter(line -> line.startsWith("Preview hash: "))
+                    .reduce((a, b) -> b).orElseThrow().substring("Preview hash: ".length());
             check(hash.matches("[0-9a-f]{64}"), "preview supplies a reproducible SHA-256 input guard");
             check(invoke(config, "ai-review", "--mode", "tests", "--context-file", context.toString()).code() == 0,
                     "test idea preview accepts assessment context");
@@ -62,6 +64,47 @@ public final class AiReviewCliTest {
                     "explicit generation explains missing server credentials");
             check(!Files.exists(results.resolve(".ai-reviews")), "preview and failed generation do not publish reports");
             check(before.equals(snapshot(saved)), "all previews and failed generation preserve saved grading files");
+
+            String originalConfig = Files.readString(config);
+            Files.writeString(config, originalConfig + "ai.provider=groq\n");
+            Result groqPreview = invoke(config, "ai-review");
+            check(groqPreview.code() == 0 && groqPreview.out().contains("Groq / openai/gpt-oss-20b"),
+                    "Groq preview displays the actual provider and model without a key");
+            check(groqPreview.out().contains("Reasoning effort: low. Output limit: 3000 tokens."),
+                    "GPT-OSS preview discloses its reasoning mode and completion limit");
+            Files.writeString(config, originalConfig + "ai.model=qwen/qwen3.8-27b\n");
+            Result qwenPreview = invoke(config, "ai-review");
+            check(qwenPreview.code() == 0 && qwenPreview.out().contains("Reasoning effort: none. Output limit: 3000 tokens."),
+                    "Qwen preview discloses disabled reasoning and unchanged completion limit");
+            String inputHash = qwenPreview.out().lines().filter(line -> line.startsWith("Input hash: "))
+                    .findFirst().orElseThrow().substring("Input hash: ".length());
+            String oldQwenHash = sha256("groq\nqwen/qwen3.8-27b\n3000\n" + inputHash);
+            check(invoke(config, "ai-review", "--generate", "--preview-hash", oldQwenHash)
+                            .err().contains("changed after the preview"),
+                    "approval from the old Qwen reasoning mode is rejected before credentials or network use");
+            String qwenHash = sha256("groq\nqwen/qwen3.8-27b\nnone\n3000\n" + inputHash);
+            check(qwenPreview.out().contains("Preview hash: " + qwenHash), "approval binds the actual reasoning mode");
+            check(invoke(config, "ai-review", "--generate", "--preview-hash", qwenHash)
+                            .err().contains("JAVA_GRADER_TEST_KEY_MUST_NOT_EXIST_61F4AE"),
+                    "fresh Qwen preview passes the settings guard and reaches credential validation");
+            check(!Files.exists(results.resolve(".ai-reviews")) && before.equals(snapshot(saved)),
+                    "Qwen preview and failed generation leave reports and grading files untouched");
+            Files.writeString(config, originalConfig + "ai.provider=openai\n");
+            Result switched = invoke(config, "ai-review", "--generate", "--preview-hash", hash);
+            check(switched.code() != 0 && switched.err().contains("Only Groq is supported"),
+                    "stale OpenAI configuration is rejected before any network call");
+            Files.writeString(config, originalConfig + "ai.model=different-model\n");
+            check(invoke(config, "ai-review", "--generate", "--preview-hash", hash)
+                            .err().contains("changed after the preview"),
+                    "changing model also requires a new preview");
+            String groqHash = groqPreview.out().lines().filter(line -> line.startsWith("Preview hash: "))
+                    .reduce((a, b) -> b).orElseThrow().substring("Preview hash: ".length());
+            Files.writeString(config, originalConfig + "ai.provider=groq\n");
+            Result groqNoKey = invoke(config, "ai-review", "--generate", "--preview-hash", groqHash);
+            check(groqNoKey.code() == 1 && groqNoKey.err().contains("JAVA_GRADER_TEST_KEY_MUST_NOT_EXIST_61F4AE"),
+                    "Groq generation requires its configured credential without fallback");
+            check(before.equals(snapshot(saved)), "Groq preview and rejection leave grades unchanged");
+            Files.writeString(config, originalConfig);
 
             for (String[] invalid : List.of(
                     new String[]{"ai-review", "unexpected"},
@@ -114,6 +157,11 @@ public final class AiReviewCliTest {
         int code = new GraderCli(new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8)).execute(command.toArray(String[]::new));
         return new Result(code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
+    }
+
+    private static String sha256(String text) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(text.getBytes(StandardCharsets.UTF_8)));
     }
 
     private static Map<String, String> snapshot(Path root) throws Exception {

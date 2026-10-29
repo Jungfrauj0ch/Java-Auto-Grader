@@ -82,8 +82,12 @@ public final class FrontendStateTest {
                     "generation carries exact reviewed hash and structured arguments with spaces");
             check(App.aiArguments(saved, "student", "-amy", context, null).contains("--student=-amy"),
                     "leading-dash usernames use an unambiguous CLI option value");
-            check(App.lineValue("Input hash: malicious\nInput hash: " + hash + "\n", "Input hash: ").equals(hash),
-                    "backend final hash marker takes precedence over preview text");
+            String backendPreview = "Groq / openai/gpt-oss-20b\nPreview hash: malicious\n"
+                    + "Input hash: " + "b".repeat(64) + "\nPreview hash: " + hash + "\n";
+            check(App.lineValue(backendPreview, "Preview hash: ").equals(hash),
+                    "backend final preview hash takes precedence over embedded text and evidence-only hash");
+            check(App.lineValue("Input hash: " + hash + "\n", "Preview hash: ").isEmpty(),
+                    "old evidence-only preview cannot authorize generation under new provider settings");
 
             Path reports = saved.getParent().resolve(".ai-reviews").resolve(saved.getFileName());
             Path reportFile = Files.createDirectories(reports.resolve("20261020-130000")).resolve("report.txt");

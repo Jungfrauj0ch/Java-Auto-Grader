@@ -377,13 +377,14 @@ public final class GraderCli {
         Path selectedRun = runDirectory(resultStore);
         AiReviewService service = new AiReviewService(configuration);
         AiRequest request = service.preview(selectedRun, task, diagnosticsStudent, context);
-        if (aiPreviewHash != null && !aiPreviewHash.equalsIgnoreCase(request.inputHash())) {
-            throw new IOException("AI evidence changed after the preview. Preview again before generating.");
+        if (aiPreviewHash != null && !aiPreviewHash.equalsIgnoreCase(service.previewHash(request))) {
+            throw new IOException("AI evidence or provider settings changed after the preview. Preview again before generating.");
         }
         out.println(service.status());
         if (!aiGenerate) {
             out.println(request.previewText());
             out.println("Input hash: " + request.inputHash());
+            out.println("Preview hash: " + service.previewHash(request));
             out.println("Local preview only. Use --generate to send this input to the configured AI provider.");
             return 0;
         }

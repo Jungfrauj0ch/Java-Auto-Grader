@@ -11,8 +11,14 @@ import java.util.Set;
 
 /** Immutable, bounded preview. Local identity/run metadata is never sent to the provider. */
 public record AiRequest(AiTask task, String runId, String student, String context,
-                        String evidenceJson, String inputHash, Set<String> evidenceIds) {
-    public static final String PROMPT_VERSION = "grading-assistant-v1";
+                        String evidenceJson, String inputHash, Set<String> evidenceIds, String promptVersion) {
+    public static final String PROMPT_VERSION = "grading-assistant-v5";
+    static final String LEGACY_PROMPT_VERSION = "grading-assistant-v1";
+
+    public AiRequest(AiTask task, String runId, String student, String context,
+                     String evidenceJson, String inputHash, Set<String> evidenceIds) {
+        this(task, runId, student, context, evidenceJson, inputHash, evidenceIds, PROMPT_VERSION);
+    }
 
     public AiRequest {
         Objects.requireNonNull(task);
@@ -22,6 +28,15 @@ public record AiRequest(AiTask task, String runId, String student, String contex
         Objects.requireNonNull(evidenceJson);
         Objects.requireNonNull(inputHash);
         evidenceIds = Set.copyOf(evidenceIds);
+        if (!supportsPromptVersion(promptVersion)) {
+            throw new IllegalArgumentException("Unsupported AI prompt version.");
+        }
+    }
+
+    /** Older versions can be reopened; AiReviewService generates only the current version. */
+    static boolean supportsPromptVersion(String version) {
+        return version != null && Set.of(LEGACY_PROMPT_VERSION, "grading-assistant-v2",
+                "grading-assistant-v3", "grading-assistant-v4", PROMPT_VERSION).contains(version);
     }
 
     String payload() { return payload(task, context, evidenceJson); }
@@ -33,7 +48,10 @@ public record AiRequest(AiTask task, String runId, String student, String contex
         return Json.write(data);
     }
     static String hash(AiTask task, String context, String evidenceJson) {
-        return sha256(PROMPT_VERSION + "\n" + payload(task, context, evidenceJson));
+        return hash(PROMPT_VERSION, task, context, evidenceJson);
+    }
+    static String hash(String version, AiTask task, String context, String evidenceJson) {
+        return sha256(version + "\n" + payload(task, context, evidenceJson));
     }
     static String sha256(String text) {
         try {
@@ -46,6 +64,7 @@ public record AiRequest(AiTask task, String runId, String student, String contex
         return "AI evidence preview — " + task.label() + "\n"
                 + "Run: " + runId + (student.isBlank() ? "" : "\nStudent (local only): " + student) + "\n"
                 + "Input hash: " + inputHash + "\n"
+                + "Prompt version: " + promptVersion + "\n"
                 + "No request has been sent. The JSON below is the complete task data sent on Generate.\n"
                 + "Source files, raw process logs, roster and local paths are excluded. Known usernames,\n"
                 + "email addresses and paths in test text/context are redacted on a best-effort basis.\n"

@@ -8,7 +8,9 @@ the command line, the local web dashboard, or the Javelit web frontend.
 The web frontend also includes an optional **AI Review Assistant** for student feedback,
 class review and additional test ideas. It works from saved results, previews the evidence
 before sending, and keeps AI reports separate from authoritative marks.
-See [AI setup, usage and verification](docs/AI_ASSISTANCE.md).
+AI generation uses Groq. See
+[AI setup, usage and verification](docs/AI_ASSISTANCE.md) and the
+[professor's Groq evaluation walkthrough](docs/GROQ_EVALUATION.md).
 
 ## Modules
 

@@ -495,14 +495,15 @@ public final class App {
             state.remove("ai-report");
         }
         Jt.text("Preview is local and needs no API key. Generate sends the displayed input to the configured AI provider; "
-                + "API usage may incur charges. Credentials are read only from the server environment.").use();
+                + "usage limits and any charges depend on your provider account. "
+                + "Credentials are read only from the server environment.").use();
         if (Jt.button("Preview AI input").key("ai-preview-button").use()) {
             state.remove("ai-error");
             state.remove("ai-preview");
             state.remove("ai-hash");
             try {
                 String preview = runAi(folder, mode, student, context, null);
-                String hash = lineValue(preview, "Input hash: ");
+                String hash = lineValue(preview, "Preview hash: ");
                 if (!hash.matches("[0-9a-f]{64}")) {
                     throw new IOException("The backend did not return a valid preview. Compile the latest backend and retry.");
                 }

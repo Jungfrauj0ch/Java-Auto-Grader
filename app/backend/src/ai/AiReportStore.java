@@ -47,8 +47,9 @@ final class AiReportStore {
             metadata.setProperty("student", report.student());
             metadata.setProperty("task", report.task().option());
             metadata.setProperty("model", report.model());
+            if (!report.provider().isBlank()) { metadata.setProperty("provider", report.provider()); }
             metadata.setProperty("generated.at", report.generatedAt().toString());
-            metadata.setProperty("prompt.version", AiRequest.PROMPT_VERSION);
+            metadata.setProperty("prompt.version", request.promptVersion());
             metadata.setProperty("input.sha256", request.inputHash());
             metadata.setProperty("sha256.request.json", AiRequest.sha256(payload));
             metadata.setProperty("sha256.response.json", AiRequest.sha256(response));
@@ -84,7 +85,8 @@ final class AiReportStore {
             contents.put(name, content);
         }
         try {
-            if (!AiRequest.PROMPT_VERSION.equals(metadata.getProperty("prompt.version"))) {
+            String promptVersion = metadata.getProperty("prompt.version");
+            if (!AiRequest.supportsPromptVersion(promptVersion)) {
                 throw new IllegalArgumentException();
             }
             Map<String, Object> payload = Json.object(Json.read(contents.get("request.json")));
@@ -95,15 +97,16 @@ final class AiReportStore {
             for (Object row : Json.array(evidence.get("records"))) {
                 if (!ids.add(Json.string(Json.object(row).get("id")))) { throw new IllegalArgumentException(); }
             }
-            String hash = AiRequest.hash(task, context, Json.write(evidence));
+            String hash = AiRequest.hash(promptVersion, task, context, Json.write(evidence));
             if (!hash.equals(metadata.getProperty("input.sha256"))
                     || !task.option().equals(metadata.getProperty("task"))) { throw new IllegalArgumentException(); }
             AiRequest request = new AiRequest(task, metadata.getProperty("run.id"), metadata.getProperty("student"),
-                    context, Json.write(evidence), hash, ids);
-            AiReport parsed = AiReport.parse(contents.get("response.json"), request, metadata.getProperty("model"));
-            AiReport restored = new AiReport(task, parsed.runId(), parsed.student(), parsed.model(),
+                    context, Json.write(evidence), hash, ids, promptVersion);
+            AiReport parsed = AiReport.parse(contents.get("response.json"), request, metadata.getProperty("model"),
+                    metadata.getProperty("provider", ""));
+            AiReport restored = new AiReport(task, parsed.runId(), parsed.student(), parsed.model(), parsed.provider(),
                     Instant.parse(metadata.getProperty("generated.at")), hash, parsed.summary(),
-                    parsed.findings(), parsed.limitations());
+                    parsed.findings(), parsed.limitations(), parsed.promptVersion(), parsed.observedFacts());
             if (!restored.text().equals(contents.get("report.txt"))) { throw new IllegalArgumentException(); }
             return restored.text();
         } catch (RuntimeException e) {

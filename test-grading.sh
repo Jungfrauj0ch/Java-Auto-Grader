@@ -18,7 +18,7 @@ for test in ui.javelit.BackendRunnerTest ui.javelit.ReportDownloadsTest grading.
     report.scoresheet.ScoresheetTemplateTest report.scoresheet.ScoresheetReconciliationTest \
     report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest ui.cli.ScoresheetCliTest \
     ui.cli.LaunchArgumentsTest ui.cli.LaunchOptionsTest ui.cli.DiagnosticsCliTest \
-    ai.AiReviewTest ai.OpenAiProviderTest ui.cli.AiReviewCliTest \
+    ai.AiSettingsTest ai.AiFactsTest ai.AiReviewTest ai.GroqProviderTest ui.cli.AiReviewCliTest \
     auth.AuthServiceTest rbac.SectionDirectoryTest rbac.UserDirectoryTest rbac.AccessPolicyTest \
     ui.web.JsonTest ui.web.WebServerTest ui.cli.ServeCliTest
 do

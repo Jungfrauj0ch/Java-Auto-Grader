@@ -7,13 +7,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
@@ -22,26 +23,22 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 
-/** One explicit Responses API request; credentials and provider errors are never reported verbatim. */
-// AI-assisted with Codex: bounded HTTP transport and strict structured-response extraction.
-public final class OpenAiProvider implements AiProvider {
-    private static final URI ENDPOINT = URI.create("https://api.openai.com/v1/responses");
+/** Bounded HTTP requests; GroqProvider owns the request and response JSON format. */
+final class AiHttpClient {
     static final int MAX_RESPONSE_BYTES = 256 * 1024;
     private final AiSettings settings;
     private final Function<String, String> environment;
     private final URI endpoint;
     private final HttpClient client;
 
-    public OpenAiProvider(AiSettings settings, Function<String, String> environment) {
-        this(settings, environment, ENDPOINT, HttpClient.newBuilder()
+    AiHttpClient(AiSettings settings, Function<String, String> environment, URI endpoint) {
+        this(settings, environment, endpoint, HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofSeconds(settings.timeoutSeconds()))
-                .build());
+                .connectTimeout(Duration.ofSeconds(settings.timeoutSeconds())).build());
     }
 
     /** Package-only transport seam for offline localhost tests, not application configuration. */
-    OpenAiProvider(AiSettings settings, Function<String, String> environment,
-                   URI endpoint, HttpClient client) {
+    AiHttpClient(AiSettings settings, Function<String, String> environment, URI endpoint, HttpClient client) {
         this.settings = Objects.requireNonNull(settings);
         this.environment = Objects.requireNonNull(environment);
         this.endpoint = Objects.requireNonNull(endpoint);
@@ -51,25 +48,23 @@ public final class OpenAiProvider implements AiProvider {
         }
     }
 
-    @Override
-    public String review(AiRequest request) throws IOException {
-        Objects.requireNonNull(request);
+    byte[] post(String body) throws IOException {
         if (Thread.currentThread().isInterrupted()) {
             throw new IOException("AI request was cancelled.");
         }
         String key = settings.key(environment);
-        HttpRequest httpRequest = HttpRequest.newBuilder(endpoint)
+        HttpRequest request = HttpRequest.newBuilder(endpoint)
                 .timeout(Duration.ofSeconds(settings.timeoutSeconds()))
                 .header("Authorization", "Bearer " + key)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(requestBody(request), StandardCharsets.UTF_8))
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                 .build();
         CompletableFuture<HttpResponse<byte[]>> pending =
-                client.sendAsync(httpRequest, ignored -> new BoundedBodySubscriber());
+                client.sendAsync(request, ignored -> new BoundedBodySubscriber());
         HttpResponse<byte[]> response;
         try {
-            // The future completes after the body, so this also bounds a stalled/chunked response.
+            // The future completes after the body, so a stalled/chunked response is also bounded.
             response = pending.get(settings.timeoutSeconds(), TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             pending.cancel(true);
@@ -86,7 +81,7 @@ public final class OpenAiProvider implements AiProvider {
             if (hasCause(e, java.net.http.HttpTimeoutException.class)) {
                 throw new IOException("AI request timed out. No automatic retry was made.");
             }
-            // Transport exceptions may include untrusted server text; do not retain their causes.
+            // Do not retain exceptions that could contain credentials or untrusted server text.
             throw new IOException("AI request failed during transport. No automatic retry was made.");
         }
         int status = response.statusCode();
@@ -97,66 +92,52 @@ public final class OpenAiProvider implements AiProvider {
             throw new IOException("AI provider rate or quota limit reached (HTTP 429). No automatic retry was made.");
         }
         if (status < 200 || status >= 300) {
-            throw new IOException("AI provider returned HTTP " + status + ". No automatic retry was made.");
+            throw new IOException("AI provider returned HTTP " + status + rejectionDetails(response.body())
+                    + ". No automatic retry was made.");
         }
-        return extractResponse(response.body());
+        return response.body();
     }
 
-    private String requestBody(AiRequest request) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", settings.model());
-        body.put("instructions", AiReport.instructions());
-        body.put("input", request.payload());
-        body.put("store", false);
-        body.put("max_output_tokens", settings.maxOutputTokens());
-        body.put("text", Map.of("format", Map.of("type", "json_schema",
-                "name", "grading_assistant", "strict", true, "schema", AiReport.schema())));
-        if (settings.model().equals("gpt-5") || settings.model().startsWith("gpt-5-")
-                || settings.model().startsWith("gpt-5.")) {
-            body.put("reasoning", Map.of("effort", "low"));
-        }
-        return Json.write(body);
-    }
-
-    private static String extractResponse(byte[] bytes) throws IOException {
+    /** Report only known machine labels; provider messages can echo keys, prompts or failed output. */
+    private static String rejectionDetails(byte[] body) {
         try {
-            String json = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-            Map<String, Object> envelope = Json.object(Json.read(json));
-            if (!"completed".equals(envelope.get("status"))) {
-                throw new IOException("AI provider did not complete the response. No report was saved.");
+            Map<String, Object> envelope = Json.object(Json.read(new String(body, StandardCharsets.UTF_8)));
+            Map<String, Object> error = Json.object(envelope.get("error"));
+            StringJoiner details = new StringJoiner("; ");
+            Object type = error.get("type");
+            if (type instanceof String && Set.of("invalid_request_error", "authentication_error",
+                    "permission_error", "not_found_error", "rate_limit_error", "server_error").contains(type)) {
+                details.add("type: " + type);
             }
-            if (envelope.get("error") != null || envelope.get("incomplete_details") != null) {
-                throw new IOException("AI provider returned an unsuccessful response. No report was saved.");
+            Object code = error.get("code");
+            if (code instanceof String && Set.of("json_validate_failed", "model_not_found", "model_decommissioned",
+                    "model_permission_blocked", "unsupported_parameter", "invalid_parameter", "invalid_value",
+                    "context_length_exceeded", "invalid_request_error").contains(code)) {
+                details.add("code: " + code);
             }
-            StringBuilder text = new StringBuilder();
-            for (Object value : Json.array(envelope.get("output"))) {
-                Map<String, Object> item = Json.object(value);
-                String type = Json.string(item.get("type"));
-                // Reasoning metadata is not the structured answer and is never displayed.
-                if (type.equals("reasoning")) { continue; }
-                if (!type.equals("message") || !"assistant".equals(item.get("role"))
-                        || !"completed".equals(item.get("status"))) {
-                    throw new IOException("AI provider returned an unexpected output. No report was saved.");
-                }
-                for (Object part : Json.array(item.get("content"))) {
-                    Map<String, Object> content = Json.object(part);
-                    String contentType = Json.string(content.get("type"));
-                    if (contentType.equals("refusal")) {
-                        throw new IOException("AI provider declined this request. No report was saved.");
-                    }
-                    if (!contentType.equals("output_text")) {
-                        throw new IOException("AI provider returned an unexpected output. No report was saved.");
-                    }
-                    text.append(Json.string(content.get("text")));
+            // Some provider errors name the parameter only in the message. Never display that raw text.
+            String parameter = knownParameter(error.get("param"));
+            if (parameter.isEmpty() && error.get("message") instanceof String message) {
+                String lower = message.toLowerCase(Locale.ROOT);
+                for (String candidate : REQUEST_PARAMETERS) {
+                    if (lower.contains(candidate)) { parameter = candidate; break; }
                 }
             }
-            String answer = text.toString();
-            // Schema-specific validation belongs to AiReport; transport still rejects non-JSON output.
-            Json.object(Json.read(answer));
-            return answer;
-        } catch (IllegalArgumentException | CharacterCodingException e) {
-            throw new IOException("AI provider returned invalid structured output. No report was saved.");
+            if (!parameter.isEmpty()) { details.add("parameter: " + parameter); }
+            return details.length() == 0 ? "" : " (" + details + ")";
+        } catch (IllegalArgumentException ignored) {
+            return ""; // Malformed or unknown error bodies retain the safe HTTP status alone.
         }
+    }
+
+    private static final List<String> REQUEST_PARAMETERS = List.of("reasoning_format", "reasoning_effort",
+            "response_format", "max_completion_tokens", "max_tokens", "messages", "temperature", "top_p", "stream", "model");
+
+    private static String knownParameter(Object value) {
+        if (!(value instanceof String parameter)) { return ""; }
+        if (REQUEST_PARAMETERS.contains(parameter)) { return parameter; }
+        if (parameter.startsWith("response_format.")) { return "response_format"; }
+        return "";
     }
 
     private static boolean hasCause(Throwable failure, Class<? extends Throwable> type) {
