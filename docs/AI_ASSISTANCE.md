@@ -47,8 +47,8 @@ same server is shared. Do not expose this local application publicly.
 
 ## Configure generation
 
-Set `OPENAI_API_KEY` in the environment of the process launching Javelit or the CLI, then
-restart that process. Do not put a key in Java code, `app.properties`, an upload or the
+Set `OPENAI_API_KEY` in the environment of the process launching Javelit (`run.bat` or
+`run.sh`), then restart it. Do not put a key in Java code, `app.properties`, an upload or the
 assessment context. The UI never requests a browser-side key.
 
 In PowerShell, this prompts without echoing or putting the key literal in shell history:
@@ -65,8 +65,7 @@ API usage may incur charges. Preview makes no network request. There is no autom
 during grading, no automatic retry, and no hidden fallback that labels canned output as AI.
 An API account with access to the configured model is required for real generation.
 Create the key through the [OpenAI API dashboard](https://platform.openai.com/api-keys).
-The launcher compiles first; `dashboard.bat` is also available on Windows. The separate
-`serve.bat` dashboard has no AI Review Assistant controls.
+The launcher compiles first.
 
 Optional settings in `app/backend/config/app.properties`:
 
@@ -116,29 +115,24 @@ cite one or more supplied evidence IDs; unknown IDs, malformed fields, unexpecte
 refusals, incomplete responses and oversized outputs are rejected. Valid references establish
 traceability, **not factual correctness**. Instructors still verify explanations.
 
-## CLI
+## Backend job
 
-```powershell
-# Local preview of the latest saved run
-.\grade.bat ai-review --mode class
+The frontend runs every preview, generation and report reopening as a separate Java
+process, `ai.AiReviewJob`, whose first argument is the config file:
 
-# Exact student in a specific saved run; no request until --generate is present
-.\grade.bat ai-review --run 20261020-120000 --mode student --student example.student.2025
-
-# Additional test ideas with a UTF-8 assessment context file
-.\grade.bat ai-review --mode tests --context-file assessment.txt
-
-# One explicit provider call, with the hash from the inspected preview
-.\grade.bat ai-review --mode class --generate --preview-hash <preview-sha256>
-
-# Reopen and integrity-check an existing report without calling the provider
-.\grade.bat ai-report "output/results/.ai-reviews/<run>/<review>/report.txt"
+```text
+ai.AiReviewJob <config> [--run <id or folder>] [--mode class|student|tests]
+               [--student=<username>] [--context-file <file>]
+ai.AiReviewJob <config> <the same options> --generate --preview-hash <hash from the preview>
+ai.AiReviewJob <config> --report <report.txt>
 ```
 
-Use `--results <dir>` and `--config <file>` as with other commands. `--run` also accepts
-a saved-run directory. `--student` is only meaningful for student mode; `--section` is
-rejected for AI reviews to avoid silently changing scope. `--preview-hash` is optional
-for direct CLI generation and always supplied by the frontend.
+Without `--run` the latest saved run is used. A preview prints the evidence and an
+`Input hash:` line and makes no network request; generation refuses to send anything if
+the saved evidence no longer matches that hash. `--student` is only valid with
+`--mode student`, and the `--student=<username>` form keeps usernames that start with `-`
+intact. The context file is UTF-8 and at most 32 KiB. Exit codes: 0 success, 1 failure,
+2 invalid arguments.
 
 ## Saved reports and implementation
 
@@ -163,8 +157,8 @@ who can rewrite the entire folder. Missing/corrupt reports show errors.
 `AiEvidence` calculates facts and redacts text; `AiRequest` freezes the preview;
 `AiProvider` is the replaceable inference boundary; `OpenAiProvider` handles bounded HTTP;
 `AiReport` validates structured results; `AiReviewService` coordinates read/generate/save;
-`AiReportStore` publishes separate artifacts. CLI and Javelit use the same service through
-the backend command. `GradingPipeline` and `GradingEngine` do not depend on AI.
+`AiReportStore` publishes separate artifacts. Javelit reaches the service through the
+`ai.AiReviewJob` backend job. `GradingPipeline` and `GradingEngine` do not depend on AI.
 
 The reference group's [LLM service](https://github.com/jarenlimhaan/OOP-Project/blob/064f50b4301a62240dee813f10dcc965a23f5141/apps/backend/src/main/java/g1t3/backend/grading/service/LLMService.java)
 and [evaluation orchestrator](https://github.com/jarenlimhaan/OOP-Project/blob/064f50b4301a62240dee813f10dcc965a23f5141/apps/backend/src/main/java/g1t3/backend/grading/service/EvaluationOrchestrator.java)
@@ -175,8 +169,7 @@ reports; it does not copy their grading suggestions or require their Spring/Next
 ## Verification and demonstration
 
 ```powershell
-.\test-grading.bat
-.\test-frontend.bat
+.\tools\test.bat
 ```
 
 Backend AI tests use synthetic saved runs, injected providers and a localhost HTTP server.
@@ -202,8 +195,8 @@ the clear configuration error instead; do not present synthetic test fixtures as
 
 Live response quality, actual account/model access and suitability of suggestions for the
 course require an instructor-reviewed live check. Automated fake-provider tests do not
-establish those outcomes. Linux/macOS JVM execution and Swing UI interaction are separate
-acceptance checks; these new AI controls are integrated into Javelit and the CLI.
+establish those outcomes. Linux/macOS JVM execution is a separate acceptance check; the AI
+controls are part of the Javelit app.
 
 ## AI-use appendix for the course
 
