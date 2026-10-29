@@ -839,7 +839,7 @@ public final class App {
         try {
             Files.writeString(contextFile, context, StandardCharsets.UTF_8);
             List<String> arguments = aiArguments(savedRun, mode, student, contextFile, hash);
-            return BACKEND.cli(arguments, logFile, SETTINGS.aiTimeoutSeconds());
+            return BACKEND.job("ai.AiReviewJob", arguments, logFile, SETTINGS.aiTimeoutSeconds());
         } finally {
             Files.deleteIfExists(contextFile);
             Files.deleteIfExists(logFile);
@@ -850,14 +850,15 @@ public final class App {
         Path scratch = Files.createDirectories(SETTINGS.aiDirectory());
         Path logFile = Files.createTempFile(scratch, "history-", ".txt");
         try {
-            return BACKEND.cli(List.of("ai-report", report.toString()), logFile, SETTINGS.commandTimeoutSeconds());
+            return BACKEND.job("ai.AiReviewJob", List.of("--report", report.toString()), logFile,
+                    SETTINGS.commandTimeoutSeconds());
         } finally {
             Files.deleteIfExists(logFile);
         }
     }
 
     static List<String> aiArguments(Path run, String mode, String student, Path contextFile, String previewHash) {
-        List<String> arguments = new ArrayList<>(List.of("ai-review", "--run", run.toString(),
+        List<String> arguments = new ArrayList<>(List.of("--run", run.toString(),
                 "--mode", mode, "--context-file", contextFile.toString()));
         if (mode.equals("student")) {
             arguments.add("--student=" + student);

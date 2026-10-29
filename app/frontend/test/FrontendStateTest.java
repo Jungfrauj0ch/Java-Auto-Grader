@@ -82,7 +82,7 @@ public final class FrontendStateTest {
                     && generate.contains(hash) && generate.contains("--student=amy tan") && generate.contains(context.toString()),
                     "generation carries exact reviewed hash and structured arguments with spaces");
             check(App.aiArguments(saved, "student", "-amy", context, null).contains("--student=-amy"),
-                    "leading-dash usernames use an unambiguous CLI option value");
+                    "leading-dash usernames use an unambiguous job option value");
             check(App.lineValue("Input hash: malicious\nInput hash: " + hash + "\n", "Input hash: ").equals(hash),
                     "backend final hash marker takes precedence over preview text");
 

@@ -97,11 +97,10 @@ public final class FrontendScoresheetTest {
             Path templatePath = root.resolve("template with spaces.csv");
             Path destination = root.resolve("output with spaces.csv");
             List<String> arguments = CourseScoresheetExporter.scoresheetArguments(first, templatePath, destination);
-            check(arguments.get(0).equals("export-scoresheet") && arguments.contains(destination.toString())
-                            && arguments.contains("--run") && arguments.contains(first.toString())
-                            && arguments.contains("--template") && arguments.contains(templatePath.toString())
-                            && !arguments.contains("--overwrite"),
-                    "structured CLI arguments bind the selected run, snapshot and separate destination");
+            check(arguments.equals(List.of(first.toAbsolutePath().normalize().toString(),
+                            templatePath.toAbsolutePath().normalize().toString(),
+                            destination.toAbsolutePath().normalize().toString())),
+                    "structured job arguments bind the selected run, snapshot and separate destination");
 
             String link = App.downloadLink(result.csv(), "course-scoresheet.csv", "text/csv");
             URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("'>Download")));

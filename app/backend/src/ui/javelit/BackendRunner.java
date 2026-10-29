@@ -34,12 +34,12 @@ public final class BackendRunner {
                 testers.toString(), results.toString()), log, 0);
     }
 
-    /** Runs a backend CLI command with this runner's configuration file. */
-    public String cli(List<String> arguments, Path log, long timeoutSeconds)
+    /** Runs a backend job whose first argument is this runner's configuration file. */
+    public String job(String mainClass, List<String> arguments, Path log, long timeoutSeconds)
             throws IOException, InterruptedException {
-        List<String> options = new ArrayList<>(List.of("--config", config.toString()));
+        List<String> options = new ArrayList<>(List.of(config.toString()));
         options.addAll(arguments);
-        return command("Main", options, log, timeoutSeconds);
+        return command(mainClass, options, log, timeoutSeconds);
     }
 
     /** A zero timeout waits for completion; a positive timeout bounds an auxiliary command. */
