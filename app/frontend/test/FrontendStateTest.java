@@ -177,6 +177,9 @@ public final class FrontendStateTest {
         String legacy = "username,section,Q1 total,penalty,total,max,percent,status,flags\n"
                 + "amy,G1,9,0,9,10,90.0,OK,\n";
         String legacyRendered = ScoreTable.scoresTable(legacy);
+        check(ScoreTable.scoresTable("username,section,Q1 total,penalty,total,max,percent,status,flags\n"
+                        + "2023-2024-amy.tan.2025,G1,9,0,9,10,90.0,OK,\n").contains(">amy.tan.2025<"),
+                "the marks table drops the academic-year prefix from usernames");
         check(legacyRendered.contains("percent") && legacyRendered.contains(">amy<")
                         && !legacyRendered.contains("missing a required column")
                         && !legacyRendered.contains(">section<") && !legacyRendered.contains(">G1<"),
@@ -289,7 +292,7 @@ public final class FrontendStateTest {
                     Path.of("app/backend/config/app.properties"), "");
             ui.update("saved-run-", saved.indexOf(savedRun.toString()));
             String history = ui.render("/saved-results");
-            check(history.contains("Viewing saved marks from run") && history.contains("<jt-tabs")
+            check(history.contains("These marks were saved earlier") && history.contains("<jt-tabs")
                             && history.contains("slot=\"tab_0\"") && history.contains("slot=\"tab_2\""),
                     "history labels saved marks and provides native result tabs");
             check(ui.resultTabPathsAreSelectorSafe(),

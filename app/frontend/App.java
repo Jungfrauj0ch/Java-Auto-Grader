@@ -7,6 +7,9 @@ import io.javelit.datastructure.TypedMap;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import ui.javelit.*;
 import ui.javelit.CourseScoresheetExporter.CourseScoresheet;
@@ -74,23 +77,12 @@ public final class App {
         Jt.text("Choose both folders, then run grading.").use();
         var columns = Jt.columns(2).use();
 
-        // The uploader labels double as step headings, so no separate subheaders are needed.
         // Labels are Markdown: "1." would become a list item, so the steps are spelled out.
-        String submissionsLabel = "Step 1: Student submissions (folder of .zip files)";
-        String testersLabel = "Step 2: Tester files (names end in " + SETTINGS.testerSuffix() + ")";
-        if (busy) Jt.text(submissionsLabel).use(columns.col(0));
-        List<JtUploadedFile> submissions = busy ? selectedUploads(current, "submissions") : Jt.fileUploader(submissionsLabel)
-                .key("submission-files")
-                .acceptMultipleFiles(MultipleFiles.DIRECTORY)
-                .use(columns.col(0));
-        showUploadTotal(submissions, "submission", columns.col(0));
-
-        if (busy) Jt.text(testersLabel).use(columns.col(1));
-        List<JtUploadedFile> testers = busy ? selectedUploads(current, "testers") : Jt.fileUploader(testersLabel)
-                .key("tester-files")
-                .acceptMultipleFiles(MultipleFiles.DIRECTORY)
-                .use(columns.col(1));
-        showUploadTotal(testers, "tester", columns.col(1));
+        List<JtUploadedFile> submissions = uploadStep("Step 1: Student submissions", "Folder of student .zip files",
+                "submission-files", "submission", busy, selectedUploads(current, "submissions"), false, columns.col(0));
+        List<JtUploadedFile> testers = uploadStep("Step 2: Tester files",
+                "Folder of tester files (names end in " + SETTINGS.testerSuffix() + ")", "tester-files", "tester",
+                busy, selectedUploads(current, "testers"), true, columns.col(1));
 
         boolean hasFolders = !submissions.isEmpty() && !testers.isEmpty();
         boolean validTesters = testers.isEmpty() || containsTesterSource(testers, SETTINGS.testerSuffix());
@@ -180,6 +172,42 @@ public final class App {
                 + "background:#f1f5f9;color:#334155\">Total "
                 + escapeHtml(kind) + " files selected: <strong>"
                 + files.size() + "</strong></span>").width("content").use(parent);
+    }
+
+    /*
+     * One upload step. The uploader lists every chosen file, so its panel folds away once a folder is
+     * chosen; otherwise a large class pushes the Run button far down the page. The file total stays
+     * visible under the panel. A tester step also stays open while its folder has no tester sources.
+     *
+     * Javelit only reports an uploader's new files when the uploader is drawn, after its panel. So the
+     * session remembers whether the panel should be open, and the page redraws once when that changes.
+     * Deciding it in one place matters: a second change while the panel animates is ignored by Javelit.
+     */
+    private static List<JtUploadedFile> uploadStep(String title, String uploaderLabel, String key, String kind,
+            boolean busy, List<JtUploadedFile> whileBusy, boolean needsTesters, JtContainer parent) {
+        List<JtUploadedFile> chosen;
+        if (busy) {
+            Jt.text(title).use(parent);
+            chosen = whileBusy;
+        } else {
+            TypedMap state = Jt.sessionState();
+            String openKey = "upload-panel-open-" + kind;
+            boolean open = !Boolean.FALSE.equals(state.get(openKey));
+            // Own key, not derived from the uploader's, so lookups by the uploader key never find the panel.
+            var panel = Jt.expander(title).key("upload-panel-" + kind).expanded(open).use(parent);
+            chosen = Jt.fileUploader(uploaderLabel)
+                    .key(key)
+                    .acceptMultipleFiles(MultipleFiles.DIRECTORY)
+                    .use(panel);
+            boolean shouldBeOpen = chosen.isEmpty()
+                    || (needsTesters && !containsTesterSource(chosen, SETTINGS.testerSuffix()));
+            if (shouldBeOpen != open) {
+                state.put(openKey, shouldBeOpen);
+                Jt.rerun();
+            }
+        }
+        showUploadTotal(chosen, kind, parent);
+        return chosen;
     }
 
     // One quiet line of guidance; a full callout box is too heavy for a short hint.
@@ -452,7 +480,6 @@ public final class App {
         Jt.title("Past gradings").use();
         Jt.text("Reopen a completed grading run. These marks were saved earlier; "
                 + "your current uploads are not used here.").use();
-        Jt.pageLink("/new-grading").label("Back to Run grading").use();
         try {
             TypedMap state = Jt.sessionState();
             String latest = state.getString("latest-run", "");
@@ -463,14 +490,11 @@ public final class App {
             }
             String runKey = "saved-run-" + latest;
             String selected = statefulSelectbox("Saved grading run", runs, runKey)
-                    .formatFunction(value -> Path.of(value).startsWith(ROOT)
-                            ? ROOT.relativize(Path.of(value)).toString() : value)
+                    .formatFunction(App::runLabel)
                     .key(runKey).use();
             if (selected == null) {
                 return;
             }
-            Jt.info("Viewing saved marks from run " + Path.of(selected).getFileName()
-                    + ". No new grading has been performed by opening this result.").use();
             showRunResults(Path.of(selected));
         } catch (IOException | IllegalArgumentException e) {
             showError("Saved results could not be opened.",
@@ -479,8 +503,24 @@ public final class App {
         }
     }
 
+    /*
+     * A readable name for a saved run, e.g. "26 Oct 2026, 00:37:18 · 7 students", from a folder named
+     * 20261026-003718. Folders with other names keep their name; the count is left out when unknown.
+     */
+    static String runLabel(String run) {
+        Path folder = Path.of(run);
+        String label = folder.getFileName().toString();
+        try {
+            label = LocalDateTime.parse(label, DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+                    .format(DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss", Locale.ENGLISH));
+        } catch (DateTimeParseException notATimestamp) {
+            // keep the folder name
+        }
+        int students = ScoreTable.studentNames(ReportFiles.scores(folder).content()).size();
+        return students > 0 ? label + " · " + students + " students" : label;
+    }
+
     private static void showRunResults(Path folder) {
-        Jt.text("Run: " + folder.toAbsolutePath().normalize().getFileName()).use();
         // Javelit inserts layout keys into CSS selectors without escaping Windows path separators.
         String tabsKey = "result-tabs-" + UUID.nameUUIDFromBytes(
                 folder.toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8));

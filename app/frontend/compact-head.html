@@ -5,6 +5,9 @@
   /* Use more of a wide screen than Javelit's 768px column. */
   .main-layout { max-width: 1180px !important; }
 
+  /* Javelit's toolbar advertises its cloud hosting; it means nothing to a teacher grading locally. */
+  jt-deploy-button { display: none !important; }
+
   /* Tighten Javelit's spacing scale by one step and shrink the page title slightly. */
   :root:root {
     --jt-spacing-xl: 16px;

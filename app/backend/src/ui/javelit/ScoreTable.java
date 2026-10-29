@@ -39,7 +39,8 @@ public final class ScoreTable {
 
         List<String> header = rows.get(0);
         List<Integer> columns = new ArrayList<>();
-        columns.add(columnIndex(header, "username", "Username"));
+        int usernameColumn = columnIndex(header, "username", "Username");
+        columns.add(usernameColumn);
         for (String identity : List.of("Last Name", "First Name", "Email")) {
             if (header.contains(identity)) {
                 columns.add(header.indexOf(identity));
@@ -85,6 +86,8 @@ public final class ScoreTable {
                 if (column == flagsColumn) {
                     cell = escapeHtml(cell).replace("\r\n", "<br>")
                             .replace("\n", "<br>").replace("\r", "<br>");
+                } else if (i > 0 && column == usernameColumn) {
+                    cell = escapeHtml(displayUsername(cell));
                 } else {
                     cell = escapeHtml(cell);
                 }
@@ -119,6 +122,11 @@ public final class ScoreTable {
     }
 
     /** Escapes text before inserting it into generated report markup. */
+    /** Drops an academic-year prefix such as "2023-2024-" so usernames fit on one line; the CSV keeps it. */
+    static String displayUsername(String username) {
+        return username.replaceFirst("^\\d{4}-\\d{4}-", "");
+    }
+
     public static String escapeHtml(String value) {
         return value.replace("&", "&amp;")
                 .replace("<", "&lt;")
