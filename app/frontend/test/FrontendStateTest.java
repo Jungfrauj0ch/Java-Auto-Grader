@@ -41,6 +41,7 @@ public final class FrontendStateTest {
             checkScoreSchemas();
             checkSelectboxReruns();
             checkNavigationAndUploads();
+            checkDashboard();
             checkHistoryAcrossHotReload();
             String report = "<img src=x onerror=alert(1)>\nprivate student's feedback";
             String link = App.downloadLink(report, "ai-review.txt", "text/plain");
@@ -333,6 +334,8 @@ public final class FrontendStateTest {
             check(completedPage.contains("Completed batch") && completedPage.contains("Marks overview")
                             && !completedPage.contains("Grading cancelled"),
                     "completed background results are collected into the session and clear obsolete cancellation feedback");
+            check(completedPage.contains("See how the class did on the Dashboard"),
+                    "a completed batch links to its class dashboard");
         } finally {
             try (var paths = Files.walk(fixture)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
@@ -340,6 +343,60 @@ public final class FrontendStateTest {
                 }
             }
         }
+    }
+
+    // Render the dashboard for a run saved by the real ResultStore, then for one that cannot be loaded.
+    private static void checkDashboard() throws Exception {
+        Path output = Files.createDirectories(Path.of("output/ui-runs"));
+        Path fixture = Files.createTempDirectory(output, "frontend dashboard, test-");
+        try {
+            Path saved = new marking.ResultStore(fixture.resolve("results")).save(new marking.GradingRun(
+                    "20990102-030405", java.time.LocalDateTime.of(2099, 1, 2, 3, 4, 5), "dashboard fixture",
+                    List.of(dashboardStudent("amy.top.2025", 10, List.of()),
+                            dashboardStudent("2023-2024-eve.low.2025", 0,
+                                    List.of("Q1a: Compile error - missing semicolon")))))
+                    .toAbsolutePath().normalize();
+            UiSession ui = new UiSession();
+            ui.render("/dashboard");
+            check(ui.pagePath("Dashboard").equals("/dashboard"), "the sidebar opens the class dashboard");
+            ui.putState("latest-run", saved.toString());
+            String page = ui.render("/dashboard");
+            check(page.contains("Class dashboard") && page.contains("2 Jan 2099, 03:04:05"),
+                    "the dashboard opens on this session's batch, labelled by its grading time");
+            check(page.contains("Students graded") && page.contains("Class average") && page.contains("Pass rate")
+                            && page.contains("Needs review"),
+                    "headline figures are shown as stat tiles");
+            check(page.split("<jt-echarts", -1).length - 1 == 3 && page.contains("Below the pass mark (50%)")
+                            && page.contains("Could not be graded normally"),
+                    "distribution, difficulty and outcome charts render with legends that name their colours");
+            check(page.contains("Question breakdown") && page.contains("Hardest test cases")
+                            && page.contains("Students to follow up"),
+                    "breakdown, test-case and follow-up tables are present");
+            check(page.contains("eve.low.2025") && !page.contains("2023-2024-eve") && page.contains("Compile error"),
+                    "students to follow up use account names and give the reason");
+
+            Path broken = fixtureRun(fixture.resolve("results/20990101-000000"));
+            ui.putState("latest-run", broken.toString());
+            check(ui.render("/dashboard").contains("could not be loaded"),
+                    "a run whose marks cannot be read shows an error instead of an empty class");
+        } finally {
+            try (var paths = Files.walk(fixture)) {
+                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(path);
+                }
+            }
+        }
+    }
+
+    private static marking.StudentResult dashboardStudent(String username, double awarded, List<String> flags) {
+        boolean full = awarded >= 10;
+        var test = new marking.TestCaseResult(1, "add(1, 2)", "3", full ? "3" : "0",
+                full ? marking.TestOutcome.PASSED : marking.TestOutcome.FAILED, "");
+        var status = !flags.isEmpty() ? marking.GradeStatus.COMPILE_ERROR
+                : full ? marking.GradeStatus.FULL_MARKS : marking.GradeStatus.PARTIAL;
+        var part = new marking.PartResult("Q1a", "Q1", "Q1aTester", 10, awarded, status, List.of(test), List.of(), "");
+        return new marking.StudentResult(username, marking.StudentResult.UNASSIGNED_SECTION,
+                List.of(new marking.QuestionResult("Q1", 1, List.of(part))), 0, List.of(), flags);
     }
 
     private static void checkHistoryAcrossHotReload() throws Exception {

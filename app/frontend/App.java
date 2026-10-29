@@ -1,5 +1,9 @@
 //DEPS io.javelit:javelit:0.86.0
 
+import analytics.ClassAnalytics;
+import analytics.ItemAnalytics;
+import analytics.Statistics;
+import analytics.TestCaseStat;
 import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
 import io.javelit.core.*;
 import io.javelit.datastructure.TypedMap;
@@ -7,6 +11,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import marking.GradeStatus;
+import marking.StudentDetails;
 import ui.javelit.*;
 import ui.javelit.CourseScoresheetExporter.CourseScoresheet;
 import ui.javelit.ReportFiles.Report;
@@ -28,6 +34,21 @@ public final class App {
     private static final CourseScoresheetExporter SCORESHEETS = new CourseScoresheetExporter(
             BACKEND, SETTINGS.scoresheetDirectory(), SETTINGS.commandTimeoutSeconds());
     private static final ReportDownloads DOWNLOADS = new ReportDownloads();
+
+    // Dashboard chart colours, checked for colour-blind separation: blue for results, red only
+    // for marks below the pass mark or sub-questions that could not be graded normally.
+    private static final String CHART_BLUE = "#2a78d6";
+    private static final String CHART_RED = "#d03b3b";
+    private static final String CHART_TEXT = "#52514e";
+    private static final String CHART_MUTED = "#898781";
+    private static final String CHART_GRID = "#e1e0d9";
+    private static final String CHART_AXIS = "#c3c2b7";
+    private static final com.fasterxml.jackson.databind.ObjectMapper CHART_JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+    private static final java.time.format.DateTimeFormatter RUN_ID =
+            java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
+    private static final java.time.format.DateTimeFormatter RUN_LABEL =
+            java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss", Locale.ENGLISH);
 
     private App() {
     }
@@ -51,12 +72,13 @@ public final class App {
         GradingTask task = (GradingTask) state.get("grading-task");
         collectGradingResult(state, task);
         Jt.header("Java Auto-Grader").use(Jt.SIDEBAR);
-        Jt.text("Grade a new batch or revisit past gradings.").use(Jt.SIDEBAR);
+        Jt.text("Grade a new batch, see how the class did, or revisit past gradings.").use(Jt.SIDEBAR);
         if (task != null && !task.done()) {
             Jt.info(task.message() + " Open Run grading to check progress or cancel.").use(Jt.SIDEBAR);
         }
         Jt.navigation(
                 Jt.page("/new-grading", App::showNewGrading).title("Run grading").home(),
+                Jt.page("/dashboard", App::showDashboard).title("Dashboard"),
                 Jt.page("/saved-results", App::showSavedRuns).title("Past gradings"))
                 .use().run();
     }
@@ -156,6 +178,7 @@ public final class App {
                 Jt.info("These marks were saved before the current attempt. The current batch status is shown above.").use();
             } else {
                 Jt.success("Grading is complete. These are the results of your most recent batch in this session.").use();
+                Jt.pageLink("/dashboard").label("See how the class did on the Dashboard").use();
             }
             showRunResults(Path.of(latest));
         } else {
@@ -461,6 +484,344 @@ public final class App {
                     "Try loading the saved results again, or return to Run grading to create a new batch.", e.getMessage(), JtContainer.MAIN);
             if (Jt.button("Reload saved results").key("reload-saved-results").use()) Jt.rerun();
         }
+    }
+
+    // Class results for one saved run, built from the analytics module; nothing is graded again.
+    private static void showDashboard() {
+        Jt.title("Class dashboard").use();
+        Jt.text("How the class did in one grading run. Everything here is read from the saved marks; "
+                + "nothing is graded again.").use();
+        String latest = Jt.sessionState().getString("latest-run", "");
+        List<String> runs;
+        try {
+            runs = savedRuns(ROOT, CONFIG, latest);
+        } catch (IOException | IllegalArgumentException e) {
+            showError("Saved gradings could not be listed.",
+                    "Check that the output folder can be opened, then reload this page.", e.getMessage(), JtContainer.MAIN);
+            return;
+        }
+        if (runs.isEmpty()) {
+            Jt.info("No batch has been graded yet. Grade one under Run grading and its class results appear here.").use();
+            Jt.pageLink("/new-grading").label("Go to Run grading").use();
+            return;
+        }
+        // The key includes this session's batch so a newly graded batch is selected automatically.
+        String runKey = "dashboard-run-" + latest;
+        String selected = statefulSelectbox("Grading run", runs, runKey)
+                .formatFunction(value -> runLabel(Path.of(value), value.equals(latest)))
+                .key(runKey).use();
+        if (selected == null) {
+            return;
+        }
+        ClassDashboard dashboard;
+        try {
+            dashboard = ClassDashboard.load(Path.of(selected), CONFIG);
+        } catch (IOException | RuntimeException e) {
+            showError("The class results for this run could not be loaded.",
+                    "Choose another grading run, or grade the batch again.", e.getMessage(), JtContainer.MAIN);
+            return;
+        }
+        if (dashboard.analytics().size() == 0) {
+            Jt.info("This run has no graded students.").use();
+            return;
+        }
+        Jt.html(statTiles(dashboard)).width("stretch").use();
+        // Javelit derives keys from a widget's settings, so repeated layouts need their own keys.
+        var charts = Jt.columns(2).key("dashboard-charts").use();
+        showDistribution(dashboard, charts.col(0));
+        showDifficulty(dashboard.analytics(), charts.col(1));
+        var details = Jt.columns(2).key("dashboard-details").use();
+        showOutcomes(dashboard.analytics(), details.col(0));
+        showHardestTests(dashboard.analytics(), details.col(1));
+        showQuestionBreakdown(dashboard.analytics());
+        showFollowUps(dashboard);
+    }
+
+    // "20261029-235327" reads as "29 Oct 2026, 23:53:27"; other folder names are shown unchanged.
+    static String runLabel(Path run, boolean latestBatch) {
+        String name = String.valueOf(run.getFileName());
+        String label = name;
+        if (name.matches("\\d{8}-\\d{6}.*")) {
+            try {
+                label = java.time.LocalDateTime.parse(name.substring(0, 15), RUN_ID).format(RUN_LABEL)
+                        + name.substring(15);
+            } catch (java.time.format.DateTimeParseException ignored) {
+                // Not a timestamp after all; keep the folder name.
+            }
+        }
+        return latestBatch ? label + " (this session's batch)" : label;
+    }
+
+    private static String statTiles(ClassDashboard dashboard) {
+        ClassAnalytics analytics = dashboard.analytics();
+        Statistics totals = analytics.totals();
+        String outOf = " / " + mark(analytics.maxTotal());
+        StringBuilder html = new StringBuilder("<div style=\"display:grid;gap:0.75rem;margin:0.25rem 0 1rem;"
+                + "grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr))\">");
+        statTile(html, "Students graded", String.valueOf(analytics.size()), "in this run");
+        statTile(html, "Class average", mark(totals.mean()) + outOf,
+                percent(analytics.percents().mean()) + " of the marks");
+        statTile(html, "Median", mark(totals.median()) + outOf, "half the class scored this or more");
+        statTile(html, "Pass rate", percent(analytics.passRate() * 100), dashboard.passing() + " of "
+                + analytics.size() + " at or above " + percent(analytics.settings().passPercent()));
+        statTile(html, "Lowest to highest", mark(totals.min()) + " to " + mark(totals.max()),
+                "out of " + mark(analytics.maxTotal()));
+        statTile(html, "Needs review", String.valueOf(analytics.needingReview().size()),
+                "flagged for a marker to check");
+        return html.append("</div>").toString();
+    }
+
+    private static void statTile(StringBuilder html, String label, String value, String note) {
+        html.append("<div style=\"border:1px solid rgba(11,11,11,0.10);border-radius:8px;padding:0.75rem 1rem;"
+                        + "background:#fcfcfb\"><div style=\"font-size:0.85rem;color:#52514e\">")
+                .append(escapeHtml(label))
+                .append("</div><div style=\"font-size:1.5rem;font-weight:600;color:#0b0b0b;line-height:1.35\">")
+                .append(escapeHtml(value))
+                .append("</div><div style=\"font-size:0.8rem;color:#52514e\">")
+                .append(escapeHtml(note))
+                .append("</div></div>");
+    }
+
+    private static void showDistribution(ClassDashboard dashboard, JtContainer parent) {
+        Jt.subheader("Score distribution").use(parent);
+        List<String> bands = new ArrayList<>();
+        List<Integer> below = new ArrayList<>();
+        List<Integer> passed = new ArrayList<>();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (ClassDashboard.Band band : dashboard.distribution()) {
+            boolean belowPass = dashboard.belowPassMark(band);
+            Integer students = band.students() == 0 ? null : band.students();
+            bands.add(band.label());
+            below.add(belowPass ? students : null);
+            passed.add(belowPass ? null : students);
+            rows.add(row("Score band", band.label() + "%", "Students", band.students(),
+                    "Below the pass mark", belowPass ? "Yes" : "No"));
+        }
+        String belowName = "Below the pass mark (" + percent(dashboard.analytics().settings().passPercent()) + ")";
+        Map<String, Object> option = barChart(categoryAxis(bands, "Score (% of the marks)", false),
+                valueAxis("Students", null, true), false,
+                List.of(bars(belowName, below, CHART_RED, false, "{c}"),
+                        bars("At or above the pass mark", passed, CHART_BLUE, false, "{c}")),
+                "Students scoring {b}%: {c}<br/>{a}");
+        Jt.echarts(chartJson(option)).height(340).use(parent);
+        var table = Jt.expander("Show as a table").key("dashboard-distribution-table").use(parent);
+        Jt.table(rows).use(table);
+    }
+
+    private static void showDifficulty(ClassAnalytics analytics, JtContainer parent) {
+        Jt.subheader("Sub-question difficulty").use(parent);
+        List<String> parts = new ArrayList<>();
+        List<Double> averages = new ArrayList<>();
+        for (ItemAnalytics part : analytics.parts()) {
+            parts.add(part.name());
+            averages.add(Double.isNaN(part.facility()) ? null : Math.round(part.facility() * 1000) / 10.0);
+        }
+        Map<String, Object> option = barChart(categoryAxis(parts, null, true),
+                valueAxis("Average % of the marks", 100, false), true,
+                List.of(bars("Class average", averages, CHART_BLUE, true, "{c}%")),
+                "{b}: {c}% of the marks on average");
+        Jt.echarts(chartJson(option)).height(Math.max(340, 80 + 36 * parts.size())).use(parent);
+        Jt.text("Shorter bars were harder. Exact figures are in the question breakdown below.").use(parent);
+    }
+
+    private static void showOutcomes(ClassAnalytics analytics, JtContainer parent) {
+        Jt.subheader("How each sub-question ended").use(parent);
+        Map<GradeStatus, Integer> totals = analytics.statusTotals();
+        List<String> outcomes = new ArrayList<>();
+        List<Integer> normal = new ArrayList<>();
+        List<Integer> problems = new ArrayList<>();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (GradeStatus status : GradeStatus.values()) {
+            int count = totals.getOrDefault(status, 0);
+            if (count == 0) {
+                continue;
+            }
+            outcomes.add(status.label());
+            normal.add(status.isProblem() ? null : count);
+            problems.add(status.isProblem() ? count : null);
+            rows.add(row("Outcome", status.label(), "Sub-questions", count,
+                    "Graded normally", status.isProblem() ? "No" : "Yes"));
+        }
+        Map<String, Object> option = barChart(categoryAxis(outcomes, null, true),
+                valueAxis("Sub-questions across all students", null, true), true,
+                List.of(bars("Graded normally", normal, CHART_BLUE, true, "{c}"),
+                        bars("Could not be graded normally", problems, CHART_RED, true, "{c}")),
+                "{b}: {c}<br/>{a}");
+        Jt.echarts(chartJson(option)).height(Math.max(280, 120 + 36 * outcomes.size())).use(parent);
+        var table = Jt.expander("Show as a table").key("dashboard-outcomes-table").use(parent);
+        Jt.table(rows).use(table);
+    }
+
+    private static void showHardestTests(ClassAnalytics analytics, JtContainer parent) {
+        Jt.subheader("Hardest test cases").use(parent);
+        List<TestCaseStat> tests = analytics.hardestTestCases(5);
+        if (tests.isEmpty()) {
+            Jt.info("No individual test results were recorded for this run.").use(parent);
+            return;
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (TestCaseStat test : tests) {
+            rows.add(row("Test", test.label(), "Checks", shorten(test.description(), 60),
+                    "Passed", test.passed() + " of " + test.attempts(), "Pass rate", percent(test.passRate() * 100)));
+        }
+        Jt.table(rows).use(parent);
+        Jt.text("Lowest pass rates among students whose code reached the test.").use(parent);
+    }
+
+    private static void showQuestionBreakdown(ClassAnalytics analytics) {
+        Jt.subheader("Question breakdown").use();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (ItemAnalytics question : analytics.questions()) {
+            rows.add(itemRow(question));
+            for (ItemAnalytics part : analytics.parts()) {
+                if (part.question().equals(question.name()) && !part.name().equals(question.name())) {
+                    rows.add(itemRow(part));
+                }
+            }
+        }
+        Jt.table(rows).use();
+        Jt.text("Difficulty is the class average as a share of the marks: Easy from 85%, Moderate from 60%, "
+                + "Hard from 35%, otherwise Very hard. Discrimination compares the top and bottom 27% of the class: "
+                + "0.4 or more is good, and a negative value means weaker students did better on it.").use();
+    }
+
+    private static Map<String, Object> itemRow(ItemAnalytics item) {
+        String discrimination = Double.isNaN(item.discrimination()) ? "-"
+                : String.format(Locale.ROOT, "%.2f (%s)", item.discrimination(), item.discriminationQuality());
+        return row("Question", item.name(), "Marks", mark(item.maxMarks()), "Average", mark(item.stats().mean()),
+                "Average %", percent(item.facility() * 100), "Difficulty", item.difficulty(),
+                "Discrimination", discrimination, "Full marks", percent(item.fullMarksRate() * 100),
+                "Zero", percent(item.zeroRate() * 100));
+    }
+
+    private static void showFollowUps(ClassDashboard dashboard) {
+        Jt.subheader("Students to follow up").use();
+        List<ClassDashboard.FollowUp> followUps = dashboard.followUps();
+        if (followUps.isEmpty()) {
+            Jt.success("Every student reached the pass mark and none was flagged for review.").use();
+            return;
+        }
+        ClassAnalytics analytics = dashboard.analytics();
+        Jt.text(followUps.size() + " of " + analytics.size() + " students are below the pass mark or were "
+                + "flagged for review, lowest mark first.").use();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (ClassDashboard.FollowUp followUp : followUps) {
+            var student = followUp.student();
+            List<String> reasons = new ArrayList<>();
+            for (String reason : followUp.reasons()) {
+                reasons.add(shorten(reason, 140));
+            }
+            rows.add(row("Student", StudentDetails.accountName(student.username()),
+                    "Mark", mark(student.total()) + " / " + mark(student.maxTotal()),
+                    "Percent", percent(student.percent()), "Rank", followUp.rank() + " of " + analytics.size(),
+                    "Why", String.join("; ", reasons)));
+        }
+        Jt.table(rows).use();
+    }
+
+    // One look for every dashboard chart: hairline grid, muted axes, a legend under the plot when
+    // there is more than one series, and a tooltip on each bar.
+    private static Map<String, Object> barChart(Map<String, Object> categories, Map<String, Object> values,
+            boolean horizontal, List<Map<String, Object>> series, String tooltip) {
+        Map<String, Object> option = new LinkedHashMap<>();
+        option.put("textStyle", Map.of("fontFamily", "system-ui, -apple-system, \"Segoe UI\", sans-serif"));
+        option.put("tooltip", Map.of("trigger", "item", "formatter", tooltip));
+        option.put("grid", Map.of("left", 12, "right", horizontal ? 48 : 16, "top", 24,
+                "bottom", series.size() > 1 ? 72 : 40, "containLabel", true));
+        if (series.size() > 1) {
+            option.put("legend", Map.of("bottom", 0, "icon", "roundRect", "itemWidth", 12, "itemHeight", 12,
+                    "textStyle", Map.of("color", CHART_TEXT)));
+        }
+        option.put(horizontal ? "yAxis" : "xAxis", categories);
+        option.put(horizontal ? "xAxis" : "yAxis", values);
+        option.put("series", series);
+        return option;
+    }
+
+    private static Map<String, Object> categoryAxis(List<String> names, String title, boolean topDown) {
+        Map<String, Object> axis = new LinkedHashMap<>();
+        axis.put("type", "category");
+        axis.put("data", names);
+        axis.put("inverse", topDown);
+        axis.put("axisTick", Map.of("show", false));
+        axis.put("axisLine", Map.of("lineStyle", Map.of("color", CHART_AXIS)));
+        axis.put("axisLabel", Map.of("color", CHART_TEXT));
+        if (title != null) {
+            axis.put("name", title);
+            axis.put("nameLocation", "middle");
+            axis.put("nameGap", 30);
+            axis.put("nameTextStyle", Map.of("color", CHART_TEXT));
+        }
+        return axis;
+    }
+
+    private static Map<String, Object> valueAxis(String title, Integer max, boolean wholeNumbers) {
+        Map<String, Object> axis = new LinkedHashMap<>();
+        axis.put("type", "value");
+        axis.put("min", 0);
+        if (max != null) {
+            axis.put("max", max);
+        }
+        if (wholeNumbers) {
+            axis.put("minInterval", 1);
+        }
+        axis.put("splitLine", Map.of("lineStyle", Map.of("color", CHART_GRID)));
+        axis.put("axisLabel", Map.of("color", CHART_MUTED));
+        axis.put("name", title);
+        axis.put("nameLocation", "middle");
+        axis.put("nameGap", 30);
+        axis.put("nameTextStyle", Map.of("color", CHART_TEXT));
+        return axis;
+    }
+
+    // Thin bars with a rounded data end; the value sits at the tip in text colour, not the bar colour.
+    private static Map<String, Object> bars(String name, List<?> values, String color, boolean horizontal,
+            String label) {
+        Map<String, Object> series = new LinkedHashMap<>();
+        series.put("type", "bar");
+        series.put("name", name);
+        series.put("data", values);
+        series.put("stack", "total");
+        series.put("barMaxWidth", 24);
+        series.put("itemStyle", Map.of("color", color,
+                "borderRadius", horizontal ? List.of(0, 4, 4, 0) : List.of(4, 4, 0, 0)));
+        series.put("label", Map.of("show", true, "position", horizontal ? "right" : "top",
+                "color", CHART_TEXT, "formatter", label));
+        return series;
+    }
+
+    private static String chartJson(Map<String, Object> option) {
+        try {
+            return CHART_JSON.writeValueAsString(option);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("The chart could not be prepared.", e);
+        }
+    }
+
+    private static Map<String, Object> row(Object... namesAndValues) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        for (int i = 0; i < namesAndValues.length; i += 2) {
+            row.put((String) namesAndValues[i], namesAndValues[i + 1]);
+        }
+        return row;
+    }
+
+    // Marks to one decimal place at most: 12.17 -> "12.2", 20.0 -> "20".
+    static String mark(double value) {
+        if (Double.isNaN(value)) {
+            return "-";
+        }
+        double rounded = Math.round(value * 10) / 10.0;
+        return rounded == Math.rint(rounded) ? String.valueOf((long) rounded) : String.valueOf(rounded);
+    }
+
+    static String percent(double value) {
+        return Double.isNaN(value) ? "-" : Math.round(value) + "%";
+    }
+
+    static String shorten(String text, int limit) {
+        String line = text.replaceAll("\\s+", " ").trim();
+        return line.length() <= limit ? line : line.substring(0, limit - 1) + "…";
     }
 
     private static void showRunResults(Path folder) {
