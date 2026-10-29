@@ -524,7 +524,12 @@ public final class App {
         // Javelit inserts layout keys into CSS selectors without escaping Windows path separators.
         String tabsKey = "result-tabs-" + UUID.nameUUIDFromBytes(
                 folder.toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8));
-        var tabs = Jt.tabs(List.of("Marks & downloads", "Code similarity", "AI review"))
+        // Tab titles say whether the similarity tab has anything in it before it is opened.
+        OptionalInt flaggedPairs = flaggedPairCount(folder);
+        String similarityTab = similarityMarker(folder) == null ? "Code similarity (not run)"
+                : flaggedPairs.isEmpty() ? "Code similarity"
+                : "Code similarity (" + (flaggedPairs.getAsInt() == 0 ? "none flagged" : flaggedPairs.getAsInt() + " flagged") + ")";
+        var tabs = Jt.tabs(List.of("Marks & downloads", similarityTab, "AI review"))
                 .key(tabsKey).use();
         JtContainer marks = tabs.tab(0);
         try {
@@ -532,6 +537,12 @@ public final class App {
             TypedMap state = Jt.sessionState();
             if (scores.previewAvailable()) {
                 Jt.subheader("Marks overview").use(marks);
+                String summary = ScoreTable.summary(scores.content());
+                if (flaggedPairs.isPresent()) {
+                    int pairs = flaggedPairs.getAsInt();
+                    summary += " · " + pairs + (pairs == 1 ? " similar pair" : " similar pairs");
+                }
+                Jt.html("<p style=\"margin:0;font-weight:600\">" + escapeHtml(summary) + "</p>").use(marks);
                 String expandedKey = "marks-table-expanded-" + tabsKey;
                 boolean expanded = state.getBoolean(expandedKey, false);
                 if (Jt.button(expanded ? "Collapse table" : "Expand table").type("tertiary")
@@ -602,11 +613,8 @@ public final class App {
             showError("The code similarity check did not finish.",
                     "Your marks are saved. To try the check again, run a new batch with Check plagiarism enabled.", error, parent);
         }
-        Path results = savedRun.toAbsolutePath().normalize().getParent();
-        Path uploadRun = results == null ? null : results.getParent();
-        Path marker = uploadRun == null ? null : uploadRun.resolve("plagiarism-report.txt");
-        if (uploadRun == null || !uploadRun.startsWith(OUTPUT) || !results.getFileName().toString().equals("results")
-                || !Files.isRegularFile(marker)) {
+        Path marker = similarityMarker(savedRun);
+        if (marker == null) {
             Jt.info("No code similarity report is available for this run. "
                     + "Enable the code similarity check when grading a new batch to generate one.").use(parent);
             return;
@@ -626,6 +634,32 @@ public final class App {
         } catch (IOException | IllegalArgumentException e) {
             showError("The saved code similarity report could not be opened.",
                     "Choose another saved run, or run this batch again with Check plagiarism enabled.", e.getMessage(), parent);
+        }
+    }
+
+    /** The file recording where a run's similarity report was written, or null when the check was not run. */
+    private static Path similarityMarker(Path savedRun) {
+        Path results = savedRun.toAbsolutePath().normalize().getParent();
+        Path uploadRun = results == null ? null : results.getParent();
+        Path marker = uploadRun == null ? null : uploadRun.resolve("plagiarism-report.txt");
+        if (uploadRun == null || !uploadRun.startsWith(OUTPUT) || !results.getFileName().toString().equals("results")
+                || !Files.isRegularFile(marker)) {
+            return null;
+        }
+        return marker;
+    }
+
+    /** Pairs at or above the similarity threshold; empty when the check was not run or its report is unreadable. */
+    private static OptionalInt flaggedPairCount(Path savedRun) {
+        Path marker = similarityMarker(savedRun);
+        if (marker == null) {
+            return OptionalInt.empty();
+        }
+        try {
+            Path report = Path.of(ReportFiles.readBounded(marker).trim());
+            return OptionalInt.of(flaggedPairsTable(ReportFiles.readBounded(report.resolve("pairs.csv"))).rowCount());
+        } catch (IOException | IllegalArgumentException e) {
+            return OptionalInt.empty();
         }
     }
 

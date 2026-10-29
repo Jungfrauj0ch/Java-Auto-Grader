@@ -167,6 +167,8 @@ public final class FrontendStateTest {
         check(ScoreTable.studentNames("username,total\n#actual-user,1\n").equals(List.of("#actual-user")),
                 "legacy saved usernames preserve a literal leading #");
         String rendered = ScoreTable.scoresTable(course);
+        check(rendered.contains(">amy.tan.2025<") && !rendered.contains("#amy.tan.2025"),
+                "the marks table hides the course export's # before usernames");
         check(rendered.contains("Calculated Final Grade Numerator") && rendered.contains("Amy")
                         && rendered.contains("amy@example.invalid") && rendered.contains("Q1 total")
                         && !rendered.contains("missing a required column") && !rendered.contains(">section<"),
@@ -177,6 +179,16 @@ public final class FrontendStateTest {
         String legacy = "username,section,Q1 total,penalty,total,max,percent,status,flags\n"
                 + "amy,G1,9,0,9,10,90.0,OK,\n";
         String legacyRendered = ScoreTable.scoresTable(legacy);
+        String mixed = "username,section,Q1 total,penalty,total,max,percent,status,flags\n"
+                + "amy,G1,9,0,9,10,90.0,REVIEW,Submission: Zip name does not look like a username (amy)\n"
+                + "bob,G1,0,0,0,10,0.0,REVIEW,\"Q1: Compile error - Q1.java:3: error\nSubmission: Java file has no name/email header\"\n"
+                + "cat,G1,10,0,10,10,100.0,OK,\n";
+        String mixedRendered = ScoreTable.scoresTable(mixed);
+        check(mixedRendered.contains("#fef3c7") && mixedRendered.contains("#fecaca")
+                        && mixedRendered.indexOf("#fef3c7") < mixedRendered.indexOf("#fecaca"),
+                "naming flags are amber, and a compile error makes its row red even beside a naming flag");
+        check(ScoreTable.summary(mixed).equals("3 students · average 6.3 / 10 (63%) · 1 with errors · 1 to check"),
+                "the marks summary counts students, the average mark, and rows by urgency: " + ScoreTable.summary(mixed));
         check(ScoreTable.scoresTable("username,section,Q1 total,penalty,total,max,percent,status,flags\n"
                         + "2023-2024-amy.tan.2025,G1,9,0,9,10,90.0,OK,\n").contains(">amy.tan.2025<"),
                 "the marks table drops the academic-year prefix from usernames");
