@@ -3,9 +3,9 @@ package grader;
 import java.util.*;
 import csv.CsvCodec;
 import filesystem.FileTree;
-import grading.GradeStatus;
-import grading.ResultStore;
-import grading.StudentResult;
+import marking.GradeStatus;
+import marking.ResultStore;
+import marking.StudentResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -87,8 +87,7 @@ public final class PipelineWorkflowTest {
                     && e.gradeStatus().equals("TIMEOUT")), "grading interpretation retained separately from execution evidence");
             require(diagnostics.entries().stream().anyMatch(e -> e.student().equals("missing")
                     && e.executionStatus().equals("MISSING_SOURCE")), "skipped execution is represented honestly");
-            require(Files.isRegularFile(result.savedTo().resolve(DiagnosticsIO.CSV_FILE))
-                    && Files.isRegularFile(result.savedTo().resolve(DiagnosticsIO.TEXT_FILE))
+            require(Files.isRegularFile(result.savedTo().resolve(DiagnosticsIO.TEXT_FILE))
                     && Files.isRegularFile(result.savedTo().resolve(DiagnosticsIO.METADATA_FILE)), "all diagnostic report artifacts published");
 
             Path templateFile = fixture.root.resolve("template.csv");

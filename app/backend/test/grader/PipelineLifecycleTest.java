@@ -19,7 +19,7 @@ public final class PipelineLifecycleTest {
                 @Override public void progress(int done, int total, String message) {
                     if (current == PipelineStage.TESTING) { progress.add(done); }
                 }
-                @Override public void graded(grading.StudentResult result, int done, int total) {
+                @Override public void graded(marking.StudentResult result, int done, int total) {
                     PipelineFixture.require(students.add(result.username()), "duplicate student callback");
                     PipelineFixture.require(done == students.size() && total == 3, "student counters out of order");
                 }

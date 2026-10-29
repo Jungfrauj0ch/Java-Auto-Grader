@@ -40,7 +40,7 @@ public final class PipelineCancellationTest {
 
             AtomicBoolean compatibilityCancel = new AtomicBoolean();
             cancelled(() -> new GradingPipeline(f.config, null, PipelineFixture::passed, persistence).run(new PipelineListener() {
-                @Override public void graded(grading.StudentResult result, int done, int total) { compatibilityCancel.set(true); }
+                @Override public void graded(marking.StudentResult result, int done, int total) { compatibilityCancel.set(true); }
                 @Override public boolean isCancelled() { return compatibilityCancel.get(); }
             }));
             check(saves.get() == 0, "final tester cancellation reached persistence");

@@ -22,5 +22,11 @@ if [ ! -f "$javelit_jar" ]; then
     exit 1
 fi
 
+# Page-wide CSS (wider column, tighter spacing) kept next to App.java.
+head_file="$(dirname "$app_source")/compact-head.html"
+headers_option=""
+[ -f "$head_file" ] && headers_option="--headers-file=$head_file"
+
 sh compile.sh >/dev/null || { echo "Compilation failed. Run ./compile.sh to see the errors."; exit 1; }
-exec java "-Dautograder.classes=$app_classes" -jar "$javelit_jar" run "-cp=$app_classes" "$app_source" "$@"
+exec java "-Dautograder.classes=$app_classes" -jar "$javelit_jar" run "-cp=$app_classes" \
+    ${headers_option:+"$headers_option"} "$app_source" "$@"

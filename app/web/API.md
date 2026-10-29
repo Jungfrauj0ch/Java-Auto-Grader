@@ -45,10 +45,6 @@ what the browser hides is only a convenience.
 { "count": 7, "mean": 7.57, "median": 10, "min": 0, "max": 20, "stdDev": 7.01,
   "q1": 0.5, "q3": 11, "iqr": 10.5, "skewness": 0.37, "modes": [0, 10] }
 
-// HistogramView (percentages 0..100)
-{ "bins": [ { "label": "0-10", "start": 0, "end": 10, "count": 3, "expected": 1.8 } ],
-  "total": 7, "maxCount": 3, "maxExpected": 1.9 }
-
 // TestCaseStatView
 { "part": "Q2b", "number": 2, "label": "Q2b test 2", "description": "getTopStudent(...)",
   "attempts": 6, "passed": 1, "passRate": 0.17 }
@@ -77,8 +73,8 @@ what the browser hides is only a convenience.
 ## Endpoints
 
 Permission names are `rbac.Permission` values. "Scoped" means the response contains only
-students and sections inside the user's `rbac.AccessScope`; students the roster left
-`Unassigned` appear only for users covering every section.
+students and sections inside the user's `rbac.AccessScope`; students with an
+`Unassigned` section appear only for users covering every section.
 
 ### Public
 
@@ -97,7 +93,7 @@ students and sections inside the user's `rbac.AccessScope`; students the roster 
 | `GET /api/sections` | VIEW_SECTIONS | `{"courses": [{"code": "IS442", "sections": [{"id","title","course","professors": [{"username","displayName"}], "tas": [...], "students": 3 or null, "meanPercent": 55.0 or null}]}]}`. Staff see their scoped sections; a student sees only their own section. `students`/`meanPercent` come from the latest run and only for users with VIEW_CLASS_RESULTS. |
 | `GET /api/runs` | VIEW_RUNS | `{"runs": [{"runId","createdAt","students": n, "sections": [...], "source": "..." or null, "latest": bool}]}`, newest first. `source` only for all-sections users. A student gets only runs that contain them (`students` = 1, `sections` = their own). |
 | `GET /api/runs/{runId}` | VIEW_CLASS_RESULTS | `{"runId","createdAt","questions": [{"name","maxMarks"}], "parts": [{"name","question","maxMarks"}], "sections": [...visible], "students": [StudentRow]}` (scoped) |
-| `GET /api/runs/{runId}/analytics?section=G1` | VIEW_ANALYTICS | `{"section": "G1" or null, "students", "maxTotal", "passPercent", "passRate", "totals": StatsView, "percents": StatsView, "histogram": HistogramView, "questions": [ItemView], "parts": [ItemView], "hardestTests": [TestCaseStatView x5], "atRisk": [{"username","section","total","percent"}], "sections": [{"section","count","mean","median","stdDev"}], "statusTotals": {...}}`. Computed over the scoped students; `section` outside scope gives 403. `sections` lists only visible sections (percent statistics). |
+| `GET /api/runs/{runId}/analytics?section=G1` | VIEW_ANALYTICS | `{"section": "G1" or null, "students", "maxTotal", "passPercent", "passRate", "totals": StatsView, "percents": StatsView, "questions": [ItemView], "parts": [ItemView], "hardestTests": [TestCaseStatView x5], "atRisk": [{"username","section","total","percent"}], "sections": [{"section","count","mean","median","stdDev"}], "statusTotals": {...}}`. Computed over the scoped students; `section` outside scope gives 403. `sections` lists only visible sections (percent statistics). |
 | `GET /api/runs/{runId}/students/{username}` | VIEW_CLASS_RESULTS + student in scope | StudentDetail (below) |
 | `GET /api/runs/{runId}/students/{username}/raw/{part}` | VIEW_TEST_DETAILS + student in scope | `{"part","testerName","rawOutput"}` |
 | `GET /api/me/results` | VIEW_OWN_RESULT | `{"results": [{"runId","createdAt","student": StudentDetail, "class": {"students","meanPercent","medianPercent"}}]}`, newest first. No other student's data. |

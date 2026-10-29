@@ -1,5 +1,5 @@
 /**
- * #/overview: headline statistics for the selected run and section, the score distribution,
+ * #/overview: headline statistics for the selected run and section,
  * question difficulty, the hardest test cases, students below the pass mark and a comparison
  * of the visible sections.
  */
@@ -7,7 +7,7 @@ import { h, replace, fmtNum, fmtPct, fmtRate, isNum, plural, sameId } from '../d
 import { link } from '../router.js';
 import { state, can, teaches } from '../state.js';
 import { card, pageHeader, skeleton, emptyState, pill } from '../ui.js';
-import { histogramChart, barList, statusMix, meter } from '../charts.js';
+import { barList, statusMix, meter } from '../charts.js';
 import { getAnalytics, requireRun, runSubtitle, scopeLabel, sectionName, kpi, kpiRow } from './common.js';
 
 const TITLE = 'Class overview';
@@ -48,11 +48,8 @@ export async function render(ctx) {
     }
     replace(ctx.main, header,
         kpis(a),
-        h('div', { class: 'grid grid-wide-narrow' },
-            card({ title: 'Score distribution', subtitle: 'Percentage of total marks, with the fitted normal curve' },
-                histogramChart(a.histogram, a.percents, { caption: 'Distribution of percentages, ' + scopeLabel() })),
-            card({ title: 'Sub-question outcomes', subtitle: 'Every graded sub-question across ' + plural(a.students, 'student') },
-                statusMix(a.statusTotals))),
+        card({ title: 'Sub-question outcomes', subtitle: 'Every graded sub-question across ' + plural(a.students, 'student') },
+            statusMix(a.statusTotals)),
         h('div', { class: 'grid grid-2' },
             difficultyCard(a),
             hardestCard(a)),

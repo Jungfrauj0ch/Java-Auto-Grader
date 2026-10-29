@@ -76,6 +76,21 @@ public class ArrangementSelfTest {
                 "lower-case " + firstQuestion().toLowerCase() + " renamed to " + firstQuestion());
         check(!Files.exists(arranged.resolve("jiagu.wen.2025/__MACOSX")), "__MACOSX ignored");
 
+        Path incompleteSource = temp.resolve("incomplete-source");
+        Path incompleteQuestion = Files.createDirectories(incompleteSource.resolve(firstQuestion()));
+        Files.writeString(incompleteQuestion.resolve("notes.txt"), "A nonempty folder with no required source file");
+        Submission incomplete = new Submission("incomplete.student.2025", incompleteSource);
+        new FolderArranger(expected, placeholder).arrange(incompleteSource, temp.resolve("incomplete-arranged"), incomplete);
+        boolean missingFileReported = false;
+        for (Anomaly anomaly : incomplete.getAnomalies()) {
+            if (anomaly.type() == AnomalyType.MISSING_FILE && anomaly.detail().equals(firstFile())
+                    && !anomaly.autoFixed()) {
+                missingFileReported = true;
+                break;
+            }
+        }
+        check(missingFileReported, "arrangement reports required files missing from a nonempty question folder");
+
         System.out.println(failures == 0 ? "\nALL CHECKS PASSED" : "\n" + failures + " CHECK(S) FAILED");
         System.exit(failures == 0 ? 0 : 1);
     }

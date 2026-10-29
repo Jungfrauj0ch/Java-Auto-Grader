@@ -33,8 +33,9 @@ with Java 17. Run from the repository root:
 
 Open the local URL printed by Javelit, then:
 
-1. Grade uploaded submissions/testers, or choose an existing **Saved grading run**.
-2. Under **AI Review Assistant**, select **Class review**, **Student feedback** or **Test ideas**.
+1. Use **Run grading** to grade uploaded submissions/testers, or open **Past gradings**
+   and choose an existing **Saved grading run**.
+2. Open the **AI review** tab and select **Class review**, **Student feedback** or **Test ideas**.
    Student feedback requires selecting one exact username.
 3. Optionally enter assessment requirements and learning goals. This improves test ideas
    and avoids asking the model to guess the intended specification. Limit: 6,000 characters.

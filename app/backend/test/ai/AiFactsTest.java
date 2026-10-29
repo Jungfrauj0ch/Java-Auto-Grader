@@ -1,12 +1,12 @@
 package ai;
 
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.StudentResult;
-import grading.TestCaseResult;
-import grading.TestOutcome;
+import marking.GradeStatus;
+import marking.GradingRun;
+import marking.PartResult;
+import marking.QuestionResult;
+import marking.StudentResult;
+import marking.TestCaseResult;
+import marking.TestOutcome;
 import report.diagnostics.DiagnosticEntry;
 import report.diagnostics.RunDiagnostics;
 

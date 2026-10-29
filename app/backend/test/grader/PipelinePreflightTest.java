@@ -20,6 +20,9 @@ public final class PipelinePreflightTest {
             rejected(f.config.with("questions", ""), null, "questions");
             rejected(f.config.with("question.Q1", "../Q1a.java"), null, "question.Q1");
             rejected(f.config.with("grading.weight.Q1", "NaN"), null, "grading.weight.Q1");
+            for (String invalidPassPercent : List.of("-1", "101", "NaN", "Infinity", "fifty")) {
+                rejected(f.config.with("analytics.pass.percent", invalidPassPercent), null, "analytics.pass.percent");
+            }
             rejected(f.config.with("work.dir", PipelineFixture.path(f.submissions)), null, "overlaps");
             rejected(f.config.with("arranged.dir", PipelineFixture.path(f.root.resolve("work/subdir"))), null, "separate");
             Path blocked = Files.writeString(f.root.resolve("blocked"), "file");
@@ -47,17 +50,16 @@ public final class PipelinePreflightTest {
             PipelineFixture.require(!Files.exists(f.root.resolve("work")) && !Files.exists(f.root.resolve("arranged")), "preflight arranged students"); checks++;
             Files.writeString(duplicate, Files.readString(f.testers.resolve("Q1aTester.java")));
             AtomicInteger warnings = new AtomicInteger();
-            try (PreparedInputs prepared = PreparedInputs.prepare(f.config.with("roster.file", PipelineFixture.path(f.root.resolve("absent.csv"))),
-                    GraderSettings.from(f.config.with("roster.file", PipelineFixture.path(f.root.resolve("absent.csv")))), null,
+            try (PreparedInputs prepared = PreparedInputs.prepare(f.config, GraderSettings.from(f.config), null,
                     new PipelineListener() { @Override public void warn(String message) { warnings.incrementAndGet(); } })) {
                 PipelineFixture.require(prepared.scheme.allParts().size() == 1, "identical testers duplicated"); checks++;
-                PipelineFixture.require(warnings.get() == 2, "identical duplicate and missing roster warnings expected"); checks++;
+                PipelineFixture.require(warnings.get() == 1, "identical duplicate tester warning expected"); checks++;
             }
         }
-        canonicalAliases();
+        linkedPaths();
         System.out.println("PipelinePreflightTest: " + checks + " checks passed.");
     }
-    private static void canonicalAliases() throws Exception {
+    private static void linkedPaths() throws Exception {
         try (PipelineFixture f = new PipelineFixture()) {
             Path physical = Files.createDirectories(f.root.resolve("physical/child"));
             Path logical = Files.createDirectory(f.root.resolve("logical"));
@@ -65,9 +67,9 @@ public final class PipelinePreflightTest {
             directoryAlias(alias, physical);
             Path traversal = alias.resolve("..");
             Path actualParent = traversal.toRealPath();
-            PipelineFixture.require(Files.isSameFile(PreparedInputs.canonical(traversal), traversal),
-                    "canonical parent differs from the actual linked path"); checks++;
-            PipelineFixture.require(PreparedInputs.canonical(traversal.resolve("future-results"))
+            PipelineFixture.require(Files.isSameFile(PreparedInputs.resolveRealPath(traversal), traversal),
+                    "resolved parent differs from the actual linked path"); checks++;
+            PipelineFixture.require(PreparedInputs.resolveRealPath(traversal.resolve("future-results"))
                             .equals(actualParent.resolve("future-results")),
                     "nonexistent output resolves beneath a different linked parent"); checks++;
             rejected(f.config.with("submissions.dir", PipelineFixture.path(actualParent))

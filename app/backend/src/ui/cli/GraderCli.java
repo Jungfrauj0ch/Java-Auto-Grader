@@ -25,9 +25,9 @@ import ai.AiRequest;
 import ai.AiReviewService;
 import ai.AiTask;
 import config.AppConfig;
-import grading.GradingRun;
-import grading.ResultStore;
-import grading.StudentResult;
+import marking.GradingRun;
+import marking.ResultStore;
+import marking.StudentResult;
 import grader.GraderSettings;
 import grader.GradingPipeline;
 import grader.PipelineListener;
@@ -58,7 +58,7 @@ public final class GraderCli {
             "Commands:",
             "  menu                 Interactive menu (default when no command is given)",
             "  run                  Arrange, compile, test and grade every submission, then show the summary",
-            "  report               Class overview and score distribution for a saved run",
+            "  report               Class overview for a saved run",
             "  questions            Per-question difficulty, discrimination and hardest test cases",
             "  ranking              Students ranked by total, with percentile and z-score",
             "  student <username>   One student's marks, test by test",

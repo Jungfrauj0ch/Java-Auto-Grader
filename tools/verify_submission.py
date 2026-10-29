@@ -76,10 +76,13 @@ def main():
     if len(rows) != len(expected) or actual != expected or any(
             float(row["Calculated Final Grade Denominator"]) != 20 for row in rows):
         raise RuntimeError(f"Sample marks changed: {actual}")
-    for filename in ("scores.csv", "parts.csv", "tests.csv", "diagnostics.csv", "arrangement-report.csv"):
+    for filename in ("scores.csv", "arrangement-report.csv", "run.properties", "diagnostics.properties", "diagnostics.txt"):
         if not (scores[0].parent / filename).is_file():
             raise RuntimeError(f"Missing generated report: {filename}")
-    print(f"PASS: compiled all release Java, graded {len(rows)} samples, generated all five CSV reports.")
+    for filename in ("parts.csv", "tests.csv", "diagnostics.csv"):
+        if (scores[0].parent / filename).exists():
+            raise RuntimeError(f"Removed report was generated: {filename}")
+    print(f"PASS: compiled all release Java, graded {len(rows)} samples, generated scores and arrangement reports.")
     print(f"PASS: all {len(before)} sample input files unchanged.")
     print(f"Manual browser rehearsal still required: run the launcher inside {folder}")
 

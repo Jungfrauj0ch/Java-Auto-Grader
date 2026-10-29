@@ -11,12 +11,12 @@ import java.util.Map;
 import java.util.Optional;
 
 import analytics.Statistics;
-import grading.GradeStatus;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.StudentResult;
-import grading.TestCaseResult;
-import grading.TestOutcome;
+import marking.GradeStatus;
+import marking.PartResult;
+import marking.QuestionResult;
+import marking.StudentResult;
+import marking.TestCaseResult;
+import marking.TestOutcome;
 import report.diagnostics.DiagnosticEntry;
 
 /** The hand-written JSON writer and parser, and the views that must not leak answer-key fields. */

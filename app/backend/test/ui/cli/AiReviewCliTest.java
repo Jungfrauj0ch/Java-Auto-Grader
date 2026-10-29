@@ -1,11 +1,11 @@
 package ui.cli;
 
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.ResultStore;
-import grading.StudentResult;
+import marking.GradeStatus;
+import marking.GradingRun;
+import marking.PartResult;
+import marking.QuestionResult;
+import marking.ResultStore;
+import marking.StudentResult;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;

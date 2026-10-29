@@ -24,9 +24,9 @@ public class ProcessTestExecutor implements TestExecutor {
     private final ProcessRunner testRunner;
     private final Duration compileTimeout;
 
-    public ProcessTestExecutor(Duration runTimeout, Duration compileTimeout, int maxOutputBytes) {
-        this.compileRunner = new ProcessRunner(compileTimeout, maxOutputBytes);
-        this.testRunner = new ProcessRunner(runTimeout, maxOutputBytes);
+    public ProcessTestExecutor(Duration runTimeout, Duration compileTimeout) {
+        this.compileRunner = new ProcessRunner(compileTimeout);
+        this.testRunner = new ProcessRunner(runTimeout);
         this.compileTimeout = compileTimeout;
     }
 

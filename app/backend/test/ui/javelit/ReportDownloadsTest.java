@@ -44,10 +44,10 @@ public final class ReportDownloadsTest {
         Path run = Files.createDirectory(root.resolve("large-run"));
         Files.writeString(run.resolve("run.properties"), "storage.version=3\n");
         String content = "username,detail\r\n" + "amy,large report entry\r\n".repeat(110000);
-        Path file = Files.writeString(run.resolve("diagnostics.csv"), content);
+        Path file = Files.writeString(run.resolve("scores.csv"), content);
         byte[] original = Files.readAllBytes(file);
         check(original.length > ReportFiles.PREVIEW_BYTES, "fixture exceeds the old download limit");
-        ReportFiles.Report report = report(ReportFiles.list(run), "diagnostics.csv");
+        ReportFiles.Report report = ReportFiles.scores(run);
         check(report.available() && !report.previewAvailable() && report.content().isEmpty()
                 && report.previewNotice().contains("Download the complete report"),
                 "large report is downloadable without keeping its full text as a preview");
@@ -56,7 +56,7 @@ public final class ReportDownloadsTest {
         HttpResponse<byte[]> response = get(uri(link));
         check(response.statusCode() == 200 && Arrays.equals(response.body(), original),
                 "HTTP download streams every byte of a report larger than 2 MiB");
-        check(response.headers().firstValue("Content-Disposition").orElse("").contains("diagnostics.csv")
+        check(response.headers().firstValue("Content-Disposition").orElse("").contains("scores.csv")
                 && response.headers().firstValue("Cache-Control").orElse("").equals("no-store"),
                 "download has its filename and prevents browser cache reuse");
         check(Arrays.equals(Files.readAllBytes(file), original), "download leaves source bytes unchanged");
@@ -80,7 +80,7 @@ public final class ReportDownloadsTest {
         Path scores = Files.writeString(run.resolve("scores.csv"), source);
         byte[] original = Files.readAllBytes(scores);
         check(original.length > ReportFiles.PREVIEW_BYTES, "legacy fixture exceeds preview limit");
-        ReportFiles.Report report = report(ReportFiles.list(run), "scores.csv");
+        ReportFiles.Report report = ReportFiles.scores(run);
         check(report.available() && report.omitSections() && !report.previewAvailable(),
                 "large legacy scores are downloadable with section projection");
         HttpResponse<byte[]> response = get(uri(downloads.fileLink(report)));
@@ -164,15 +164,11 @@ public final class ReportDownloadsTest {
         Path scores = folder.resolve("scores.csv");
         for (String row : List.of("amy,G1,\"unterminated", "am\"y,G1,9", "\"amy\"text,G1,9", "amy,G1")) {
             Files.writeString(scores, "username,section,total\n" + row);
-            check(!report(ReportFiles.list(folder), "scores.csv").available(),
+            check(!ReportFiles.scores(folder).available(),
                     "invalid legacy scores are rejected before a streaming export is offered");
         }
         Files.writeString(scores, "\uFEFF");
-        check(ReportFiles.list(folder).size() == 5, "BOM-only scores do not prevent discovery of other reports");
-    }
-
-    private static ReportFiles.Report report(List<ReportFiles.Report> reports, String filename) {
-        return reports.stream().filter(value -> value.filename().equals(filename)).findFirst().orElseThrow();
+        check(ReportFiles.scores(folder).available(), "BOM-only scores are handled without supporting-report discovery");
     }
 
     private static URI uri(String anchor) {

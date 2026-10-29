@@ -15,9 +15,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import grading.GradingRun;
-import grading.ResultStore;
-import grading.StudentResult;
+import marking.GradingRun;
+import marking.ResultStore;
+import marking.StudentResult;
 import report.diagnostics.RunDiagnostics;
 
 /**

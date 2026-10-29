@@ -135,12 +135,12 @@ Do not include `T2.zip` in this exercise: it is a separate local test input and 
 add another student entry. The expected marks above come from deterministic sample
 grading, not from an AI response.
 
-1. Under **Student Submissions**, choose `groq-demo-submissions`.
-2. Under **Tester Files**, choose `data/Tester-Files`.
-3. Turn **Check for plagiarism** off for this focused AI exercise, then click
+1. Open **Run grading**. Under **Step 1: Student submissions**, choose `groq-demo-submissions`.
+2. Under **Step 2: Tester files**, choose `data/Tester-Files`.
+3. Turn **Check plagiarism** off for this focused AI exercise, then click
    **Run Batch Grading**. Confirm the six totals above.
-4. Under **CSV reports**, download `scores.csv` as the before-generation copy.
-5. Under **AI Review Assistant**, set **Review type** to **Student feedback** and
+4. In **Marks & downloads**, under **CSV reports**, download `scores.csv` as the before-generation copy.
+5. Open the **AI review** tab, set **Review type** to **Student feedback** and
    **Student** to `jing.lim.2021`. Leave **Assessment context (optional)** empty.
 6. Click **Preview AI input**. Confirm the provider is Groq and the model matches your
    chosen profile (`openai/gpt-oss-120b` above), the key is configured,

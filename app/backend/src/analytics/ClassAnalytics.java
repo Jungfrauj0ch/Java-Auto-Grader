@@ -2,12 +2,11 @@ package analytics;
 
 import java.util.*;
 import java.util.function.*;
+import marking.*;
 
-import grading.*;
-
-/*
- * Class-wide analytics for a set of graded students: summary statistics, score
- * distribution with a bell curve, per-question difficulty and discrimination,
+/**
+ * Class-wide analytics for a set of graded students: summary statistics,
+ * per-question difficulty and discrimination,
  * the hardest test cases, rankings, and section comparison.
  */
 public final class ClassAnalytics {
@@ -23,11 +22,10 @@ public final class ClassAnalytics {
     };
 
     /*
-     * histogramBins: number of bins between 0% and 100%
      * passPercent: percentage at or above which a student counts as passing
      */
-    public record Settings(int histogramBins, double passPercent) {
-        public static final Settings DEFAULT = new Settings(10, 50);
+    public record Settings(double passPercent) {
+        public static final Settings DEFAULT = new Settings(50);
     }
 
     private final String section;
@@ -35,7 +33,6 @@ public final class ClassAnalytics {
     private final List<StudentResult> students;
     private final Statistics totals;
     private final Statistics percents;
-    private final Histogram histogram;
     private final List<ItemAnalytics> questions;
     private final List<ItemAnalytics> parts;
     private final List<StudentStanding> standings;
@@ -54,8 +51,6 @@ public final class ClassAnalytics {
         }
         this.totals = Statistics.of(totalMarks);
         this.percents = Statistics.of(percentages);
-        this.histogram = Histogram.of(percentages,
-                0, 100, settings.histogramBins());
         this.parts = partItems(students);
         this.questions = questionItems(students, parts);
         this.standings = standings(students, totals);
@@ -133,11 +128,6 @@ public final class ClassAnalytics {
         return percents;
     }
 
-    /* Distribution of percentages with expected bell-curve counts. */
-    public Histogram histogram() {
-        return histogram;
-    }
-
     public List<ItemAnalytics> questions() {
         return questions;
     }
@@ -183,17 +173,6 @@ public final class ClassAnalytics {
                 return Double.compare(first.student().percent(), second.student().percent());
             }
         });
-        return List.copyOf(selected);
-    }
-
-    /* Students more than two standard deviations from the mean. */
-    public List<StudentStanding> outliers() {
-        List<StudentStanding> selected = new ArrayList<>();
-        for (StudentStanding standing : standings) {
-            if (Math.abs(standing.zScore()) > 2) {
-                selected.add(standing);
-            }
-        }
         return List.copyOf(selected);
     }
 

@@ -6,58 +6,66 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
-/** Saved report discovery and bounded previews. Downloads always use the complete file.
- * AI-assisted with Codex; legacy section removal preserves raw CSV values and source files.
+/**
+ * Saved scores and bounded text previews. Downloads always use the
+ * complete file.
+ * AI-assisted with Codex; legacy section removal preserves raw CSV values and
+ * source files.
  */
 public final class ReportFiles {
     public static final int PREVIEW_BYTES = 2 * 1024 * 1024;
-    private static final List<String> NAMES = List.of(
-            "scores.csv", "diagnostics.csv", "parts.csv", "tests.csv", "arrangement-report.csv");
-    private static final List<String> DESCRIPTIONS = List.of(
-            "Marks and totals, including penalties", "Anomalies and errors across the grading run",
-            "Marks and status for each question part", "Individual test outcomes, expected and actual output",
-            "Submission structure and automatic corrections");
+    private ReportFiles() {
+    }
 
-    private ReportFiles() { }
-
-    public record Report(String filename, String description, Path file, String content,
+    /**
+     * A saved report with independent availability, preview and download metadata.
+     */
+    public record Report(String filename, Path file, String content,
             String error, String previewNotice, boolean omitSections) {
-        public boolean available() { return error.isEmpty(); }
-        public boolean previewAvailable() { return available() && previewNotice.isEmpty(); }
-    }
-
-    public static List<Report> list(Path run) {
-        List<Report> reports = new ArrayList<>();
-        for (int i = 0; i < NAMES.size(); i++) {
-            String name = NAMES.get(i);
-            Path file = run.resolve(name).toAbsolutePath().normalize();
-            try {
-                requireFile(file);
-                boolean omit = name.equals("scores.csv") && hasSections(file);
-                // Validate old CSV before offering an export, without loading the entire run in memory.
-                if (omit) { copyScores(file, OutputStream.nullOutputStream()); }
-                boolean large = Files.size(file) > PREVIEW_BYTES;
-                String preview = "";
-                if (!large) {
-                    if (omit) {
-                        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-                        copyScores(file, bytes);
-                        preview = bytes.toString(StandardCharsets.UTF_8);
-                    } else {
-                        preview = readBounded(file);
-                    }
-                }
-                reports.add(new Report(name, DESCRIPTIONS.get(i), file, preview, "",
-                        large ? "Preview exceeds 2 MiB. Download the complete report to view all rows." : "", omit));
-            } catch (IOException | IllegalArgumentException e) {
-                String message = Files.notExists(file) ? missingMessage(run, name)
-                        : "Could not read this report: " + e.getMessage();
-                reports.add(new Report(name, DESCRIPTIONS.get(i), file, "", message, "", false));
-            }
+        public boolean available() {
+            return error.isEmpty();
         }
-        return List.copyOf(reports);
+
+        public boolean previewAvailable() {
+            return available() && previewNotice.isEmpty();
+        }
     }
 
+    /** Describes the scores report, including an unavailable file or a bounded preview. */
+    public static Report scores(Path run) {
+        Path file = run.resolve("scores.csv").toAbsolutePath().normalize();
+        try {
+            requireFile(file);
+            boolean omitSections = hasSections(file);
+            if (omitSections) {
+                // Validate legacy CSV before offering a projected download.
+                copyScores(file, OutputStream.nullOutputStream());
+            }
+            boolean exceedsPreviewLimit = Files.size(file) > PREVIEW_BYTES;
+            String preview = "";
+            if (!exceedsPreviewLimit) {
+                if (omitSections) {
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    copyScores(file, bytes);
+                    preview = bytes.toString(StandardCharsets.UTF_8);
+                } else {
+                    preview = readBounded(file);
+                }
+            }
+            String previewNotice = exceedsPreviewLimit
+                    ? "Preview exceeds 2 MiB. Download the complete report to view all rows." : "";
+            return new Report("scores.csv", file, preview, "", previewNotice, omitSections);
+        } catch (IOException | IllegalArgumentException e) {
+            String message = Files.notExists(file)
+                    ? "Expected scores.csv is missing from this saved run. Restore the report or grade again."
+                    : "Could not read this report: " + e.getMessage();
+            return new Report("scores.csv", file, "", message, "", false);
+        }
+    }
+
+    /**
+     * Reads a complete bounded preview; oversized files must be downloaded instead.
+     */
     public static String readBounded(Path file) throws IOException {
         requireFile(file);
         try (InputStream input = Files.newInputStream(file)) {
@@ -69,6 +77,9 @@ public final class ReportFiles {
         }
     }
 
+    /**
+     * Requires a readable regular file without following a symbolic-link report.
+     */
     public static void requireFile(Path file) throws IOException {
         if (Files.isSymbolicLink(file) || !Files.isRegularFile(file) || !Files.isReadable(file)) {
             throw new IOException("Report is not a readable regular file: " + file.getFileName());
@@ -83,20 +94,29 @@ public final class ReportFiles {
         }
     }
 
-    /** Streams a legacy scoresheet with its section column omitted; never changes the original. */
+    /**
+     * Streams a legacy scoresheet with its section column omitted; never changes
+     * the original.
+     */
     public static void copyScores(Path file, OutputStream output) throws IOException {
         try (PushbackReader reader = reader(file)) {
             String first = readRecord(reader);
-            if (first == null) { return; }
+            if (first == null) {
+                return;
+            }
             List<List<String>> firstRows = CsvCodec.parse(first);
-            if (firstRows.isEmpty()) { return; }
+            if (firstRows.isEmpty()) {
+                return;
+            }
             List<String> header = firstRows.get(0);
             if (!header.contains("section")) {
                 Files.copy(file, output);
                 return;
             }
             Writer writer = new BufferedWriter(new OutputStreamWriter(output, StandardCharsets.UTF_8));
-            if (first.startsWith("\uFEFF")) { writer.write('\uFEFF'); }
+            if (first.startsWith("\uFEFF")) {
+                writer.write('\uFEFF');
+            }
             String record = first;
             while (record != null) {
                 List<String> row = CsvCodec.parse(record).get(0);
@@ -105,7 +125,9 @@ public final class ReportFiles {
                 }
                 List<String> projected = new ArrayList<>();
                 for (int i = 0; i < header.size(); i++) {
-                    if (!header.get(i).equals("section")) { projected.add(row.get(i)); }
+                    if (!header.get(i).equals("section")) {
+                        projected.add(row.get(i));
+                    }
                 }
                 writer.write(CsvCodec.row(projected));
                 writer.write("\r\n");
@@ -121,7 +143,8 @@ public final class ReportFiles {
         return new PushbackReader(Files.newBufferedReader(file, StandardCharsets.UTF_8), 1);
     }
 
-    // Record boundaries are outside quoted fields; CsvCodec checks field syntax afterward.
+    // Record boundaries are outside quoted fields; CsvCodec checks field syntax
+    // afterward.
     private static String readRecord(PushbackReader reader) throws IOException {
         StringBuilder record = new StringBuilder();
         boolean quoted = false;
@@ -129,12 +152,17 @@ public final class ReportFiles {
         while ((value = reader.read()) != -1) {
             char c = (char) value;
             record.append(c);
-            if (c == '"') { quoted = !quoted; }
+            if (c == '"') {
+                quoted = !quoted;
+            }
             if (!quoted && (c == '\n' || c == '\r')) {
                 if (c == '\r') {
                     int next = reader.read();
-                    if (next == '\n') { record.append('\n'); }
-                    else if (next != -1) { reader.unread(next); }
+                    if (next == '\n') {
+                        record.append('\n');
+                    } else if (next != -1) {
+                        reader.unread(next);
+                    }
                 }
                 break;
             }
@@ -142,25 +170,4 @@ public final class ReportFiles {
         return record.length() == 0 ? null : record.toString();
     }
 
-    private static String missingMessage(Path run, String name) {
-        Properties meta = new Properties();
-        try (Reader reader = Files.newBufferedReader(run.resolve("run.properties"), StandardCharsets.UTF_8)) {
-            meta.load(reader);
-        } catch (IOException | IllegalArgumentException e) {
-            return "File is missing. The saved run's metadata could not be read.";
-        }
-        String version = meta.getProperty("storage.version", "");
-        if (!version.isEmpty() && !version.equals("2") && !version.equals("3")) {
-            return "File is missing and the saved-run format is not recognised. Check the run or grade again.";
-        }
-        boolean expected = switch (name) {
-            case "scores.csv", "parts.csv" -> true;
-            case "tests.csv" -> version.equals("2") || version.equals("3");
-            case "diagnostics.csv" -> version.equals("3") || meta.containsKey("diagnostics.csv");
-            case "arrangement-report.csv" -> meta.containsKey("arrangement.report");
-            default -> false;
-        };
-        return expected ? "Expected report is missing from this saved run. Restore the report or grade again."
-                : "This report was not recorded for this run. Grade again to generate it.";
-    }
 }

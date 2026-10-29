@@ -1,0 +1,38 @@
+package marking;
+
+import java.util.*;
+
+/**
+ * Marks for one question, the weighted sum of its parts (Q1 = Q1a + Q1b).
+ *
+ * question: question name
+ * weight: multiplier applied to every part, 1 unless configured
+ * parts: sub-question results in tester order
+ */
+public record QuestionResult(String question, double weight, List<PartResult> parts) {
+
+    public QuestionResult {
+        parts = List.copyOf(parts);
+    }
+
+    public double awarded() {
+        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
+        for (PartResult part : parts) {
+            marks.accept(part.awarded());
+        }
+        return MarkMath.round(marks.getSum() * weight);
+    }
+
+    public double maxMarks() {
+        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
+        for (PartResult part : parts) {
+            marks.accept(part.maxMarks());
+        }
+        return MarkMath.round(marks.getSum() * weight);
+    }
+
+    public double fraction() {
+        double max = maxMarks();
+        return max > 0 ? awarded() / max : 0;
+    }
+}

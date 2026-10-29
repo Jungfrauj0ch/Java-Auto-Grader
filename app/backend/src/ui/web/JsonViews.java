@@ -6,15 +6,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
-import analytics.Histogram;
 import analytics.ItemAnalytics;
 import analytics.Statistics;
 import analytics.TestCaseStat;
-import grading.GradeStatus;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.StudentResult;
-import grading.TestCaseResult;
+import marking.GradeStatus;
+import marking.PartResult;
+import marking.QuestionResult;
+import marking.StudentResult;
+import marking.TestCaseResult;
 import rbac.AuditLog;
 import rbac.CourseSection;
 import rbac.Role;
@@ -67,24 +66,6 @@ final class JsonViews {
                 .put("iqr", stats.iqr())
                 .put("skewness", stats.skewness())
                 .put("modes", stats.modes());
-    }
-
-    /** HistogramView: one entry per bin of percentages. */
-    static Json.Obj histogram(Histogram histogram) {
-        List<Json.Obj> bins = new ArrayList<>();
-        for (int i = 0; i < histogram.bins(); i++) {
-            bins.add(Json.obj()
-                    .put("label", histogram.label(i))
-                    .put("start", histogram.binStart(i))
-                    .put("end", histogram.binEnd(i))
-                    .put("count", histogram.count(i))
-                    .put("expected", histogram.expected(i)));
-        }
-        return Json.obj()
-                .put("bins", bins)
-                .put("total", histogram.total())
-                .put("maxCount", histogram.maxCount())
-                .put("maxExpected", histogram.maxExpected());
     }
 
     static Json.Obj testCaseStat(TestCaseStat stat) {

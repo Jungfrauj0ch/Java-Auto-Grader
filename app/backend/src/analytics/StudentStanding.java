@@ -1,6 +1,6 @@
 package analytics;
 
-import grading.StudentResult;
+import marking.StudentResult;
 
 /*
  * Where one student sits in the class.

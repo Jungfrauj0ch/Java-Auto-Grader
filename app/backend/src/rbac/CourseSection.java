@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 /**
  * One class section of a course, e.g. IS442 section G1.
  *
- * @param id     section id exactly as the roster assigns it to students (e.g. {@code G1});
+ * @param id     section id matching the saved student sections (e.g. {@code G1});
  *               unique across the catalogue, compared ignoring case
  * @param course course code the section belongs to (e.g. {@code IS442})
  * @param title  human-readable label, e.g. "G1 - Tuesday 12:00"

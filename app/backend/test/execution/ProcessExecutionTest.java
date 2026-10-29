@@ -9,6 +9,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.*;
 
 import model.ExecutionStatus;
+import model.ProcessEvidence;
 
 /** AI-assisted with Codex: real subprocess checks for the shared execution adapter. */
 public final class ProcessExecutionTest {
@@ -37,18 +38,28 @@ public final class ProcessExecutionTest {
     private static void runner(Path root) throws Exception {
         check(!new ExecutionResult(0, "", "", false, 1).outputTruncated(),
                 "original five-argument result constructor remains compatible");
-        var regular = new ProcessRunner(Duration.ofSeconds(10), 4096).run(command("streams"), root);
+        var regular = new ProcessRunner(Duration.ofSeconds(10)).run(command("streams"), root);
         check(regular.succeeded(), "regular subprocess completes");
         check(regular.stdout().equals("stdout:-1"), "stdout is captured and stdin is closed");
         check(regular.stderr().equals("stderr"), "stderr remains separate");
         check(!regular.outputTruncated(), "small output is complete");
-        var noisy = new ProcessRunner(Duration.ofSeconds(10), 4096).run(command("spam"), root);
-        check(noisy.succeeded(), "draining continues beyond limit without blocking the child");
-        check(noisy.stdout().length() == 4096 && noisy.stderr().length() == 4096,
-                "both streams retain only the configured prefix");
-        check(noisy.outputTruncated(), "truncation is explicitly reported");
+        AtomicReference<String> noisyOutcome = new AtomicReference<>();
+        AtomicReference<ExecutionResult> noisyEvidence = new AtomicReference<>();
+        var noisy = new ProcessRunner(Duration.ofSeconds(10)).run(command("spam"), root, (outcome, evidence) -> {
+            noisyOutcome.set(outcome);
+            noisyEvidence.set(evidence);
+        });
+        check(noisy.succeeded(), "large output does not block the child");
+        check(noisy.stdout().getBytes(StandardCharsets.UTF_8).length == 1_000_000
+                        && noisy.stderr().getBytes(StandardCharsets.UTF_8).length == 1_000_000,
+                "each stream is capped independently at one million captured bytes");
+        check(noisy.stdout().equals("a".repeat(1_000_000)) && noisy.stderr().equals("b".repeat(1_000_000)),
+                "bounded capture preserves the start of both streams");
+        check(noisy.outputTruncated(), "discarded output is disclosed to grading");
+        check(ProcessEvidence.COMPLETED.equals(noisyOutcome.get()) && noisyEvidence.get().outputTruncated(),
+                "ordinary truncation reaches diagnostics as a completed process, not a cleanup failure");
         try {
-            new ProcessRunner(Duration.ofSeconds(1), 4096).run(
+            new ProcessRunner(Duration.ofSeconds(1)).run(
                     List.of(root.resolve("missing-executable").toString()), root);
             throw new AssertionError("launch infrastructure failure must abort rather than produce student marks");
         } catch (IllegalStateException expected) {
@@ -58,7 +69,7 @@ public final class ProcessExecutionTest {
 
         Path parentPid = root.resolve("timeout-parent.pid");
         Path childPid = root.resolve("timeout-child.pid");
-        var timeout = new ProcessRunner(Duration.ofSeconds(2), 4096)
+        var timeout = new ProcessRunner(Duration.ofSeconds(2))
                 .run(command("tree", parentPid.toString(), childPid.toString()), root);
         check(timeout.timedOut() && timeout.exitCode() == -1, "deadline stops a process tree");
         check(timeout.stdout().contains("Passed"), "timeout preserves completed partial output");
@@ -67,7 +78,7 @@ public final class ProcessExecutionTest {
         Path orphanParent = root.resolve("short-parent.pid");
         Path orphanChild = root.resolve("short-child.pid");
         long start = System.nanoTime();
-        var shortParent = new ProcessRunner(Duration.ofSeconds(5), 4096)
+        var shortParent = new ProcessRunner(Duration.ofSeconds(5))
                 .run(command("short-tree", orphanParent.toString(), orphanChild.toString()), root);
         check(shortParent.succeeded(), "short-lived parent can finish with inherited-output descendants");
         check(Duration.ofNanos(System.nanoTime() - start).toSeconds() < 10,
@@ -83,7 +94,7 @@ public final class ProcessExecutionTest {
         AtomicBoolean interruptPreserved = new AtomicBoolean();
         Thread worker = new Thread(() -> {
             try {
-                new ProcessRunner(Duration.ofSeconds(45), 4096)
+                new ProcessRunner(Duration.ofSeconds(45))
                         .run(command("tree", parentPid.toString(), childPid.toString()), root);
             } catch (Throwable e) {
                 failure.set(e);
@@ -109,7 +120,7 @@ public final class ProcessExecutionTest {
         Files.writeString(question.resolve("payload.txt"), "fixture-data", StandardCharsets.UTF_8);
         Files.writeString(question.resolve("Unrelated.java"), "this is deliberately invalid java");
         writeTester(tester, "System.out.println(java.nio.file.Files.readString(java.nio.file.Path.of(\"payload.txt\")));");
-        ProcessTestExecutor executor = new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofSeconds(30), 4096);
+        ProcessTestExecutor executor = new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofSeconds(30));
         var normal = executor.execute("student", question, tester);
         check(normal.status() == ExecutionStatus.COMPLETED, "tester compiles independently of unrelated sources");
         check(normal.stdout().strip().equals("fixture-data"), "tester resolves data files inside its sandbox");
@@ -128,7 +139,7 @@ public final class ProcessExecutionTest {
         check(!bad.compilerOutput().contains("autograder-"), "compiler diagnostics omit scratch path");
 
         writeTester(tester, "System.out.print(\"unexpected run\");");
-        var compileTimeout = new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofNanos(1), 4096)
+        var compileTimeout = new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofNanos(1))
                 .execute("student", question, tester);
         check(compileTimeout.status() == ExecutionStatus.COMPILE_ERROR
                         && compileTimeout.compilerOutput().contains("javac did not finish"),
@@ -136,18 +147,18 @@ public final class ProcessExecutionTest {
         check(compileTimeout.stdout().isEmpty(), "tester never starts after compilation times out");
 
         writeTester(tester, "System.out.print(\"x\".repeat(20000)); System.err.print(\"y\".repeat(20000));");
-        var truncated = executor.execute("student", question, tester);
-        check(truncated.status() == ExecutionStatus.COMPLETED && truncated.outputTruncated(),
-                "adapter exposes shared runner truncation to the grading result");
-        check(truncated.stdout().length() == 4096 && truncated.stderr().length() == 4096,
-                "adapter honors output limit for both streams");
+        var largeOutput = executor.execute("student", question, tester);
+        check(largeOutput.status() == ExecutionStatus.COMPLETED && !largeOutput.outputTruncated(),
+                "adapter reports complete tester output");
+        check(largeOutput.stdout().equals("x".repeat(20000)) && largeOutput.stderr().equals("y".repeat(20000)),
+                "adapter retains all output from both streams");
 
         Path runtimePid = root.resolve("tester-timeout.pid");
         Path sandboxMarker = root.resolve("tester-sandbox.txt");
         writeTester(tester, marker(runtimePid, "Long.toString(ProcessHandle.current().pid())")
                 + marker(sandboxMarker, "System.getProperty(\"user.dir\")")
                 + "System.out.println(\"Passed\"); System.out.flush(); Thread.sleep(60000);");
-        var timeout = new ProcessTestExecutor(Duration.ofSeconds(1), Duration.ofSeconds(30), 4096)
+        var timeout = new ProcessTestExecutor(Duration.ofSeconds(1), Duration.ofSeconds(30))
                 .execute("student", question, tester);
         check(timeout.status() == ExecutionStatus.TIMEOUT && timeout.stdout().contains("Passed"),
                 "adapter preserves timeout partial output for P5 grading");
@@ -160,7 +171,7 @@ public final class ProcessExecutionTest {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Thread worker = new Thread(() -> {
             try {
-                new ProcessTestExecutor(Duration.ofSeconds(45), Duration.ofSeconds(30), 4096)
+                new ProcessTestExecutor(Duration.ofSeconds(45), Duration.ofSeconds(30))
                         .execute("student", question, tester);
             } catch (Throwable e) {
                 failure.set(e);
@@ -206,7 +217,7 @@ public final class ProcessExecutionTest {
                 System.err.print("stderr");
             }
             case "spam" -> {
-                for (int i = 0; i < 100; i++) {
+                for (int i = 0; i < 512; i++) {
                     System.out.print("a".repeat(4096));
                     System.err.print("b".repeat(4096));
                 }

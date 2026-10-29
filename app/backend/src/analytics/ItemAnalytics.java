@@ -2,7 +2,7 @@ package analytics;
 
 
 import java.util.*;
-import grading.GradeStatus;
+import marking.GradeStatus;
 
 /*
  * Class performance on one question or sub-question.

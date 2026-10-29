@@ -34,8 +34,12 @@ if not exist "%JAVELIT_JAR%" (
 call "%~dp0compile.bat"
 if errorlevel 1 exit /b %errorlevel%
 
+rem Page-wide CSS (wider column, tighter spacing) kept next to App.java.
+set "HEADERS_OPTION="
+for %%d in ("%APP_SOURCE%") do if exist "%%~dpdcompact-head.html" set "HEADERS_OPTION=--headers-file="%%~dpdcompact-head.html""
+
 rem Start the Javelit web interface.
-java -Dautograder.classes="%APP_CLASSES%" -jar "%JAVELIT_JAR%" run -cp="%APP_CLASSES%" "%APP_SOURCE%" %*
+java -Dautograder.classes="%APP_CLASSES%" -jar "%JAVELIT_JAR%" run -cp="%APP_CLASSES%" %HEADERS_OPTION% "%APP_SOURCE%" %*
 exit /b %errorlevel%
 
 :unsupportedJava

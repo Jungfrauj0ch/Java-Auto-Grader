@@ -15,8 +15,7 @@ import csv.CsvCodec;
 /**
  * The course sections known to the system, read from {@code sections.csv}
  * ({@code section,course,title}; rows whose first cell starts with {@code #} are comments).
- * Section ids must match the section names the roster assigns to students, because
- * saved runs record each student's section by that name.
+ * Section ids match the section names recorded for students in older saved runs.
  */
 public final class SectionDirectory {
 

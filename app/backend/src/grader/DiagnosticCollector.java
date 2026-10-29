@@ -2,7 +2,7 @@
 package grader;
 
 import java.util.*;
-import grading.*;
+import marking.*;
 import model.*;
 import report.diagnostics.*;
 import report.diagnostics.DiagnosticEntry.Severity;
@@ -12,10 +12,10 @@ import java.time.Instant;
 
 final class DiagnosticCollector {
 
-    private static final int MAX_TRACE_LENGTH = 131072;
+    private static final int MAX_STACK_TRACE_CHARACTERS = 131072;
 
     private final String attemptId = UUID.randomUUID().toString();
-    private final Instant started = Instant.now();
+    private final Instant startedAt = Instant.now();
     private final String source;
     private final List<DiagnosticEntry> entries = new ArrayList<>();
 
@@ -32,26 +32,13 @@ final class DiagnosticCollector {
     }
 
     void message(String stage, String code, Severity severity, String message) {
-        add(DiagnosticEntry.builder(stage, code, severity)
-                .detail(message)
-                .build());
+        add(DiagnosticEntry.message(stage, code, severity, message));
     }
 
     void arranged(Submission submission) {
         String student = submission.getUsername();
         String sourceFile = submission.getSourceFile().getFileName().toString();
-        List<Anomaly> anomalies = submission.getAnomalies();
-
-        if (anomalies.isEmpty()) {
-            add(DiagnosticEntry.builder("ARRANGING", "ARRANGEMENT_OK", Severity.INFO)
-                    .student(student)
-                    .source(sourceFile)
-                    .detail("No arrangement anomalies")
-                    .build());
-            return;
-        }
-
-        for (Anomaly anomaly : anomalies) {
+        for (Anomaly anomaly : submission.getAnomalies()) {
             add(DiagnosticEntry.builder(
                     "ARRANGING",
                     anomaly.type().name(),
@@ -64,24 +51,18 @@ final class DiagnosticCollector {
         }
     }
 
-    void executed(ExecutionResult result, TesterInfo spec) {
+    void executed(ExecutionResult result, TesterInfo tester) {
         boolean completed = result.status() == ExecutionStatus.COMPLETED;
-
         DiagnosticEntry.Builder entry = DiagnosticEntry.builder(
                 "TESTING",
                 "EXECUTION_RESULT",
                 completed ? Severity.INFO : Severity.ERROR)
                 .student(result.username())
-                .question(spec.question())
-                .part(spec.part())
-                .tester(spec.testerName())
+                .tester(tester.testerName())
                 .executionStatus(result.status().name())
                 .exitCode(result.exitCode())
                 .durationMillis(result.durationMillis())
-                .outputTruncated(result.outputTruncated())
-                .detail(result.evidence().isEmpty()
-                        ? "Captured tester result; individual phase metadata unavailable from this executor"
-                        : "Captured tester result; original output is retained in the compiler and execution phase records");
+                .outputTruncated(result.outputTruncated());
 
         if (result.evidence().isEmpty()) {
             entry.evidence("stdout", result.stdout())
@@ -92,45 +73,63 @@ final class DiagnosticCollector {
         add(entry.build());
     }
 
-    void phase(String student, TesterInfo spec, ProcessEvidence evidence) {
-        Severity severity = evidence.outcome().equals(ProcessEvidence.COMPLETED) ? Severity.INFO : Severity.ERROR;
-        if (evidence.outcome().equals(ProcessEvidence.CANCELLED)) { severity = Severity.INFO; }
-        if (severity == Severity.INFO && evidence.outputTruncated()) { severity = Severity.WARNING; }
+    void phase(String student, TesterInfo tester, ProcessEvidence evidence) {
+        boolean completed = evidence.outcome().equals(ProcessEvidence.COMPLETED);
+        boolean cancelled = evidence.outcome().equals(ProcessEvidence.CANCELLED);
+        Severity severity = Severity.ERROR;
+        if (completed || cancelled) {
+            severity = Severity.INFO;
+        }
+        if (severity == Severity.INFO && evidence.outputTruncated()) {
+            severity = Severity.WARNING;
+        }
+
+        String description = "Captured process evidence";
+        if (evidence.timedOut()) {
+            description = "Process exceeded its time limit";
+        } else if (evidence.outputTruncated()) {
+            description = "Process output was not fully captured";
+        }
+
         add(DiagnosticEntry.builder(evidence.phase(), evidence.phase() + "_" + evidence.outcome(), severity)
-                .student(student).question(spec.question()).part(spec.part()).tester(spec.testerName())
-                .executionStatus(evidence.outcome()).exitCode(evidence.exitCode()).durationMillis(evidence.durationMillis())
-                .outputTruncated(evidence.outputTruncated()).detail(evidence.timedOut() ? "Process exceeded its time limit"
-                        : evidence.outputTruncated() ? "Captured output reached the configured size limit" : "Captured process evidence")
-                .evidence("stdout", evidence.stdout()).evidence("stderr", evidence.stderr()).build());
+                .student(student)
+                .question(tester.question())
+                .part(tester.part())
+                .tester(tester.testerName())
+                .executionStatus(evidence.outcome())
+                .exitCode(evidence.exitCode())
+                .durationMillis(evidence.durationMillis())
+                .outputTruncated(evidence.outputTruncated())
+                .detail(description)
+                .evidence("stdout", evidence.stdout())
+                .evidence("stderr", evidence.stderr())
+                .build());
     }
 
     void graded(StudentResult result) {
         for (PartResult part : result.parts()) {
-            add(
-                DiagnosticEntry.builder("GRADING", "GRADING_RESULT", Severity.INFO)
-                        .student(result.username())
-                        .question(part.question())
-                        .part(part.part())
-                        .tester(part.testerName())
-                        .gradeStatus(part.status().name())
-                        .detail(String.join("\n", part.remarks()))
-                        .build());
+            add(DiagnosticEntry.builder("GRADING", "GRADING_RESULT", Severity.INFO)
+                    .student(result.username())
+                    .question(part.question())
+                    .part(part.part())
+                    .tester(part.testerName())
+                    .gradeStatus(part.status().name())
+                    .detail(String.join("\n", part.remarks()))
+                    .build());
         }
 
         for (String flag : result.flags()) {
-            add(
-                DiagnosticEntry.builder("GRADING", "GRADING_REVIEW", Severity.WARNING)
-                        .student(result.username())
-                        .detail(flag)
-                        .build());
+            add(DiagnosticEntry.builder("GRADING", "GRADING_REVIEW", Severity.WARNING)
+                    .student(result.username())
+                    .detail(flag)
+                    .build());
         }
 
         for (String reason : result.penaltyReasons()) {
-            add(
-                DiagnosticEntry.builder("GRADING", "PENALTY_APPLIED", Severity.INFO)
-                        .student(result.username())
-                        .detail(reason)
-                        .build());
+            add(DiagnosticEntry.builder("GRADING", "PENALTY_APPLIED", Severity.INFO)
+                    .student(result.username())
+                    .detail(reason)
+                    .build());
         }
     }
 
@@ -139,10 +138,10 @@ final class DiagnosticCollector {
         failure.printStackTrace(new PrintWriter(writer));
 
         String trace = writer.toString();
-        boolean truncated = trace.length() > MAX_TRACE_LENGTH;
+        boolean truncated = trace.length() > MAX_STACK_TRACE_CHARACTERS;
 
         if (truncated) {
-            trace = trace.substring(0, MAX_TRACE_LENGTH)
+            trace = trace.substring(0, MAX_STACK_TRACE_CHARACTERS)
                     + "\n... exception trace truncated";
         }
 
@@ -168,7 +167,7 @@ final class DiagnosticCollector {
                 runId,
                 outcome,
                 coverage,
-                started,
+                startedAt,
                 Instant.now(),
                 source,
                 List.copyOf(entries));

@@ -28,6 +28,7 @@ public final class BackendRunnerTest {
             previews(root);
             timeout(root, runner);
             interruption(root, runner);
+            cancellableTask(root, runner);
             missingClasses(root);
             if (List.of(args).contains("--long-run")) {
                 System.out.println("Starting optional 125-second command; the grading wait must exceed the old 120-second limit.");
@@ -144,6 +145,48 @@ public final class BackendRunnerTest {
             check(expected.getMessage().contains("run.bat or run.sh"), "missing compiled backend gives launcher guidance");
             check(!Files.exists(root.resolve("missing.log")), "missing classes fail before starting a backend");
         }
+    }
+
+    private static void cancellableTask(Path root, BackendRunner runner) throws Exception {
+        Path parent = root.resolve("task-parent.pid");
+        Path child = root.resolve("task-child.pid");
+        GradingTask task = new GradingTask(progress -> {
+            progress.accept("Grading fixture");
+            String log = runner.command(MAIN, List.of("child", "tree", parent.toString(), child.toString()),
+                    root.resolve("task.log"), 0);
+            return new GradingTask.Result(root, log, "");
+        });
+        try {
+            waitForFile(child);
+            check(!task.done() && task.message().equals("Grading fixture"), "UI can read progress without waiting for the backend");
+            task.cancel();
+            task.cancel();
+            awaitTask(task);
+            check(task.cancellationRequested() && task.failure() instanceof InterruptedException,
+                    "repeated Cancel requests interrupt one active grading task");
+            check(stopped(parent) && stopped(child), "task cancellation stops the real backend and child process");
+        } finally {
+            task.cancel();
+            awaitTask(task);
+            stopIfPresent(parent);
+            stopIfPresent(child);
+        }
+
+        GradingTask success = new GradingTask(progress -> new GradingTask.Result(root, "saved marks", ""));
+        awaitTask(success);
+        success.cancel();
+        check(success.result().run().equals(root) && !success.cancellationRequested(),
+                "cancelling an already completed task preserves its result and completion status");
+        GradingTask failure = new GradingTask(progress -> { throw new IOException("read failure"); });
+        awaitTask(failure);
+        check(failure.failure() instanceof IOException && failure.result() == null,
+                "a failed task exposes its error without manufacturing a completed result");
+    }
+
+    private static void awaitTask(GradingTask task) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        while (!task.done() && System.nanoTime() < deadline) Thread.sleep(10);
+        check(task.done(), "background task finishes within the cleanup deadline");
     }
 
     private static void child(String[] args) throws Exception {
