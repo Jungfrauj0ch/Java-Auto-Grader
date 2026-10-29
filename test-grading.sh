@@ -16,11 +16,10 @@ for test in ui.javelit.BackendRunnerTest ui.javelit.ReportDownloadsTest marking.
     grader.AttemptReportsTest grader.PipelineAttemptDiagnosticsTest csv.CsvCodecTest \
     report.diagnostics.DiagnosticsModelTest report.diagnostics.DiagnosticsIOTest \
     report.scoresheet.ScoresheetTemplateTest report.scoresheet.ScoresheetReconciliationTest \
-    report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest report.scoresheet.ScoresheetJobTest ui.cli.ScoresheetCliTest \
-    ui.cli.LaunchArgumentsTest ui.cli.LaunchOptionsTest ui.cli.DiagnosticsCliTest \
-    ai.AiReviewTest ai.OpenAiProviderTest ai.AiReviewJobTest ui.cli.AiReviewCliTest \
+    report.scoresheet.ScoresheetWriterTest report.scoresheet.ScoresheetWorkflowTest report.scoresheet.ScoresheetJobTest \
+    ai.AiReviewTest ai.OpenAiProviderTest ai.AiReviewJobTest \
     auth.AuthServiceTest rbac.SectionDirectoryTest rbac.UserDirectoryTest rbac.AccessPolicyTest \
-    ui.web.JsonTest ui.web.WebServerTest ui.cli.ServeCliTest
+    ui.web.JsonTest ui.web.WebServerTest
 do
     java -cp "$OUT" "$test" || exit "$?"
 done

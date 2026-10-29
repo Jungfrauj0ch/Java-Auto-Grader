@@ -12,7 +12,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = [f"{name}.{suffix}" for name in ("compile", "run", "dashboard", "grade", "serve")
+SCRIPTS = [f"{name}.{suffix}" for name in ("compile", "run", "dashboard")
            for suffix in ("bat", "sh")]
 CONFIG_FILES = ("app.properties", "dummy.properties", "sections.csv", "users.csv")
 
@@ -78,10 +78,6 @@ Release layout:
 All release Java sources, including the frontend, compile into classes/.
 Javelit also compiles/reloads its source while running. The launch script supplies
 classes/ as its backend classpath. No precompiled application classes are needed.
-
-Optional command line: grade.bat run (Windows) or sh grade.sh run.
-Optional legacy dashboard: serve.bat (Windows) or sh serve.sh.
-These are compatibility tools; the presentation's primary application is Javelit.
 
 Presentation: {slides or 'NOT INCLUDED - this is a development package'}
 Team identifier: {team}
