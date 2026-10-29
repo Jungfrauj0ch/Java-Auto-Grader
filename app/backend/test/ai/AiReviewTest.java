@@ -204,6 +204,10 @@ public final class AiReviewTest {
             check(first.startsWith(fixture.saved.getParent().resolve(".ai-reviews")) && !first.startsWith(fixture.saved),
                     "AI files live outside immutable grade bundle");
             String firstText = service.loadReport(first);
+            check(AiReviewService.loadReportData(first).equals(report),
+                    "structured loading preserves every validated current report field");
+            check(ui.javelit.AiReportView.historyLabel(first).equals(ui.javelit.AiReportView.label(report)),
+                    "history label uses validated report metadata");
             check(firstText.contains("Review the supplied test case.") && firstText.contains(firstId(request)),
                     "saved report retains checks and citations");
             check(firstText.contains(request.inputHash()), "human report records exact request hash");
@@ -231,15 +235,27 @@ public final class AiReviewTest {
                 byte[] bytes = Files.readAllBytes(artifact);
                 Files.writeString(artifact, "Modified " + name, StandardCharsets.UTF_8);
                 rejects(() -> service.loadReport(second), "modified artifact fails integrity validation");
+                rejects(() -> AiReviewService.loadReportData(second), "structured loading rejects modified artifacts");
                 Files.write(artifact, bytes);
                 Files.delete(artifact);
                 rejects(() -> service.loadReport(second), "missing artifact fails integrity validation");
+                rejects(() -> AiReviewService.loadReportData(second), "structured loading rejects missing artifacts");
                 Files.write(artifact, bytes);
             }
             Path metadataFile = second.getParent().resolve("review.properties");
             byte[] metadataBytes = Files.readAllBytes(metadataFile);
             Files.delete(metadataFile);
             rejects(() -> service.loadReport(second), "missing provenance metadata rejected");
+            Files.writeString(metadataFile, "version=1\nmodel=\\uZZZZ\n", StandardCharsets.UTF_8);
+            try {
+                AiReviewService.loadReportData(second);
+                throw new AssertionError("malformed properties must not open");
+            } catch (IOException expected) {
+                check(expected.getMessage().equals("AI report metadata is malformed."),
+                        "malformed metadata is a report IO error, not an uncaught UI argument error");
+            }
+            check(ui.javelit.AiReportView.historyLabel(second).startsWith("Unreadable report"),
+                    "malformed metadata remains selectable as unreadable history");
             Files.write(metadataFile, metadataBytes);
             Properties alteredMetadata = new Properties();
             try (var reader = Files.newBufferedReader(metadataFile, StandardCharsets.UTF_8)) { alteredMetadata.load(reader); }
@@ -248,6 +264,7 @@ public final class AiReviewTest {
                 alteredMetadata.store(writer, "Fixture metadata tampering");
             }
             rejects(() -> service.loadReport(second), "changed request provenance cannot pass artifact-only integrity checks");
+            rejects(() -> AiReviewService.loadReportData(second), "structured loading rejects inconsistent provenance");
             Files.write(metadataFile, metadataBytes);
             check(service.loadReport(second).equals(firstText), "uncorrupted saved report remains readable");
         }
@@ -331,6 +348,8 @@ public final class AiReviewTest {
                     "old reports retain their original format without inserting new facts retrospectively");
             Path oldFile = AiReportStore.save(fixture.saved, oldRequest, oldReport);
             check(AiReviewService.loadReport(oldFile).equals(oldReport.text()), "v1 Groq report remains readable");
+            check(AiReviewService.loadReportData(oldFile).equals(oldReport),
+                    "structured loading retains all v1 fields without adding Java observations");
             Properties metadata = new Properties();
             Path metadataFile = oldFile.getParent().resolve("review.properties");
             try (var reader = Files.newBufferedReader(metadataFile)) { metadata.load(reader); }
@@ -440,6 +459,8 @@ public final class AiReviewTest {
                 check(Files.readString(oldFile).equals(oldText)
                                 && AiReviewService.loadReport(oldFile).equals(oldText),
                         version + " report saves and reopens with exactly its original text");
+                check(AiReviewService.loadReportData(oldFile).equals(oldReport),
+                        version + " structured loading preserves original interpretations and calculated facts");
             }
             rejects(() -> requestForVersion(current, "grading-assistant-v999"), "unknown prompt version is rejected");
             check(service.generate(current).promptVersion().equals(AiRequest.PROMPT_VERSION)

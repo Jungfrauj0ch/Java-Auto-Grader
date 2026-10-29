@@ -95,6 +95,11 @@ public final class AiReviewService {
         return AiReportStore.load(reportFile);
     }
 
+    /** Reads validated fields for display without making an AI request. */
+    public static AiReport loadReportData(Path reportFile) throws IOException {
+        return AiReportStore.loadData(reportFile);
+    }
+
     private void validate(AiRequest request) {
         if (!AiRequest.PROMPT_VERSION.equals(request.promptVersion())
                 || !request.inputHash().equals(AiRequest.hash(request.task(), request.context(), request.evidenceJson()))

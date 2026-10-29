@@ -14,12 +14,13 @@ as demonstrated test coverage. A timeout or failed test alone cannot establish a
 source-code defect. Feedback is useful for triage; check it against the original question,
 source and saved diagnostic evidence before sharing it.
 
-New reports start with **Observed results — calculated locally**. Java formats the saved
-counts and statuses. Under **Suggested checks — AI suggestions, not diagnoses**, each
-check has **Recorded observations (Java)** followed by **Suggested check (AI)**. Java also
+New reports pair **Recorded observations (Java)** with **Suggested check (AI)** in
+readable cards. Java formats the saved counts and statuses. The complete fact summary is
+under **All recorded results (Java)**; the text export starts with **Observed results — calculated locally**.
+Java also
 supplies the summary, check titles and fixed limitations. The model only selects evidence
 IDs and writes a suggested action; it cannot rewrite the factual sections. This format
-is shared by the frontend, download and saved history. Free-text suggestions still need
+uses the same validated data in the frontend, download and saved history. Free-text suggestions still need
 instructor review: the structure does not prove that every proposed action is appropriate.
 
 ## Start and use the frontend
@@ -37,14 +38,25 @@ Open the local URL printed by Javelit, then:
    and choose an existing **Saved grading run**.
 2. Open the **AI review** tab and select **Class review**, **Student feedback** or **Test ideas**.
    Student feedback requires selecting one exact username.
-3. Optionally enter assessment requirements and learning goals. This improves test ideas
+3. Expand **Assessment context (optional)** to enter requirements and learning goals. This improves test ideas
    and avoids asking the model to guess the intended specification. Limit: 6,000 characters.
 4. Click **Preview AI input**. This is local and works without credentials.
-5. Inspect the evidence, omitted-record counts and any remaining sensitive text.
+5. Inspect **Input preview — review before generating**, including the evidence,
+   omitted-record counts and any remaining sensitive text. The preview opens automatically.
 6. Click **Generate AI report** to make one request to Groq. A successful response appears
-   as text, is downloadable, and is saved in **Saved AI reports** for that run.
+   in **Review report** as readable cards, with one `ai-review.txt` download. The complete
+   recorded results, limitations and technical details have their own collapsible sections.
+7. To reopen a report, expand **Saved AI reports**, choose its date, review type and model,
+   then click **Open saved report**. It replaces the open report and makes no AI request.
+   Historical reports retain their original text exports and label model-written explanations
+   as **AI interpretation**, not Java-calculated observations.
 
-Changing the run, mode, student or context invalidates the preview. The frontend passes
+**Clear review** clears the preview and open report without deleting saved history. It does
+not cancel an in-flight provider request. Report cards use escaped plain text; model output
+cannot introduce HTML into the page. Opening a report verifies its saved files and provenance
+before displaying it or offering a download.
+
+Changing the run, mode, student or context clears the open report and invalidates the preview. The frontend passes
 its preview hash to the backend; changed evidence, model or output budget requires a new preview
 before a request is sent. Widget interactions preserve grading results. API failure leaves those results
 available. Reports remain instructor drafts after reopening.
@@ -305,6 +317,15 @@ keys, provider errors/refusals/timeouts, stalled response bodies, large response
 interruption, redirects, provenance, stale previews and preservation of every saved grading
 file. Frontend checks compile against the bundled Javelit and exercise state/commands/run
 discovery and report/download helpers. No real API key or billable request is needed.
+
+UI cleanup verification on 2026-10-30: **44 backend suites** and **223 frontend checks**
+(146 state, 32 scoresheet and 45 dashboard) passed. After the metadata error fix, the
+focused report suites passed again (286 AI review and 21 view checks). Tests cover
+explicit history opening, one viewer/download, stale preview invalidation, escaped cards,
+v1-v5 attribution and malformed/corrupt report rejection. All seven real comparison
+reports reopened unchanged. Browser checks confirmed local preview, history opening,
+clearing without switching tabs, and a download identical to its saved report. The new
+card layout was also inspected using a labelled offline fixture; no Groq request was made.
 
 Advice v5 verification on 2026-10-29: backend compilation, **617 focused backend checks**
 (255 Groq adapter, 18 settings, 271 AI review, 32 factual-summary and 41 AI CLI) and

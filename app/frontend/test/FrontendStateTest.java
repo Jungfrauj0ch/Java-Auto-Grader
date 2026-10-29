@@ -215,7 +215,7 @@ public final class FrontendStateTest {
     // Render the real pages and update their actual Javelit widgets, without running student code.
     private static void checkNavigationAndUploads() throws Exception {
         Path output = Files.createDirectories(Path.of("output/ui-runs"));
-        Path fixture = Files.createTempDirectory(output, "frontend navigation, test-").toAbsolutePath().normalize();
+        Path fixture = Files.createTempDirectory(output, "frontend, test-").toAbsolutePath().normalize();
         try {
             var amyPart = new marking.PartResult("Q1", "Q1", "Q1Tester", 10, 10, marking.GradeStatus.FULL_MARKS,
                     List.of(), List.of(), "original tester output");
@@ -366,13 +366,7 @@ public final class FrontendStateTest {
                     "the similarity tab has its own missing-report state");
             check(ui.tabHtml(3).contains("AI Review Assistant") && !ui.tabHtml(3).contains("Marks overview"),
                     "AI tools stay inside their own tab");
-            ui.putState("ai-preview", "Preview fixture for cancellation");
-            ui.putState("ai-hash", "a".repeat(64));
-            check(ui.render("/saved-results").contains("Cancel AI review"), "AI preview offers a labeled exit");
-            ui.update("cancel-ai-review", true);
-            String closedAi = ui.render("/saved-results");
-            check(!closedAi.contains("Preview fixture for cancellation") && !closedAi.contains("Cancel AI review"),
-                    "cancelling AI review removes the preview and generation authorization");
+            checkAiReviewFlow(ui, savedRun, fixture);
             ui.render("/saved-results");
             check(ui.tabHtml(1).contains("Marks overview") && ui.tabHtml(3).contains("AI Review Assistant"),
                     "tab contents remain in their containers after reruns");
@@ -420,6 +414,113 @@ public final class FrontendStateTest {
                 }
             }
         }
+    }
+
+    private static void checkAiReviewFlow(UiSession ui, Path savedRun, Path fixture) throws Exception {
+        check(ui.buttonDisabled("ai-generate-button"), "AI generation starts disabled without a reviewed preview");
+        ui.putState("ai-preview", "Preview fixture for clearing");
+        ui.render("/saved-results");
+        check(ui.buttonDisabled("ai-generate-button"), "preview text alone cannot authorize generation");
+        ui.putState("ai-hash", "a".repeat(64));
+        check(ui.render("/saved-results").contains("Clear review") && !ui.buttonDisabled("ai-generate-button"),
+                "a valid preview offers generation and a clearly named local reset");
+        ui.update("cancel-ai-review", true);
+        String cleared = ui.render("/saved-results");
+        check(!cleared.contains("Preview fixture for clearing") && ui.buttonDisabled("ai-generate-button")
+                        && ui.getState("ai-preview") == null && ui.getState("ai-hash") == null,
+                "Clear review removes both the preview and generation authorization");
+
+        // Build a genuine saved artifact from a synthetic response; no provider is called.
+        Path report = saveSyntheticAiReport(savedRun, fixture, "First synthetic check");
+        String original = Files.readString(report);
+        ui.render("/saved-results");
+        String initial = ui.tabHtml(3);
+        check(initial.contains("Saved AI reports") && initial.contains("synthetic-ui-model")
+                        && initial.contains("Class review") && !initial.contains("First synthetic check")
+                        && !initial.contains("Download ai-review.txt"),
+                "history has readable metadata but does not open or download a report automatically");
+        ui.update("ai-open-report", true);
+        ui.render("/saved-results");
+        String opened = ui.tabHtml(3);
+        check(opened.contains("First synthetic check") && opened.contains("Recorded observations (Java)")
+                        && opened.contains("Suggested check (AI)") && !opened.contains("Saved AI report:")
+                        && opened.contains("Clear review"),
+                "opening a saved report immediately offers Clear review and separates Java facts from AI advice");
+        check(opened.split("Download ai-review.txt", -1).length - 1 == 1
+                        && report.toString().equals(ui.getState("ai-active-report")),
+                "the active report has exactly one download and stores only its path in session state");
+
+        Path second = saveSyntheticAiReport(savedRun, fixture, "Second synthetic check");
+        ui.render("/saved-results");
+        List<String> reports = SavedRunCatalog.savedAiReports(savedRun);
+        ui.update("ai-history-" + savedRun, reports.indexOf(second.toString()));
+        ui.render("/saved-results");
+        check(ui.tabHtml(3).contains("First synthetic check") && !ui.tabHtml(3).contains("Second synthetic check"),
+                "changing the history selection waits for Open before replacing the report");
+        ui.update("ai-open-report", true);
+        ui.render("/saved-results");
+        check(ui.tabHtml(3).contains("Second synthetic check") && !ui.tabHtml(3).contains("First synthetic check")
+                        && ui.tabHtml(3).split("Download ai-review.txt", -1).length - 1 == 1,
+                "Open replaces the single report viewer and download");
+
+        for (String change : List.of("task", "student", "context")) {
+            ui.putState("ai-preview", "Selection-specific preview");
+            ui.putState("ai-hash", "b".repeat(64));
+            ui.putState("ai-active-report", report.toString());
+            ui.putState("ai-error", "Old failure");
+            switch (change) {
+                case "task" -> ui.update("ai-task", 1);
+                case "student" -> ui.update("ai-student-", 1);
+                case "context" -> ui.update("ai-context", "Revised question requirements");
+            }
+            ui.render("/saved-results");
+            check(ui.getState("ai-preview") == null && ui.getState("ai-hash") == null
+                            && ui.getState("ai-active-report") == null && ui.getState("ai-error") == null
+                            && ui.buttonDisabled("ai-generate-button"),
+                    "changing " + change + " invalidates the preview, active report and stale error");
+        }
+        ui.update("ai-task", 0);
+        ui.render("/saved-results");
+
+        Path outside = Files.createDirectories(fixture.resolve("unrelated-report")).resolve("report.txt");
+        Files.writeString(outside, "Unrelated report must never appear");
+        ui.putState("ai-active-report", outside.toString());
+        ui.render("/saved-results");
+        check(!ui.tabHtml(3).contains("Unrelated report must never appear")
+                        && !ui.tabHtml(3).contains("Download ai-review.txt"),
+                "an active report outside the selected run cannot be viewed or downloaded");
+        Files.writeString(report, original + "\nTampered content must never appear");
+        try {
+            ui.update("ai-history-" + savedRun, reports.indexOf(report.toString()));
+            ui.render("/saved-results");
+            ui.update("ai-open-report", true);
+            ui.render("/saved-results");
+            check(!ui.tabHtml(3).contains("Tampered content must never appear")
+                            && !ui.tabHtml(3).contains("Download ai-review.txt")
+                            && ui.tabHtml(3).contains("Unreadable report") && ui.tabHtml(1).contains("Marks overview"),
+                    "a corrupt saved report is rejected while grading results remain available");
+        } finally {
+            Files.writeString(report, original);
+        }
+        ui.update("cancel-ai-review", true);
+        ui.render("/saved-results");
+        check(Files.readString(report).equals(original) && Files.isRegularFile(second),
+                "clearing the viewer preserves both saved reports unchanged");
+    }
+
+    private static Path saveSyntheticAiReport(Path run, Path fixture, String advice) throws Exception {
+        Path configFile = Files.writeString(fixture.resolve("ai-test.properties"),
+                "ai.api.key.env=AI_UI_TEST_NO_KEY\nai.max.input.characters=18000\n");
+        var service = new ai.AiReviewService(config.AppConfig.load(configFile));
+        var request = service.preview(run, ai.AiTask.CLASS_REVIEW, "", "Synthetic UI test only");
+        var parse = ai.AiReport.class.getDeclaredMethod("parse", String.class, ai.AiRequest.class,
+                String.class, String.class);
+        parse.setAccessible(true);
+        String response = "{\"findings\":[{\"evidence_ids\":[\""
+                + request.evidenceIds().stream().sorted().findFirst().orElseThrow()
+                + "\"],\"next_step\":\"" + advice + "\"}]}";
+        var report = (ai.AiReport) parse.invoke(null, response, request, "synthetic-ui-model", "Groq");
+        return service.save(run, request, report);
     }
 
     private static void checkHistoryAcrossHotReload() throws Exception {
@@ -623,11 +724,14 @@ public final class FrontendStateTest {
         void update(String keyPart, Object value) throws Exception {
             var userKey = io.javelit.core.JtComponent.class.getDeclaredMethod("getUserKey");
             userKey.setAccessible(true);
-            for (var component : components) {
-                String key = (String) userKey.invoke(component);
-                if (key != null && key.contains(keyPart)) {
-                    update.invoke(null, session, component.getInternalKey(), value);
-                    return;
+            // Prefer an exact widget key so ai-context does not match its enclosing ai-context-panel.
+            for (boolean exact : List.of(true, false)) {
+                for (var component : components) {
+                    String key = (String) userKey.invoke(component);
+                    if (key != null && (exact ? key.equals(keyPart) || key.endsWith("/" + keyPart) : key.contains(keyPart))) {
+                        update.invoke(null, session, component.getInternalKey(), value);
+                        return;
+                    }
                 }
             }
             throw new AssertionError("Widget not rendered: " + keyPart);
@@ -684,7 +788,7 @@ public final class FrontendStateTest {
             for (int index = 0; index < 4; index++) {
                 String path = tabPath(index);
                 if (path.contains("\\") || path.contains("\"") || path.contains("\n") || path.contains("\r")
-                        || path.contains("frontend navigation, test-")) return false;
+                        || path.contains("frontend, test-")) return false;
             }
             return true;
         }
@@ -695,6 +799,20 @@ public final class FrontendStateTest {
             var disabled = button.getClass().getDeclaredField("disabled");
             disabled.setAccessible(true);
             return (boolean) disabled.get(button);
+        }
+
+        boolean buttonDisabled(String key) throws Exception {
+            var userKey = io.javelit.core.JtComponent.class.getDeclaredMethod("getUserKey");
+            userKey.setAccessible(true);
+            for (var component : components) {
+                if (component instanceof io.javelit.components.input.ButtonComponent
+                        && key.equals(userKey.invoke(component))) {
+                    var disabled = component.getClass().getDeclaredField("disabled");
+                    disabled.setAccessible(true);
+                    return (boolean) disabled.get(component);
+                }
+            }
+            throw new AssertionError("Button not rendered: " + key);
         }
     }
 

@@ -68,13 +68,22 @@ final class AiReportStore {
     }
 
     static String load(Path file) throws IOException {
+        return loadData(file).text();
+    }
+
+    /** Both text downloads and the UI use the same integrity and provenance checks. */
+    static AiReport loadData(Path file) throws IOException {
         Path report = file.toAbsolutePath().normalize();
         if (!report.getFileName().toString().equals("report.txt")) {
             throw new IOException("Select an AI report.txt file.");
         }
         regularDirectory(report.getParent());
         Properties metadata = new Properties();
-        metadata.load(new StringReader(read(report.getParent().resolve("review.properties"))));
+        try {
+            metadata.load(new StringReader(read(report.getParent().resolve("review.properties"))));
+        } catch (IllegalArgumentException malformedMetadata) {
+            throw new IOException("AI report metadata is malformed.", malformedMetadata);
+        }
         if (!"1".equals(metadata.getProperty("version"))) { throw new IOException("Unsupported AI report version."); }
         Map<String, String> contents = new LinkedHashMap<>();
         for (String name : FILES) {
@@ -108,7 +117,7 @@ final class AiReportStore {
                     Instant.parse(metadata.getProperty("generated.at")), hash, parsed.summary(),
                     parsed.findings(), parsed.limitations(), parsed.promptVersion(), parsed.observedFacts());
             if (!restored.text().equals(contents.get("report.txt"))) { throw new IllegalArgumentException(); }
-            return restored.text();
+            return restored;
         } catch (RuntimeException e) {
             throw new IOException("AI report provenance or content is inconsistent.");
         }

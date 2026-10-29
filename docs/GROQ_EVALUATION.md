@@ -149,14 +149,14 @@ grading, not from an AI response.
    the preview does not contain the full compiler logs or source code.
 7. Click **Generate AI report** once after reviewing the preview. Wait for either the
    report or a clear provider error. Repeated clicks are unnecessary.
-8. Inspect **Generated report — instructor review required**, then download
-   `ai-review.txt`. In new reports, check **Observed results — calculated locally** first,
-   followed by **Suggested checks — AI suggestions, not diagnoses**. Each check pairs
+8. Inspect **Review report**, then download `ai-review.txt`. In new reports, open
+   **All recorded results (Java)** for the full fact summary, then read the suggestion cards. Each check pairs
    **Recorded observations (Java)** with **Suggested check (AI)**. The model selects IDs
    and proposes actions; Java writes the observations. Review each suggestion against
    those facts and the question requirements; valid JSON and IDs do not prove correctness.
-9. Under **Saved AI reports**, select the new **Previously saved report** and expand
-   **Open saved report**. It should show the same saved report without a new AI call.
+9. Expand **Saved AI reports**, choose the new report by its date, review type and model,
+   then click **Open saved report**. It should show the same saved report and one download
+   without a new AI call.
 10. Download `scores.csv` again from the same grading run. It must be unchanged. The AI
     report should suggest checks or learning next steps, not award replacement marks.
 
