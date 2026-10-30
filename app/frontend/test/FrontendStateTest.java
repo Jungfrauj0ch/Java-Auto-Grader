@@ -243,6 +243,7 @@ public final class FrontendStateTest {
                     "startup stays empty even when a completed historical run is present on disk");
             check(home.contains("Past gradings") && !home.contains("How to use") && ui.gradeButtonDisabled(),
                     "sidebar exposes grading and history without the removed help page");
+            check(ui.buttonDisabled("clear-grading-inputs"), "Cancel grading is disabled when both inputs are empty");
             String newGrading = ui.pagePath("Run grading");
             check(newGrading.startsWith("/") && newGrading.length() > 1,
                     "the sidebar sends an explicit grading path instead of an empty home URL");
@@ -252,6 +253,14 @@ public final class FrontendStateTest {
             ui.update("submission-files", List.of(submission));
             check(ui.render(newGrading).contains("Choose the tester files folder") && ui.gradeButtonDisabled(),
                     "one uploaded folder gives specific next-step guidance and cannot start grading");
+            check(!ui.buttonDisabled("clear-grading-inputs"), "a single uploaded folder can be cancelled");
+            ui.update("clear-grading-inputs", true);
+            ui.render(newGrading);
+            check(ui.hasUploadTotal("submission", 0) && ui.hasUploadTotal("tester", 0)
+                            && ui.buttonDisabled("clear-grading-inputs"),
+                    "cancelling a partial selection clears its files and disables cancellation");
+            ui.update("submission-files", List.of(submission));
+            ui.render(newGrading);
             ui.update("tester-files", List.of(tester));
             ui.render(newGrading);
             check(!ui.gradeButtonDisabled(),
@@ -269,28 +278,48 @@ public final class FrontendStateTest {
                             && ui.html.contains("Cancel grading") && !ui.html.contains("Undo selection change")
                             && !ui.html.contains("Cancel setup")
                             && !ui.html.contains("Redo selection change"),
-                    "clear file totals replace the filename review sections and keep undo available");
-            ui.update("undo-grading-inputs", true);
+                    "clear file totals replace the filename review sections and keep cancellation available");
+            ui.update("include-similarity", false);
             ui.render(newGrading);
-            check(ui.gradeButtonDisabled() && ui.hasUploadTotal("tester", 0),
-                    "undo restores the previous folder selection in the actual uploader");
+            ui.update("clear-grading-inputs", true);
+            ui.render(newGrading);
+            check(ui.gradeButtonDisabled() && ui.hasUploadTotal("submission", 0) && ui.hasUploadTotal("tester", 0)
+                            && ui.buttonDisabled("clear-grading-inputs"),
+                    "Cancel grading clears both actual uploaders and their totals");
+            check(Boolean.FALSE.equals(((Map<?, ?>) ((Map<?, ?>) ui.getState("grading-history")).get("current"))
+                            .get("similarity")),
+                    "clearing the folders preserves the plagiarism preference");
+            ui.update("submission-files", List.of(submission));
+            ui.render(newGrading);
             ui.update("tester-files", List.of(tester));
             ui.render(newGrading);
             check(!ui.gradeButtonDisabled() && ui.hasUploadTotal("tester", 1),
-                    "selecting a tester folder after undo updates the visible total");
+                    "selecting both folders after cancellation enables grading again");
             ui.update("tester-files", List.of(new io.javelit.core.JtUploadedFile("notes.txt", "text/plain", new byte[0])));
             String invalid = ui.render(newGrading);
             check(ui.gradeButtonDisabled() && invalid.contains("alert") && invalid.contains("No tester Java files")
                             && invalid.contains("under Step 2"),
                     "invalid tester selection shows an accessible red error and a correction beside the action");
-            ui.update("undo-grading-inputs", true);
+            ui.update("clear-grading-inputs", true);
             ui.render(newGrading);
-            check(!ui.gradeButtonDisabled(), "undo recovers immediately from an invalid tester folder");
+            check(ui.gradeButtonDisabled() && ui.hasUploadTotal("submission", 0) && ui.hasUploadTotal("tester", 0)
+                            && !ui.html.contains("No tester Java files"),
+                    "cancelling an invalid tester selection clears both folders and its validation error");
+            ui.update("submission-files", List.of(submission));
+            ui.render(newGrading);
+            ui.update("tester-files", List.of(tester));
+            ui.render(newGrading);
             var ready = new java.util.concurrent.CountDownLatch(1);
+            var finishCancellation = new java.util.concurrent.CountDownLatch(1);
             GradingTask running = new GradingTask(progress -> {
                 progress.update("Grading students", 1, 2);
                 ready.countDown();
-                new java.util.concurrent.CountDownLatch(1).await();
+                try {
+                    new java.util.concurrent.CountDownLatch(1).await();
+                } catch (InterruptedException cancelled) {
+                    finishCancellation.await();
+                    throw cancelled;
+                }
                 return null;
             });
             try {
@@ -306,16 +335,26 @@ public final class FrontendStateTest {
                         "selected file totals remain visible while grading");
                 ui.update("cancel-grading", true);
                 ui.render(newGrading);
+                check(!running.done() && running.cancellationRequested()
+                                && ui.hasUploadTotal("submission", 0) && ui.hasUploadTotal("tester", 0),
+                        "cancelling clears both inputs immediately while the worker is still stopping");
+                finishCancellation.countDown();
                 long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
                 while (!running.done() && System.nanoTime() < deadline) Thread.sleep(10);
                 check(running.done() && running.cancellationRequested(), "Cancel grading interrupts the active worker");
                 String cancelled = ui.render(newGrading);
-                check(cancelled.contains("Grading cancelled") && !ui.gradeButtonDisabled()
-                                && ui.hasUploadTotal("tester", 1) && !cancelled.contains("<grading-status-update"),
-                        "cancellation keeps selections for an immediate retry and shows its outcome");
+                check(cancelled.contains("Grading cancelled") && cancelled.contains("Both input folders have been cleared")
+                                && ui.gradeButtonDisabled() && ui.hasUploadTotal("submission", 0)
+                                && ui.hasUploadTotal("tester", 0) && !cancelled.contains("<grading-status-update"),
+                        "cancellation keeps both inputs empty and shows its outcome after the worker stops");
             } finally {
+                finishCancellation.countDown();
                 running.cancel();
             }
+            ui.update("submission-files", List.of(submission));
+            ui.render(newGrading);
+            ui.update("tester-files", List.of(tester));
+            ui.render(newGrading);
             check(ui.render("/saved-results").contains("Saved grading run"), "saved results is a separate navigable page");
             ui.render(ui.pagePath("Run grading"));
             check(!ui.gradeButtonDisabled(),
@@ -558,10 +597,12 @@ public final class FrontendStateTest {
             check(!ui.gradeButtonDisabled() && ui.hasUploadTotal("submission", 1) && ui.hasUploadTotal("tester", 1),
                     "selected uploads remain usable after App is reloaded by a different class loader");
             check(ui.getState("grading-history") == history, "hot reload preserves the existing selection history");
-            ui.update("undo-grading-inputs", true);
+            ui.update("clear-grading-inputs", true);
             ui.render("/new-grading");
-            check(ui.gradeButtonDisabled() && ui.hasUploadTotal("tester", 0) && ui.hasUploadTotal("submission", 1),
-                    "history created before hot reload can still restore the previous uploads");
+            check(ui.gradeButtonDisabled() && ui.hasUploadTotal("tester", 0) && ui.hasUploadTotal("submission", 0),
+                    "Cancel grading clears both inputs selected before hot reload");
+            ui.update("submission-files", List.of(submission));
+            ui.render("/new-grading");
             ui.update("tester-files", List.of(tester));
             ui.render("/new-grading");
 
