@@ -13,7 +13,7 @@ The reproducible authoring source is `docs/presentation/build-deck.mjs`. It uses
 | 0:00-0:40 | Problem and scope | Batch inputs, deterministic grades, saved reports | Confirm with team |
 | 0:40-2:10 | Architecture | Pipeline diagram; explain each boundary in plain language | Confirm with team |
 | 2:10-3:40 | OOP and one submission | TestExecutor interface, ExecutionResult, StudentResult | Confirm with team |
-| 3:40-7:40 | Live Javelit demonstration | One batch, marks, class dashboard, anomaly details, downloads, reopen run | Confirm with team |
+| 3:40-7:40 | Live Javelit demonstration | One batch, performance dashboard, marks, anomaly details, downloads, reopen run | Confirm with team |
 | 7:40-9:10 | Algorithms and tradeoffs | Marking rules and similarity review | Confirm with team |
 | 9:10-10:10 | Libraries and optional AI | Direct dependencies; AI does not award grades | Confirm with team |
 | 10:10-12:00 | Reliability and limitations | Test evidence, clean extraction, honest limitations | Confirm with team |
@@ -38,7 +38,7 @@ Use one laptop and one browser. Keep a previously completed run ready as a clear
 | Saved results | `marking.ResultStore` | Writes a complete run into a staging folder, then publishes it; reloads without regrading. |
 | Diagnostics | `report.diagnostics` | Retains failures, anomalies and relevant evidence, including failed attempts. |
 | Analytics | `analytics.ClassAnalytics` | Computes statistics from marks already awarded. |
-| Class dashboard | `ui.javelit.ClassDashboard` | Loads a saved run read-only and prepares the Dashboard page's figures from `ClassAnalytics`; it never regrades. |
+| Performance dashboard | `App.PerformanceDashboard` (nested in `App.java`) | Summarises a saved run into score cards and three class-level charts; it never regrades. |
 | Similarity review | `plagiarism.SimilarityChecker`, `Fingerprinter` | Compares student-authored token fingerprints; requires human review. |
 | Optional AI | `ai.AiReviewService`, `ai.AiProvider` | Sends previewed evidence after an explicit action, validates advice and stores it separately. |
 

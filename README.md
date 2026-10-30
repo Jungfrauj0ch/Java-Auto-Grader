@@ -6,8 +6,11 @@ into marks, and shows how the class did. Everything happens in one browser app b
 [Javelit](https://javelit.io): upload two folders, run the batch, then review the performance
 dashboard, the score report, code similarity and optional AI feedback.
 
-AI generation uses Groq. See [AI setup, usage and verification](docs/AI_ASSISTANCE.md) and the
-[professor's Groq evaluation walkthrough](docs/GROQ_EVALUATION.md).
+AI generation uses Groq. Grading never needs it; to try the AI review, create a free API key
+in the [Groq Console](https://console.groq.com/keys), set it as the `GROQ_API_KEY` environment
+variable, and start the app again. The free tier allows only a few reviews, so each teammate
+should use their own key. See [AI setup, usage and verification](docs/AI_ASSISTANCE.md) and
+the [professor's Groq evaluation walkthrough](docs/GROQ_EVALUATION.md).
 
 ## Quick start
 
@@ -35,7 +38,9 @@ The sidebar has two pages:
 - **Run grading** (home): choose the folders under **Step 1: Student submissions** and
   **Step 2: Tester files**, leave **Check plagiarism** on or off, then click
   **Run Batch Grading**. The button becomes available once both folders are chosen, and each
-  step folds away once its folder is selected. Grading runs in the background with a progress
+  step folds away once its folder is selected. If the selected folder holds more than one copy
+  of the same student's submission, the page says so (suggesting the original ZIP subfolder when
+  that is the likely fix) and grading stays disabled until the selection is corrected. Grading runs in the background with a progress
   bar that counts the students as they are graded; **Cancel grading** stops the batch. When it
   finishes, the batch's results appear below.
 - **Past gradings**: reopen any earlier run. Its banner says the marks are historical;
@@ -151,6 +156,7 @@ and tighter spacing) that the launchers pass to Javelit. Classes under
 - `ReportFiles`: read the saved scores report and prepare bounded previews.
 - `ReportDownloads`: serve complete CSV files and similarity reports through local download links.
 - `SavedRunCatalog`: find completed runs and their saved AI reports.
+- `SubmissionUploads`: spot duplicate student submissions in an upload before grading starts.
 - `ScoreTable`: interpret score CSV schemas and render escaped marks tables.
 - `CourseScoresheetExporter`: validate an uploaded template, run the export job and clean up.
 - `FrontendSettings`: load the frontend's `ui.*` options from the shared properties file.
@@ -311,8 +317,11 @@ first failure. The suites cover tester parsing, marking rules and analytics; rea
 (compile errors, infinite loops, `System.exit`); the controller's
 preflight, workspaces, lifecycle, cancellation and atomic publication; diagnostics; the course
 export; the similarity checker; the AI review against a fake Groq server; the backend jobs; and
-the rendered Javelit pages, including the performance dashboard. Tests use synthetic identities
-and temporary files.
+the rendered Javelit pages, including the performance dashboard and duplicate-upload checks.
+Tests use synthetic identities and temporary files.
+
+Verified on Windows on 31 October 2026: all 35 backend suites and the 3 frontend suites
+(237 checks) passed, and the merged app was checked in a browser against saved sample runs.
 
 ## Submission package
 
