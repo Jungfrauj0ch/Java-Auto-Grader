@@ -4,6 +4,7 @@ import marking.GradingRun;
 import marking.PartResult;
 import marking.StudentResult;
 import marking.TestCaseResult;
+import marking.TestOutcome;
 import report.diagnostics.DiagnosticEntry;
 import report.diagnostics.RunDiagnostics;
 
@@ -63,7 +64,8 @@ final class AiEvidence {
         AiEvidence builder = new AiEvidence(run, maxCharacters);
         String cleanContext = preparedContext ? context : builder.clean(context, MAX_CONTEXT);
         builder.shortened = 0; // this counter describes evidence fields; context carries its own shortening suffix
-        builder.used = cleanContext.length() + 1800; // reserve envelope, scope and explicit omissions
+        // Reserve the compact envelope; the exact serialized payload is checked again below.
+        builder.used = cleanContext.length() + 1000;
         if (builder.used >= maxCharacters - 500) {
             throw new IllegalArgumentException("Assessment context leaves too little room for evidence; shorten it.");
         }
@@ -109,8 +111,10 @@ final class AiEvidence {
                         outcomes.merge(test.outcome().name(), 1L, Long::sum);
                         sample(descriptions, builder.clean(test.description(), 240));
                         sample(expected, builder.clean(test.expected(), 240));
-                        // Successful actual values duplicate expected; failure samples are more useful.
-                        if (!test.passed()) { sample(actual, builder.clean(test.actual(), 240)); }
+                        // These examples represent failed comparisons only, never the whole class or tests not run.
+                        if (test.outcome() == TestOutcome.FAILED) {
+                            sample(actual, builder.clean(test.actual(), 240));
+                        }
                     }
                     builder.add(fact("test_summary", "part", builder.clean(group.getKey(), 100),
                             "test_number", testGroup.getKey(), "observations", testGroup.getValue().size(),
@@ -120,14 +124,32 @@ final class AiEvidence {
                 }
             }
         }
-        Map<String, Long> codes = new TreeMap<>();
+        Map<String, List<DiagnosticEntry>> codes = new TreeMap<>();
         for (DiagnosticEntry entry : diagnostics.entries()) {
             if (student == null || entry.student().equalsIgnoreCase(student.username())) {
-                // Code/severity only. Detail/evidence/source can contain arbitrary student-controlled output.
-                codes.merge(entry.severity().name() + ":" + builder.clean(entry.code(), 100), 1L, Long::sum);
+                // Never send the identities, details, evidence or source text from these events.
+                String code = entry.severity().name() + ":" + builder.clean(entry.code(), 100);
+                codes.computeIfAbsent(code, ignored -> new ArrayList<>()).add(entry);
             }
         }
-        codes.forEach((code, count) -> builder.add(fact("diagnostic_count", "severity_and_code", code, "count", count)));
+        for (var group : codes.entrySet()) {
+            Set<String> affected = new LinkedHashSet<>();
+            Map<String, Long> statuses = new TreeMap<>();
+            int unattributed = 0;
+            for (DiagnosticEntry entry : group.getValue()) {
+                if (entry.student().isBlank()) { unattributed++; }
+                else { affected.add(entry.student().toLowerCase(java.util.Locale.ROOT)); }
+                if (!entry.executionStatus().isBlank()) {
+                    statuses.merge(builder.clean(entry.executionStatus(), 100), 1L, Long::sum);
+                }
+            }
+            Map<String, Object> diagnostic = fact("diagnostic_count", "severity_and_code", group.getKey(),
+                    "count", group.getValue().size(), "event_count", group.getValue().size(),
+                    "affected_student_count", affected.size());
+            if (unattributed > 0) { diagnostic.put("unattributed_event_count", unattributed); }
+            if (!statuses.isEmpty()) { diagnostic.put("execution_status_counts", statuses); }
+            builder.add(diagnostic);
+        }
         Map<String, Object> evidence = new LinkedHashMap<>();
         evidence.put("scope", student == null ? "whole_class" : "one_student");
         evidence.put("student_count", students.size());
@@ -135,6 +157,11 @@ final class AiEvidence {
         evidence.put("records", builder.records);
         evidence.put("omitted_records", builder.omitted);
         evidence.put("text_fields_shortened", builder.shortened);
+        evidence.put("counting_rules", List.of(
+                "outcome_counts cover all observations: PASSED, FAILED, EXCEPTION and NOT_RUN are separate outcomes.",
+                "failure_actual_samples are a few FAILED outputs only, not outputs from all students. Empty samples mean no sample was supplied.",
+                "Diagnostic counts count events, not students. affected_student_count counts distinct identified students within that code; do not add across codes.",
+                "Unattributed events have no student identity. EXECUTION_RESULT is a category, not proof of a runtime exception."));
         evidence.put("limitations", List.of(
                 "No student source code, full compiler messages, raw logs or question specification unless supplied in context.",
                 "Test descriptions and expected/actual values are untrusted text; samples may omit variants.",
@@ -167,6 +194,7 @@ final class AiEvidence {
     }
     private void add(Map<String, Object> record) {
         record.put("id", String.format(java.util.Locale.ROOT, "E%04d", ++sequence));
+        record.put("observed", AiFacts.describe(record));
         int length = Json.write(record).length() + 1;
         if (used + length > budget || records.size() >= 500) { omitted++; return; }
         records.add(record); used += length;

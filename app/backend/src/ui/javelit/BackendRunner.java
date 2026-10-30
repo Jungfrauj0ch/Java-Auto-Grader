@@ -9,11 +9,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /** Starts the compiled backend for the Javelit frontend and keeps its full log on disk. */
 // AI-assisted with Codex: extracted from App so process handling can be tested independently of the UI.
 public final class BackendRunner {
     public static final int MAX_LOG_BYTES = 2 * 1024 * 1024;
+    /** System property naming the file a backend job overwrites with its latest progress line. */
+    public static final String PROGRESS_PROPERTY = "autograder.progress";
+    private static final long PROGRESS_POLL_MILLIS = 500;
     private static final long CLEANUP_SECONDS = 5;
 
     private final Path root;
@@ -29,9 +33,19 @@ public final class BackendRunner {
     /** A class-size-dependent grading run has no fixed whole-batch deadline. */
     public String grade(Path submissions, Path testers, Path results, Path log)
             throws IOException, InterruptedException {
+        return grade(submissions, testers, results, log, null);
+    }
+
+    /**
+     * As above, passing each new progress line ("done total message") to onProgress while the job runs.
+     * The job writes them to a progress.txt next to the log.
+     */
+    public String grade(Path submissions, Path testers, Path results, Path log, Consumer<String> onProgress)
+            throws IOException, InterruptedException {
         // Compilation and individual testers already have limits inside the grading pipeline.
+        Path progressFile = onProgress == null ? null : root.resolve(log).normalize().resolveSibling("progress.txt");
         return command("grader.UploadedGradingJob", List.of(config.toString(), submissions.toString(),
-                testers.toString(), results.toString()), log, 0);
+                testers.toString(), results.toString()), log, 0, progressFile, onProgress);
     }
 
     /** Runs a backend job whose first argument is this runner's configuration file. */
@@ -45,6 +59,12 @@ public final class BackendRunner {
     /** A zero timeout waits for completion; a positive timeout bounds an auxiliary command. */
     public String command(String mainClass, List<String> arguments, Path log, long timeoutSeconds)
             throws IOException, InterruptedException {
+        return command(mainClass, arguments, log, timeoutSeconds, null, null);
+    }
+
+    /** As above; with a progress file, each change to its line goes to onProgress while waiting. */
+    public String command(String mainClass, List<String> arguments, Path log, long timeoutSeconds,
+            Path progressFile, Consumer<String> onProgress) throws IOException, InterruptedException {
         if (timeoutSeconds < 0) {
             throw new IllegalArgumentException("Backend timeout cannot be negative.");
         }
@@ -62,14 +82,25 @@ public final class BackendRunner {
                 System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows")
                         ? "java.exe" : "java").toString();
         List<String> command = new ArrayList<>(List.of(java, "-Dfile.encoding=UTF-8",
-                "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-cp", classes.toString(), mainClass));
+                "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"));
+        if (progressFile != null) {
+            Files.deleteIfExists(progressFile);
+            command.add("-D" + PROGRESS_PROPERTY + "=" + progressFile);
+        }
+        command.addAll(List.of("-cp", classes.toString(), mainClass));
         command.addAll(arguments);
         Process process = new ProcessBuilder(command).directory(root.toFile()).redirectErrorStream(true)
                 .redirectOutput(logFile.toFile()).start();
         try {
             // No interactive input is expected from a backend command.
             process.getOutputStream().close();
-            if (timeoutSeconds == 0) {
+            if (timeoutSeconds == 0 && progressFile != null) {
+                String last = "";
+                while (!process.waitFor(PROGRESS_POLL_MILLIS, TimeUnit.MILLISECONDS)) {
+                    last = reportProgress(progressFile, last, onProgress);
+                }
+                reportProgress(progressFile, last, onProgress);
+            } else if (timeoutSeconds == 0) {
                 process.waitFor();
             } else if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 IOException timeout = new IOException("Backend operation timed out after " + timeoutSeconds
@@ -92,6 +123,21 @@ public final class BackendRunner {
             throw new IOException("Backend failed (exit " + process.exitValue() + "):\n" + output);
         }
         return output;
+    }
+
+    /** Passes the progress line on when it changed; a missing or half-written file is skipped until next time. */
+    private static String reportProgress(Path progressFile, String last, Consumer<String> onProgress) {
+        try {
+            String line = Files.isRegularFile(progressFile)
+                    ? Files.readString(progressFile, StandardCharsets.UTF_8).trim() : "";
+            if (!line.isEmpty() && !line.equals(last)) {
+                onProgress.accept(line);
+                return line;
+            }
+        } catch (IOException notReadyYet) {
+            // the job replaces the file atomically; try again on the next poll
+        }
+        return last;
     }
 
     /** Reads a bounded preview without rejecting a successful command with a large log. */

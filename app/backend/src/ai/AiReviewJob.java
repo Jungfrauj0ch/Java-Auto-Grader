@@ -17,14 +17,16 @@ import marking.ResultStore;
  *
  *   preview (local only)  [--run <id or folder>] [--mode class|student|tests]
  *                         [--student <username> | --student=<username>] [--context-file <file>]
- *   generate              the preview options plus --generate --preview-hash <hash from the preview>
- *   reopen a report       --report <report.txt>
+ *   generate              the preview options plus --generate --preview-hash <Preview hash>
  *
+ * A preview prints an Input hash (task data and prompt version) and a Preview hash, which also
+ * binds the provider, model and output budget; generation needs the Preview hash unchanged.
  * Without --run the latest saved run is used. Exit codes: 0 success, 1 failure, 2 invalid arguments.
  */
 public final class AiReviewJob {
 
-    public static final String HASH_PREFIX = "Input hash: ";
+    public static final String INPUT_HASH_PREFIX = "Input hash: ";
+    public static final String PREVIEW_HASH_PREFIX = "Preview hash: ";
     private static final int MAX_CONTEXT_BYTES = 32 * 1024;
 
     private AiReviewJob() {
@@ -39,12 +41,7 @@ public final class AiReviewJob {
 
     public static int execute(String[] args, PrintStream out, PrintStream err) {
         try {
-            Options options = Options.parse(args);
-            if (options.report != null) {
-                out.println(AiReviewService.loadReport(Path.of(options.report)));
-            } else {
-                review(options, out);
-            }
+            review(Options.parse(args), out);
             return 0;
         } catch (UsageException e) {
             err.println("Error: " + e.getMessage());
@@ -79,13 +76,15 @@ public final class AiReviewJob {
         Path run = selectRun(store, options.run);
         AiReviewService service = new AiReviewService(config);
         AiRequest request = service.preview(run, task, options.student, context);
-        if (options.previewHash != null && !options.previewHash.equalsIgnoreCase(request.inputHash())) {
-            throw new IOException("AI evidence changed after the preview. Preview again before generating.");
+        if (options.previewHash != null && !options.previewHash.equalsIgnoreCase(service.previewHash(request))) {
+            throw new IOException("AI evidence or provider settings changed after the preview. "
+                    + "Preview again before generating.");
         }
         out.println(service.status());
         if (!options.generate) {
             out.println(request.previewText());
-            out.println(HASH_PREFIX + request.inputHash());
+            out.println(INPUT_HASH_PREFIX + request.inputHash());
+            out.println(PREVIEW_HASH_PREFIX + service.previewHash(request));
             out.println("Local preview only. Nothing has been sent to the AI provider.");
             return;
         }
@@ -133,7 +132,6 @@ public final class AiReviewJob {
         private String contextFile;
         private boolean generate;
         private String previewHash;
-        private String report;
 
         static Options parse(String[] args) {
             if (args.length == 0 || args[0].startsWith("-")) {
@@ -150,7 +148,6 @@ public final class AiReviewJob {
                     case "--context-file" -> options.contextFile = value(args, ++i, arg);
                     case "--generate" -> options.generate = true;
                     case "--preview-hash" -> options.previewHash = value(args, ++i, arg);
-                    case "--report" -> options.report = value(args, ++i, arg);
                     default -> {
                         if (!arg.startsWith("--student=")) {
                             throw new UsageException(arg.startsWith("-") ? "Unknown option " + arg
@@ -163,10 +160,6 @@ public final class AiReviewJob {
                         }
                     }
                 }
-            }
-            if (options.report != null && (options.run != null || options.mode != null || options.student != null
-                    || options.contextFile != null || options.generate || options.previewHash != null)) {
-                throw new UsageException("--report reopens a saved report and takes no review options");
             }
             return options;
         }

@@ -143,7 +143,7 @@ public class ProcessRunner {
         }
         ExecutionResult result = new ExecutionResult(exitCode, stdout.text(), stderr.text(), timedOut,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - executionStartNanos),
-                captureIncomplete);
+                captureIncomplete || stdout.truncated() || stderr.truncated());
         if (observer != null) {
             try {
                 String outcome;

@@ -12,15 +12,15 @@ public final class FrontendStateTest {
 
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("frontend-ai-test-");
-        try {
+        try (ReportDownloads downloads = new ReportDownloads()) {
             Path config = Files.writeString(root.resolve("app.properties"), "results.dir=custom-results\n");
             checkFrontendSettings(root, config);
             check(SavedRunCatalog.savedRuns(root, config, "").isEmpty(), "new workspace has a clean empty saved-run state");
             Path saved = fixtureRun(root.resolve("custom-results").resolve("20261020-110000"));
-            Files.delete(saved.resolve("parts.csv"));
-            Files.writeString(saved.resolve("run.properties"),
-                    "storage.version=6\nstorage.state=complete\nparts.count=0\ntests.count=0\n");
-            check(SavedRunCatalog.isRun(saved), "saved runs with part data in metadata are recognised without parts.csv");
+            check(SavedRunCatalog.isRun(saved), "saved runs with part and test data in metadata are recognised");
+            Path incompleteLegacy = fixtureRun(root.resolve("custom-results/incomplete-legacy"));
+            Files.writeString(incompleteLegacy.resolve("run.properties"), "storage.version=2\nstorage.state=complete\n");
+            check(!SavedRunCatalog.isRun(incompleteLegacy), "CSV-based runs missing their part records are excluded from the UI");
             Path upload = fixtureRun(root.resolve("output/ui-runs/run-local/results/20261020-120000"));
             Path ignored = fixtureRun(root.resolve("custom-results/.staging-incomplete"));
             Files.createDirectories(root.resolve("custom-results/incomplete"));
@@ -41,10 +41,10 @@ public final class FrontendStateTest {
             checkScoreSchemas();
             checkSelectboxReruns();
             checkNavigationAndUploads();
-            checkDashboard();
             checkHistoryAcrossHotReload();
+            checkDashboardAcrossHotReload(root.resolve("stale-dashboard"));
             String report = "<img src=x onerror=alert(1)>\nprivate student's feedback";
-            String link = App.downloadLink(report, "ai-review.txt", "text/plain");
+            String link = downloads.textLink(report, "ai-review.txt", "text/plain");
             check(!link.contains("<img") && link.contains("/download/"), "report text is not embedded as HTML");
             URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("'>Download")));
             var client = HttpClient.newHttpClient();
@@ -54,7 +54,7 @@ public final class FrontendStateTest {
             check(download.headers().firstValue("Content-Disposition").orElse("").contains("ai-review.txt")
                     && download.headers().firstValue("Cache-Control").orElse("").equals("no-store"),
                     "download has filename and is not cached");
-            String second = App.downloadLink("another session", "ai-review.txt", "text/plain");
+            String second = downloads.textLink("another session", "ai-review.txt", "text/plain");
             check(!link.equals(second)
                     && client.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofString())
                             .body().equals(report),
@@ -62,10 +62,10 @@ public final class FrontendStateTest {
             URI absent = uri.resolve("/download/00000000-0000-0000-0000-000000000000");
             check(client.send(HttpRequest.newBuilder(absent).GET().build(), HttpResponse.BodyHandlers.ofString())
                     .statusCode() == 404, "unknown download tokens expose no content");
-            checkGeneratedCsvReports(root, client);
-            checkLegacyScoreDownloads(root, client);
+            checkSavedReportDownloads(root, client, downloads);
+            checkLegacyScoreDownloads(root, client, downloads);
             checkMissingScores(root);
-            checkPlagiarismReports(root, client);
+            checkPlagiarismReports(root, client, downloads);
 
             String scope = App.selectionKey(saved, "student", "amy", "context");
             check(!scope.equals(App.selectionKey(upload, "student", "amy", "context"))
@@ -84,8 +84,12 @@ public final class FrontendStateTest {
                     "generation carries exact reviewed hash and structured arguments with spaces");
             check(App.aiArguments(saved, "student", "-amy", context, null).contains("--student=-amy"),
                     "leading-dash usernames use an unambiguous job option value");
-            check(App.lineValue("Input hash: malicious\nInput hash: " + hash + "\n", "Input hash: ").equals(hash),
-                    "backend final hash marker takes precedence over preview text");
+            String backendPreview = "Groq / openai/gpt-oss-20b\nPreview hash: malicious\n"
+                    + "Input hash: " + "b".repeat(64) + "\nPreview hash: " + hash + "\n";
+            check(App.lineValue(backendPreview, "Preview hash: ").equals(hash),
+                    "backend final preview hash takes precedence over embedded text and evidence-only hash");
+            check(App.lineValue("Input hash: " + hash + "\n", "Preview hash: ").isEmpty(),
+                    "old evidence-only preview cannot authorize generation under new provider settings");
 
             Path reports = saved.getParent().resolve(".ai-reviews").resolve(saved.getFileName());
             Path reportFile = Files.createDirectories(reports.resolve("20261020-130000")).resolve("report.txt");
@@ -167,7 +171,9 @@ public final class FrontendStateTest {
                 "course-format scores with BOM remove the export-only # prefix for AI selection");
         check(ScoreTable.studentNames("username,total\n#actual-user,1\n").equals(List.of("#actual-user")),
                 "legacy saved usernames preserve a literal leading #");
-        String rendered = ScoreTable.scoresTable(course);
+        String rendered = ScoreTable.scoresTable(course, false);
+        check(rendered.contains(">amy.tan.2025<") && !rendered.contains("#amy.tan.2025"),
+                "the marks table hides the course export's # before usernames");
         check(rendered.contains("Calculated Final Grade Numerator") && rendered.contains("Amy")
                         && rendered.contains("amy@example.invalid") && rendered.contains("Q1 total")
                         && !rendered.contains("missing a required column") && !rendered.contains(">section<"),
@@ -177,7 +183,28 @@ public final class FrontendStateTest {
                 "new score columns retain escaping, multiline flags and review highlights");
         String legacy = "username,section,Q1 total,penalty,total,max,percent,status,flags\n"
                 + "amy,G1,9,0,9,10,90.0,OK,\n";
-        String legacyRendered = ScoreTable.scoresTable(legacy);
+        String legacyRendered = ScoreTable.scoresTable(legacy, false);
+        List<GradingTask.Status> seen = new ArrayList<>();
+        GradingTask.Progress recorder = (message, done, total) -> seen.add(new GradingTask.Status(message, done, total));
+        App.reportBackendProgress("23 60 Grading students", recorder);
+        App.reportBackendProgress("not a progress line", recorder);
+        check(seen.equals(List.of(new GradingTask.Status("Grading students", 23, 60)))
+                        && App.progressText(seen.get(0)).equals("Grading students: 23 of 60")
+                        && App.progressText(new GradingTask.Status("Saving results", 0, 0)).equals("Saving results"),
+                "backend progress lines become a counted status, and malformed lines are ignored");
+        String mixed = "username,section,Q1 total,penalty,total,max,percent,status,flags\n"
+                + "amy,G1,9,0,9,10,90.0,REVIEW,Submission: Zip name does not look like a username (amy)\n"
+                + "bob,G1,0,0,0,10,0.0,REVIEW,\"Q1: Compile error - Q1.java:3: error\nSubmission: Java file has no name/email header\"\n"
+                + "cat,G1,10,0,10,10,100.0,OK,\n";
+        String mixedRendered = ScoreTable.scoresTable(mixed, false);
+        check(mixedRendered.contains("#fef3c7") && mixedRendered.contains("#fecaca")
+                        && mixedRendered.indexOf("#fef3c7") < mixedRendered.indexOf("#fecaca"),
+                "naming flags are amber, and a compile error makes its row red even beside a naming flag");
+        check(ScoreTable.summary(mixed).equals("3 students · average 6.3 / 10 (63%) · 1 with errors · 1 to check"),
+                "the marks summary counts students, the average mark, and rows by urgency: " + ScoreTable.summary(mixed));
+        check(ScoreTable.scoresTable("username,section,Q1 total,penalty,total,max,percent,status,flags\n"
+                        + "2023-2024-amy.tan.2025,G1,9,0,9,10,90.0,OK,\n", false).contains(">amy.tan.2025<"),
+                "the marks table drops the academic-year prefix from usernames");
         check(legacyRendered.contains("percent") && legacyRendered.contains(">amy<")
                         && !legacyRendered.contains("missing a required column")
                         && !legacyRendered.contains(">section<") && !legacyRendered.contains(">G1<"),
@@ -185,7 +212,7 @@ public final class FrontendStateTest {
         String oldCourse = course.replace("Denominator,Q1 total", "Denominator,section,Q1 total")
                 .replace(",9,10,9,0,REVIEW,", ",9,10,G1,9,0,REVIEW,")
                 .replace(",10,10,10,0,OK,", ",10,10,G2,10,0,OK,");
-        check(ScoreTable.scoresTable(oldCourse).equals(rendered),
+        check(ScoreTable.scoresTable(oldCourse, false).equals(rendered),
                 "historical course scores ignore their section field and render the same identity and marks");
         check(ScoreTable.studentNames(course).stream().allMatch(student ->
                         App.aiArguments(Path.of("saved"), "student", student, Path.of("context.txt"), null)
@@ -196,10 +223,20 @@ public final class FrontendStateTest {
     // Render the real pages and update their actual Javelit widgets, without running student code.
     private static void checkNavigationAndUploads() throws Exception {
         Path output = Files.createDirectories(Path.of("output/ui-runs"));
-        Path fixture = Files.createTempDirectory(output, "frontend navigation, test-");
+        Path fixture = Files.createTempDirectory(output, "frontend, test-").toAbsolutePath().normalize();
         try {
-            Path savedRun = fixtureRun(fixture.resolve("results/20990101-000000"));
-            Files.writeString(savedRun.resolve("scores.csv"), "username,total,max,status,flags\namy,10,10,OK,\n");
+            var amyPart = new marking.PartResult("Q1", "Q1", "Q1Tester", 10, 10, marking.GradeStatus.FULL_MARKS,
+                    List.of(), List.of(), "original tester output");
+            var bobPart = new marking.PartResult("Q1", "Q1", "Q1Tester", 10, 0, marking.GradeStatus.COMPILE_ERROR,
+                    List.of(), List.of("Fix source"), "original tester output");
+            Path arrangementReport = Files.writeString(fixture.resolve("arrangement-report.csv"),
+                    "student,issue,action\namy,folder name,renamed\n");
+            Path savedRun = new marking.ResultStore(fixture.resolve("results")).save(new marking.GradingRun(
+                    "20990101-000000", java.time.LocalDateTime.of(2099, 1, 1, 0, 0), "navigation fixture", List.of(
+                            new marking.StudentResult("amy", "", List.of(new marking.QuestionResult("Q1", 1, List.of(amyPart))),
+                                    0, List.of(), List.of()),
+                            new marking.StudentResult("bob", "", List.of(new marking.QuestionResult("Q1", 1, List.of(bobPart))),
+                                    0, List.of(), List.of("Compilation failed")))), arrangementReport);
             UiSession ui = new UiSession();
             String home = ui.render("/");
             check(home.contains("No batch has been graded in this session") && !home.contains("Marks overview"),
@@ -244,14 +281,14 @@ public final class FrontendStateTest {
             ui.update("tester-files", List.of(new io.javelit.core.JtUploadedFile("notes.txt", "text/plain", new byte[0])));
             String invalid = ui.render(newGrading);
             check(ui.gradeButtonDisabled() && invalid.contains("alert") && invalid.contains("No tester Java files")
-                            && invalid.contains("Upload grading tests"),
+                            && invalid.contains("under Step 2"),
                     "invalid tester selection shows an accessible red error and a correction beside the action");
             ui.update("undo-grading-inputs", true);
             ui.render(newGrading);
             check(!ui.gradeButtonDisabled(), "undo recovers immediately from an invalid tester folder");
             var ready = new java.util.concurrent.CountDownLatch(1);
             GradingTask running = new GradingTask(progress -> {
-                progress.accept("Test batch is running");
+                progress.update("Grading students", 1, 2);
                 ready.countDown();
                 new java.util.concurrent.CountDownLatch(1).await();
                 return null;
@@ -263,6 +300,8 @@ public final class FrontendStateTest {
                 check(ui.gradeButtonDisabled() && active.contains("Cancel grading") && !active.contains("Refresh grading status")
                                 && active.contains("<grading-status-update hidden"),
                         "a running batch keeps cancellation and automatic status updates without a refresh button");
+                check(active.contains("progressbar") && active.contains("Grading students: 1 of 2"),
+                        "a running batch renders its counted progress while keeping cancellation available");
                 check(ui.hasUploadTotal("submission", 1) && ui.hasUploadTotal("tester", 1),
                         "selected file totals remain visible while grading");
                 ui.update("cancel-grading", true);
@@ -290,42 +329,68 @@ public final class FrontendStateTest {
                     Path.of("app/backend/config/app.properties"), "");
             ui.update("saved-run-", saved.indexOf(savedRun.toString()));
             String history = ui.render("/saved-results");
-            check(history.contains("Viewing saved marks from run") && history.contains("<jt-tabs")
-                            && history.contains("slot=\"tab_0\"") && history.contains("slot=\"tab_2\""),
+            check(history.contains("These marks were saved earlier") && history.contains("<jt-tabs")
+                            && history.contains("Performance dashboard") && history.contains("Score Report")
+                            && history.contains("slot=\"tab_0\"") && history.contains("slot=\"tab_3\""),
                     "history labels saved marks and provides native result tabs");
             check(ui.resultTabPathsAreSelectorSafe(),
                     "tab content uses CSS selector paths without Windows backslashes or raw run-folder names");
-            check(ui.tabHtml(0).contains("Marks overview") && !ui.tabHtml(0).contains("AI Review Assistant"),
-                    "marks and downloads stay inside the first tab");
-            check(ui.tabHtml(0).contains("Expand table") && ui.tabHtml(0).contains("max-height:320px"),
+            check(ui.tabHtml(0).contains("Class average") && ui.tabHtml(0).contains("Score distribution")
+                            && !ui.tabHtml(0).contains("BATCH SNAPSHOT") && !ui.tabHtml(0).contains("How is the class doing?")
+                            && !ui.tabHtml(0).contains("See the overall pattern") && !ui.tabHtml(0).contains("configured pass threshold")
+                            && !ui.tabHtml(0).contains("Marks overview"),
+                    "the performance dashboard is the first results tab");
+            check(!ui.tabHtml(0).contains("Explore a student") && !ui.tabHtml(0).contains("Search students")
+                            && !ui.tabHtml(0).contains("Compare students") && !ui.tabHtml(0).contains("Original tester output"),
+                    "student exploration and its controls are removed from the class dashboard");
+            check(ui.tabHtml(0).contains("Students who scored full marks") && !ui.tabHtml(0).contains("Full mark rate by question")
+                            && ui.tabHtml(0).contains("Question averages")
+                            && !ui.tabHtml(0).contains("Benchmark attainment")
+                            && !ui.tabHtml(0).contains("Student results by question") && !ui.tabHtml(0).contains("Grading issues")
+                            && !ui.tabHtml(0).contains("Test outcomes by question"),
+                    "the dashboard contains class-level graphs without benchmark attainment or grading issues charts");
+            check(ui.tabHtml(0).contains("Minimum score") && ui.tabHtml(0).contains("Maximum score")
+                            && ui.tabHtml(0).contains("1 out of 2")
+                            && !ui.tabHtml(0).contains("Students graded") && !ui.tabHtml(0).contains("Need review")
+                            && !ui.tabHtml(0).contains("Each dot represents one band"),
+                    "the dashboard uses the shortened score labels and clear benchmark counts without the removed cards or description");
+            check(ui.tabHtml(0).contains("<jt-echarts") && ui.tabHtml(0).contains("Average percentage of each question")
+                            && !ui.tabHtml(0).contains("No individual test cases were recorded"),
+                    "question averages use saved marks even when individual test cases are absent");
+            ui.render("/saved-results");
+            check(ui.tabHtml(0).contains("<jt-echarts"), "class charts survive an unrelated page rerun");
+            check(ui.tabHtml(1).contains("Marks overview") && !ui.tabHtml(1).contains("AI Review Assistant"),
+                    "marks and downloads stay inside the second tab");
+            check(ui.tabHtml(1).contains("Expand table") && ui.tabHtml(1).contains("max-height:320px"),
                     "the marks table starts compact with an expand control");
             ui.update("marks-table-size-", true);
             ui.render("/saved-results");
-            check(ui.tabHtml(0).contains("Collapse table") && ui.tabHtml(0).contains("max-height:80vh"),
+            check(ui.tabHtml(1).contains("Collapse table") && ui.tabHtml(1).contains("max-height:80vh"),
                     "expanding the marks table shows a larger view and a collapse control");
             ui.update("marks-table-size-", true);
             ui.render("/saved-results");
-            check(ui.tabHtml(0).contains("Expand table") && ui.tabHtml(0).contains("max-height:320px"),
+            check(ui.tabHtml(1).contains("Expand table") && ui.tabHtml(1).contains("max-height:320px"),
                     "collapsing restores the compact marks table");
-            check(ui.tabHtml(1).contains("No code similarity report is available")
-                            && !ui.tabHtml(1).contains("Marks overview"),
+            check(ui.tabHtml(2).contains("No code similarity report is available")
+                            && !ui.tabHtml(2).contains("Marks overview"),
                     "the similarity tab has its own missing-report state");
-            check(ui.tabHtml(2).contains("AI Review Assistant") && !ui.tabHtml(2).contains("Marks overview"),
+            check(ui.tabHtml(3).contains("AI Review Assistant") && !ui.tabHtml(3).contains("Marks overview"),
                     "AI tools stay inside their own tab");
-            ui.putState("ai-preview", "Preview fixture for cancellation");
-            ui.putState("ai-hash", "a".repeat(64));
-            check(ui.render("/saved-results").contains("Cancel AI review"), "AI preview offers a labeled exit");
-            ui.update("cancel-ai-review", true);
-            String closedAi = ui.render("/saved-results");
-            check(!closedAi.contains("Preview fixture for cancellation") && !closedAi.contains("Cancel AI review"),
-                    "cancelling AI review removes the preview and generation authorization");
+            checkAiReviewFlow(ui, savedRun, fixture);
             ui.render("/saved-results");
-            check(ui.tabHtml(0).contains("Marks overview") && ui.tabHtml(2).contains("AI Review Assistant"),
+            check(ui.tabHtml(1).contains("Marks overview") && ui.tabHtml(3).contains("AI Review Assistant"),
                     "tab contents remain in their containers after reruns");
             String returned = ui.render(ui.pagePath("Run grading"));
-            check(returned.contains("Student Submissions") && !returned.contains("Marks overview"),
+            check(returned.contains("Step 1: Student submissions") && !returned.contains("Marks overview"),
                     "viewing history does not turn old marks into a newly graded session result");
-            GradingTask completed = new GradingTask(progress -> new GradingTask.Result(savedRun, "completed fixture", ""));
+            String backendLog = String.join("\r\n",
+                    "Run workspace: " + fixture.resolve("work"),
+                    "Arranged submissions: " + fixture.resolve("arranged"),
+                    "Arrangement report: " + fixture.resolve("arrangement-report.csv"),
+                    "Results saved to " + savedRun,
+                    "Diagnostics saved to " + savedRun,
+                    "Completed fixture.", "Warning: review Q1 feedback.");
+            GradingTask completed = new GradingTask(progress -> new GradingTask.Result(savedRun, backendLog, ""));
             long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
             while (!completed.done() && System.nanoTime() < deadline) Thread.sleep(10);
             check(completed.done(), "completed job makes its result available to the UI");
@@ -334,8 +399,27 @@ public final class FrontendStateTest {
             check(completedPage.contains("Completed batch") && completedPage.contains("Marks overview")
                             && !completedPage.contains("Grading cancelled"),
                     "completed background results are collected into the session and clear obsolete cancellation feedback");
-            check(completedPage.contains("See how the class did on the Dashboard"),
-                    "a completed batch links to its class dashboard");
+            check(completedPage.contains("Grading complete: 2 students · ")
+                            && completedPage.indexOf("Grading complete: ") < completedPage.indexOf("Marks overview"),
+                    "a finished batch puts its summary above the results, next to the Run button");
+            String displayedBackend = ui.tabHtml(1);
+            check(!displayedBackend.contains("Arrangement report:") && displayedBackend.contains("Completed fixture.")
+                            && displayedBackend.contains("Warning: review Q1 feedback.")
+                            && !displayedBackend.contains("Run workspace:") && !displayedBackend.contains("Arranged submissions:")
+                            && !displayedBackend.contains("Results saved to ") && !displayedBackend.contains("Diagnostics saved to "),
+                    "backend preview hides report paths and keeps grading messages");
+            check(displayedBackend.contains("Download scores.csv") && displayedBackend.contains("Download arrangement-report.csv"),
+                    "saved scores and arrangement reports are both available to download");
+            check(ui.getState("backend-log").equals(backendLog)
+                            && App.backendOutputPreview("Warning: Results saved to an unexpected folder.")
+                                    .equals("Warning: Results saved to an unexpected folder."),
+                    "preview filtering preserves the original log and does not suppress warnings mentioning a location");
+            Files.writeString(savedRun.resolve("scores.csv"),
+                    "username,total,max,status,flags\namy,9,10,OK,\nbob,0,10,REVIEW,Compilation failed\n");
+            String inconsistent = ui.render(newGrading);
+            check(inconsistent.contains("The performance dashboard could not be loaded")
+                            && inconsistent.contains("Marks overview") && inconsistent.contains("Download scores.csv"),
+                    "inconsistent saved grades show a dashboard error while existing marks and downloads stay available");
         } finally {
             try (var paths = Files.walk(fixture)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
@@ -345,63 +429,111 @@ public final class FrontendStateTest {
         }
     }
 
-    // Render the dashboard for a run saved by the real ResultStore, then for one that cannot be loaded.
-    private static void checkDashboard() throws Exception {
-        Path output = Files.createDirectories(Path.of("output/ui-runs"));
-        Path fixture = Files.createTempDirectory(output, "frontend dashboard, test-");
+    private static void checkAiReviewFlow(UiSession ui, Path savedRun, Path fixture) throws Exception {
+        check(ui.buttonDisabled("ai-generate-button"), "AI generation starts disabled without a reviewed preview");
+        ui.putState("ai-preview", "Preview fixture for clearing");
+        ui.render("/saved-results");
+        check(ui.buttonDisabled("ai-generate-button"), "preview text alone cannot authorize generation");
+        ui.putState("ai-hash", "a".repeat(64));
+        check(ui.render("/saved-results").contains("Clear review") && !ui.buttonDisabled("ai-generate-button"),
+                "a valid preview offers generation and a clearly named local reset");
+        ui.update("cancel-ai-review", true);
+        String cleared = ui.render("/saved-results");
+        check(!cleared.contains("Preview fixture for clearing") && ui.buttonDisabled("ai-generate-button")
+                        && ui.getState("ai-preview") == null && ui.getState("ai-hash") == null,
+                "Clear review removes both the preview and generation authorization");
+
+        // Build a genuine saved artifact from a synthetic response; no provider is called.
+        Path report = saveSyntheticAiReport(savedRun, fixture, "First synthetic check");
+        String original = Files.readString(report);
+        ui.render("/saved-results");
+        String initial = ui.tabHtml(3);
+        check(initial.contains("Saved AI reports") && initial.contains("synthetic-ui-model")
+                        && initial.contains("Class review") && !initial.contains("First synthetic check")
+                        && !initial.contains("Download ai-review.txt"),
+                "history has readable metadata but does not open or download a report automatically");
+        ui.update("ai-open-report", true);
+        ui.render("/saved-results");
+        String opened = ui.tabHtml(3);
+        check(opened.contains("First synthetic check") && opened.contains("Recorded observations (Java)")
+                        && opened.contains("Suggested check (AI)") && !opened.contains("Saved AI report:")
+                        && opened.contains("Clear review"),
+                "opening a saved report immediately offers Clear review and separates Java facts from AI advice");
+        check(opened.split("Download ai-review.txt", -1).length - 1 == 1
+                        && report.toString().equals(ui.getState("ai-active-report")),
+                "the active report has exactly one download and stores only its path in session state");
+
+        Path second = saveSyntheticAiReport(savedRun, fixture, "Second synthetic check");
+        ui.render("/saved-results");
+        List<String> reports = SavedRunCatalog.savedAiReports(savedRun);
+        ui.update("ai-history-" + savedRun, reports.indexOf(second.toString()));
+        ui.render("/saved-results");
+        check(ui.tabHtml(3).contains("First synthetic check") && !ui.tabHtml(3).contains("Second synthetic check"),
+                "changing the history selection waits for Open before replacing the report");
+        ui.update("ai-open-report", true);
+        ui.render("/saved-results");
+        check(ui.tabHtml(3).contains("Second synthetic check") && !ui.tabHtml(3).contains("First synthetic check")
+                        && ui.tabHtml(3).split("Download ai-review.txt", -1).length - 1 == 1,
+                "Open replaces the single report viewer and download");
+
+        for (String change : List.of("task", "student", "context")) {
+            ui.putState("ai-preview", "Selection-specific preview");
+            ui.putState("ai-hash", "b".repeat(64));
+            ui.putState("ai-active-report", report.toString());
+            ui.putState("ai-error", "Old failure");
+            switch (change) {
+                case "task" -> ui.update("ai-task", 1);
+                case "student" -> ui.update("ai-student-", 1);
+                case "context" -> ui.update("ai-context", "Revised question requirements");
+            }
+            ui.render("/saved-results");
+            check(ui.getState("ai-preview") == null && ui.getState("ai-hash") == null
+                            && ui.getState("ai-active-report") == null && ui.getState("ai-error") == null
+                            && ui.buttonDisabled("ai-generate-button"),
+                    "changing " + change + " invalidates the preview, active report and stale error");
+        }
+        ui.update("ai-task", 0);
+        ui.render("/saved-results");
+
+        Path outside = Files.createDirectories(fixture.resolve("unrelated-report")).resolve("report.txt");
+        Files.writeString(outside, "Unrelated report must never appear");
+        ui.putState("ai-active-report", outside.toString());
+        ui.render("/saved-results");
+        check(!ui.tabHtml(3).contains("Unrelated report must never appear")
+                        && !ui.tabHtml(3).contains("Download ai-review.txt"),
+                "an active report outside the selected run cannot be viewed or downloaded");
+        Files.writeString(report, original + "\nTampered content must never appear");
         try {
-            Path saved = new marking.ResultStore(fixture.resolve("results")).save(new marking.GradingRun(
-                    "20990102-030405", java.time.LocalDateTime.of(2099, 1, 2, 3, 4, 5), "dashboard fixture",
-                    List.of(dashboardStudent("amy.top.2025", 10, List.of()),
-                            dashboardStudent("2023-2024-eve.low.2025", 0,
-                                    List.of("Q1a: Compile error - missing semicolon")))))
-                    .toAbsolutePath().normalize();
-            check(App.newestFirst(List.of("a/20261012-090000", "b/20261030-090000", "c/20261015-090000"), "")
-                            .equals(List.of("b/20261030-090000", "c/20261015-090000", "a/20261012-090000"))
-                            && App.newestFirst(List.of("b/20261030-090000", "a/20261012-090000"), "a/20261012-090000")
-                            .get(0).equals("a/20261012-090000"),
-                    "the dashboard lists runs newest first, with this session's batch on top");
-            UiSession ui = new UiSession();
-            ui.render("/dashboard");
-            check(ui.pagePath("Dashboard").equals("/dashboard"), "the sidebar opens the class dashboard");
-            ui.putState("latest-run", saved.toString());
-            String page = ui.render("/dashboard");
-            check(page.contains("Class dashboard") && page.contains("2 Jan 2099, 03:04:05"),
-                    "the dashboard opens on this session's batch, labelled by its grading time");
-            check(page.contains("Students graded") && page.contains("Class average") && page.contains("Pass rate")
-                            && page.contains("Needs review"),
-                    "headline figures are shown as stat tiles");
-            check(page.split("<jt-echarts", -1).length - 1 == 3 && page.contains("Below the pass mark (50%)")
-                            && page.contains("Could not be graded normally"),
-                    "distribution, difficulty and outcome charts render with legends that name their colours");
-            check(page.contains("Question breakdown") && page.contains("Hardest test cases")
-                            && page.contains("Students to follow up"),
-                    "breakdown, test-case and follow-up tables are present");
-            check(page.contains("eve.low.2025") && !page.contains("2023-2024-eve") && page.contains("Compile error"),
-                    "students to follow up use account names and give the reason");
-
-            Path broken = fixtureRun(fixture.resolve("results/20990101-000000"));
-            ui.putState("latest-run", broken.toString());
-            check(ui.render("/dashboard").contains("could not be loaded"),
-                    "a run whose marks cannot be read shows an error instead of an empty class");
+            ui.update("ai-history-" + savedRun, reports.indexOf(report.toString()));
+            ui.render("/saved-results");
+            ui.update("ai-open-report", true);
+            ui.render("/saved-results");
+            check(!ui.tabHtml(3).contains("Tampered content must never appear")
+                            && !ui.tabHtml(3).contains("Download ai-review.txt")
+                            && ui.tabHtml(3).contains("Unreadable report") && ui.tabHtml(1).contains("Marks overview"),
+                    "a corrupt saved report is rejected while grading results remain available");
         } finally {
-            try (var paths = Files.walk(fixture)) {
-                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                    Files.deleteIfExists(path);
-                }
-            }
+            Files.writeString(report, original);
         }
+        ui.update("cancel-ai-review", true);
+        ui.render("/saved-results");
+        check(Files.readString(report).equals(original) && Files.isRegularFile(second),
+                "clearing the viewer preserves both saved reports unchanged");
     }
 
-    private static marking.StudentResult dashboardStudent(String username, double awarded, List<String> flags) {
-        boolean full = awarded >= 10;
-        var test = new marking.TestCaseResult(1, "add(1, 2)", "3", full ? "3" : "0",
-                full ? marking.TestOutcome.PASSED : marking.TestOutcome.FAILED, "");
-        var status = !flags.isEmpty() ? marking.GradeStatus.COMPILE_ERROR
-                : full ? marking.GradeStatus.FULL_MARKS : marking.GradeStatus.PARTIAL;
-        var part = new marking.PartResult("Q1a", "Q1", "Q1aTester", 10, awarded, status, List.of(test), List.of(), "");
-        return new marking.StudentResult(username, marking.StudentResult.UNASSIGNED_SECTION,
-                List.of(new marking.QuestionResult("Q1", 1, List.of(part))), 0, List.of(), flags);
+    private static Path saveSyntheticAiReport(Path run, Path fixture, String advice) throws Exception {
+        Path configFile = Files.writeString(fixture.resolve("ai-test.properties"),
+                "ai.api.key.env=AI_UI_TEST_NO_KEY\nai.max.input.characters=18000\n");
+        var service = new ai.AiReviewService(config.AppConfig.load(configFile));
+        var request = service.preview(run, ai.AiTask.CLASS_REVIEW, "", "Synthetic UI test only");
+        var parse = ai.AiReport.class.getDeclaredMethod("parse", String.class, ai.AiRequest.class,
+                String.class, String.class);
+        parse.setAccessible(true);
+        String response = "{\"findings\":[{\"evidence_ids\":[\""
+                + request.evidenceIds().stream().sorted().findFirst().orElseThrow()
+                + "\"],\"next_step\":\"" + advice + "\"}]}";
+        var report = (ai.AiReport) parse.invoke(null, response, request, "synthetic-ui-model", "Groq");
+        return service.save(run, request, report);
     }
 
     private static void checkHistoryAcrossHotReload() throws Exception {
@@ -447,8 +579,12 @@ public final class FrontendStateTest {
     }
 
     private static java.net.URLClassLoader reloadedAppLoader() {
+        return reloadedAppLoader(App.class.getClassLoader());
+    }
+
+    private static java.net.URLClassLoader reloadedAppLoader(ClassLoader parent) {
         return new java.net.URLClassLoader(new java.net.URL[] {
-                App.class.getProtectionDomain().getCodeSource().getLocation()}, App.class.getClassLoader()) {
+                App.class.getProtectionDomain().getCodeSource().getLocation()}, parent) {
             @Override
             protected synchronized Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
                 if (!name.equals("App") && !name.startsWith("App$")) return super.loadClass(name, resolve);
@@ -458,6 +594,63 @@ public final class FrontendStateTest {
                 return loaded;
             }
         };
+    }
+
+    private static void checkDashboardAcrossHotReload(Path root) throws Exception {
+        Path source = Files.createDirectories(root.resolve("source/ui/javelit")).resolve("PerformanceDashboard.java");
+        Files.writeString(source, """
+                package ui.javelit;
+                public final class PerformanceDashboard {
+                    public static String styled(String content) { return content; }
+                    public static String overview(java.util.List<?> students, double benchmark) { return "old dashboard"; }
+                }
+                """);
+        Path staleClasses = Files.createDirectories(root.resolve("classes"));
+        check(javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null,
+                "-encoding", "UTF-8", "-d", staleClasses.toString(), source.toString()) == 0,
+                "stale backend fixture compiles without the new charts method");
+        var part = new marking.PartResult("Q1", "Q1", "Q1Tester", 10, 7, marking.GradeStatus.PARTIAL,
+                List.of(), List.of(), "");
+        Path run = new marking.ResultStore(root.resolve("results")).save(new marking.GradingRun(
+                "20990101-120000", java.time.LocalDateTime.of(2099, 1, 1, 12, 0), "reload fixture", List.of(
+                        new marking.StudentResult("amy", "", List.of(new marking.QuestionResult("Q1", 1, List.of(part))),
+                                0, List.of(), List.of()))));
+        try (var staleBackend = new java.net.URLClassLoader(new java.net.URL[] {staleClasses.toUri().toURL()},
+                App.class.getClassLoader()) {
+            @Override
+            protected synchronized Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (!name.equals("ui.javelit.PerformanceDashboard")) return super.loadClass(name, resolve);
+                Class<?> loaded = findLoadedClass(name);
+                if (loaded == null) loaded = findClass(name);
+                if (resolve) resolveClass(loaded);
+                return loaded;
+            }
+        }) {
+            Class<?> oldDashboard = staleBackend.loadClass("ui.javelit.PerformanceDashboard");
+            check(Arrays.stream(oldDashboard.getDeclaredMethods()).noneMatch(method -> method.getName().equals("charts")),
+                    "shared dependency loader retains an older dashboard API");
+            UiSession ui = new UiSession();
+            for (int reload = 0; reload < 2; reload++) {
+                try (var appLoader = reloadedAppLoader(staleBackend)) {
+                    Class<?> application = appLoader.loadClass("App");
+                    try {
+                        ui.application = () -> invokeApplication(application);
+                        ui.render("/new-grading");
+                        ui.putState("latest-run", run.toAbsolutePath().normalize().toString());
+                        String page = ui.render("/new-grading");
+                        check(page.contains("<jt-echarts") && page.contains("Score distribution")
+                                        && !page.contains("old dashboard"),
+                                "charts render after reload despite a cached backend without charts(): " + reload);
+                        check(appLoader.loadClass("App$PerformanceDashboard").getClassLoader() == appLoader,
+                                "dashboard presentation reloads with App rather than using the shared backend loader");
+                    } finally {
+                        var stop = application.getDeclaredMethod("stopDownloads");
+                        stop.setAccessible(true);
+                        stop.invoke(null);
+                    }
+                }
+            }
+        }
     }
 
     private static void invokeApplication(Class<?> application) {
@@ -544,11 +737,14 @@ public final class FrontendStateTest {
         void update(String keyPart, Object value) throws Exception {
             var userKey = io.javelit.core.JtComponent.class.getDeclaredMethod("getUserKey");
             userKey.setAccessible(true);
-            for (var component : components) {
-                String key = (String) userKey.invoke(component);
-                if (key != null && key.contains(keyPart)) {
-                    update.invoke(null, session, component.getInternalKey(), value);
-                    return;
+            // Prefer an exact widget key so ai-context does not match its enclosing ai-context-panel.
+            for (boolean exact : List.of(true, false)) {
+                for (var component : components) {
+                    String key = (String) userKey.invoke(component);
+                    if (key != null && (exact ? key.equals(keyPart) || key.endsWith("/" + keyPart) : key.contains(keyPart))) {
+                        update.invoke(null, session, component.getInternalKey(), value);
+                        return;
+                    }
                 }
             }
             throw new AssertionError("Widget not rendered: " + keyPart);
@@ -602,10 +798,10 @@ public final class FrontendStateTest {
         }
 
         boolean resultTabPathsAreSelectorSafe() throws Exception {
-            for (int index = 0; index < 3; index++) {
+            for (int index = 0; index < 4; index++) {
                 String path = tabPath(index);
                 if (path.contains("\\") || path.contains("\"") || path.contains("\n") || path.contains("\r")
-                        || path.contains("frontend navigation, test-")) return false;
+                        || path.contains("frontend, test-")) return false;
             }
             return true;
         }
@@ -616,6 +812,20 @@ public final class FrontendStateTest {
             var disabled = button.getClass().getDeclaredField("disabled");
             disabled.setAccessible(true);
             return (boolean) disabled.get(button);
+        }
+
+        boolean buttonDisabled(String key) throws Exception {
+            var userKey = io.javelit.core.JtComponent.class.getDeclaredMethod("getUserKey");
+            userKey.setAccessible(true);
+            for (var component : components) {
+                if (component instanceof io.javelit.components.input.ButtonComponent
+                        && key.equals(userKey.invoke(component))) {
+                    var disabled = component.getClass().getDeclaredField("disabled");
+                    disabled.setAccessible(true);
+                    return (boolean) disabled.get(component);
+                }
+            }
+            throw new AssertionError("Button not rendered: " + key);
         }
     }
 
@@ -663,16 +873,16 @@ public final class FrontendStateTest {
         }
     }
 
-    private static void checkPlagiarismReports(Path root, HttpClient client) throws Exception {
+    private static void checkPlagiarismReports(Path root, HttpClient client, ReportDownloads downloads) throws Exception {
         Path first = Files.createDirectories(root.resolve("plagiarism-first"));
         Path second = Files.createDirectories(root.resolve("plagiarism-second"));
         Files.writeString(first.resolve("index.html"), "<a href='pair-1.html'>first report</a>");
         Files.writeString(first.resolve("pair-1.html"), "first comparison");
         Files.writeString(first.resolve("private.txt"), "must not be served");
         Files.writeString(second.resolve("index.html"), "second report");
-        String link = App.reportLink(first);
+        String link = downloads.reportLink(first);
         URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("' target=")));
-        String other = App.reportLink(second);
+        String other = downloads.reportLink(second);
         check(!link.equals(other) && client.send(HttpRequest.newBuilder(uri).GET().build(),
                         HttpResponse.BodyHandlers.ofString()).body().contains("first report"),
                 "opening another report does not replace an existing report link");
@@ -696,23 +906,29 @@ public final class FrontendStateTest {
                 "an empty comparison report renders without inventing flagged pairs");
     }
 
-    private static void checkGeneratedCsvReports(Path root, HttpClient client) throws Exception {
+    private static void checkSavedReportDownloads(Path root, HttpClient client, ReportDownloads downloads) throws Exception {
         Path run = fixtureRun(root.resolve("generated-scores-one"));
         String original = "\uFEFFusername,total\r\n\"amy, tan\",18.5\r\n";
         Path file = Files.writeString(run.resolve("scores.csv"), original, StandardCharsets.UTF_8);
-        for (String removed : List.of("diagnostics.csv", "parts.csv", "tests.csv", "arrangement-report.csv")) {
-            if (Files.exists(run.resolve(removed))) Files.delete(run.resolve(removed));
-            Files.createDirectory(run.resolve(removed));
-        }
         ReportFiles.Report scores = ReportFiles.scores(run);
         check(scores.available() && scores.filename().equals("scores.csv") && scores.content().equals(original),
-                "only scores.csv is read; obsolete report paths are ignored even when they are unreadable directories");
-        String link = App.reportDownloadLink(scores);
+                "saved scores retain their original CSV content and filename");
+        String link = downloads.fileLink(scores);
         URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("'>Download")));
         var response = client.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
         check(response.statusCode() == 200 && Arrays.equals(response.body(), Files.readAllBytes(file))
                         && response.headers().firstValue("Content-Disposition").orElse("").contains("scores.csv"),
                 "scores download preserves exact UTF-8 bytes, BOM, quoting and filename");
+        byte[] arrangement = "student,issue,action\r\n\"amy, tan\",folder name,renamed\r\n".getBytes(StandardCharsets.UTF_8);
+        Files.write(run.resolve("arrangement-report.csv"), arrangement);
+        String arrangementLink = downloads.fileLink(run.resolve("arrangement-report.csv"), "arrangement-report.csv", false);
+        URI arrangementUri = URI.create(arrangementLink.substring(arrangementLink.indexOf("href='") + 6,
+                arrangementLink.indexOf("'>Download")));
+        var arrangementResponse = client.send(HttpRequest.newBuilder(arrangementUri).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        check(arrangementResponse.statusCode() == 200 && Arrays.equals(arrangementResponse.body(), arrangement)
+                        && arrangementResponse.headers().firstValue("Content-Disposition").orElse("").contains("arrangement-report.csv"),
+                "arrangement download streams the saved run's original CSV bytes with its filename");
         Path otherRun = fixtureRun(root.resolve("generated-scores-two"));
         String otherContent = "username,total\r\nbob,7\r\n";
         Files.writeString(otherRun.resolve("scores.csv"), otherContent);
@@ -723,14 +939,14 @@ public final class FrontendStateTest {
         ReportFiles.Report oversized = ReportFiles.scores(run);
         check(oversized.available() && !oversized.previewAvailable() && oversized.previewNotice().contains("2 MiB"),
                 "large scores remain downloadable with a bounded preview");
-        String largeLink = App.reportDownloadLink(oversized);
+        String largeLink = downloads.fileLink(oversized);
         URI largeUri = URI.create(largeLink.substring(largeLink.indexOf("href='") + 6, largeLink.indexOf("'>Download")));
         var largeResponse = client.send(HttpRequest.newBuilder(largeUri).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
         check(largeResponse.statusCode() == 200 && Arrays.equals(largeResponse.body(), large),
                 "scores download streams the complete report above the preview limit");
     }
 
-    private static void checkLegacyScoreDownloads(Path root, HttpClient client) throws Exception {
+    private static void checkLegacyScoreDownloads(Path root, HttpClient client, ReportDownloads downloads) throws Exception {
         List<String> sources = List.of(
                 "\uFEFFusername,section,Q1 total,penalty,total,max,percent,status,flags\r\n"
                         + "\"amy, tan\",G1,9.5,0,9.5,10,95.0,REVIEW,\"First line\r\nSecond \"\"quoted\"\" line\"\r\n"
@@ -759,7 +975,7 @@ public final class FrontendStateTest {
                             + example);
             check(Files.readString(scores, StandardCharsets.UTF_8).equals(source),
                     "historical scores remain unchanged on disk for schema " + example);
-            String link = App.reportDownloadLink(report);
+            String link = downloads.fileLink(report);
             URI uri = URI.create(link.substring(link.indexOf("href='") + 6, link.indexOf("'>Download")));
             var response = client.send(HttpRequest.newBuilder(uri).GET().build(),
                     HttpResponse.BodyHandlers.ofString());
@@ -790,9 +1006,9 @@ public final class FrontendStateTest {
 
     private static Path fixtureRun(Path path) throws IOException {
         Files.createDirectories(path);
-        Files.writeString(path.resolve("run.properties"), "run.id=fixture\n");
+        Files.writeString(path.resolve("run.properties"),
+                "run.id=fixture\nstorage.version=6\nstorage.state=complete\nparts.count=0\ntests.count=0\n");
         Files.writeString(path.resolve("scores.csv"), "username,total\namy,10\n");
-        Files.writeString(path.resolve("parts.csv"), "fixture\n");
         return path.toAbsolutePath().normalize();
     }
 

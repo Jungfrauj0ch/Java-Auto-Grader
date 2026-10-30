@@ -4,14 +4,16 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
 
-/* Reads and stores a process's output while it runs. */
+/* Keeps a bounded prefix while continuing to read all output, so the child cannot block on a full pipe. */
 final class ProcessOutput {
     private static final int BUFFER_SIZE = 8192;
+    private static final int MAX_OUTPUT_BYTES = 1_000_000;
     private static final long OUTPUT_WAIT_MILLIS = 1000;
 
     private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
     private InputStream input;
     private Thread reader;
+    private volatile boolean truncated;
 
     void start(InputStream input) {
         this.input = input;
@@ -22,7 +24,11 @@ final class ProcessOutput {
                 try (InputStream stream = ProcessOutput.this.input) {
                     int count;
                     while ((count = stream.read(chunk)) != -1) {
-                        buffer.write(chunk, 0, count);
+                        int room = MAX_OUTPUT_BYTES - buffer.size();
+                        buffer.write(chunk, 0, Math.min(room, count));
+                        if (count > room) {
+                            truncated = true;
+                        }
                     }
                 } catch (IOException ignored) {
                 }
@@ -34,6 +40,10 @@ final class ProcessOutput {
 
     String text() {
         return buffer.toString(StandardCharsets.UTF_8);
+    }
+
+    boolean truncated() {
+        return truncated;
     }
 
     boolean finish() {

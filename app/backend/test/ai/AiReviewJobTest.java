@@ -45,7 +45,7 @@ public final class AiReviewJobTest {
             Map<String, String> before = snapshot(saved);
 
             previews(config, saved, context);
-            String hash = lastValue(run(config.toString()).out(), AiReviewJob.HASH_PREFIX);
+            String hash = lastValue(run(config.toString()).out(), AiReviewJob.PREVIEW_HASH_PREFIX);
             Result changed = run(config.toString(), "--generate", "--preview-hash", "0".repeat(64));
             check(changed.code() == 1 && changed.err().contains("changed after the preview"),
                     "a changed preview hash is rejected before contacting a provider");
@@ -55,8 +55,8 @@ public final class AiReviewJobTest {
             check(!Files.exists(results.resolve(".ai-reviews")), "previews and failed generation publish no report");
             check(before.equals(snapshot(saved)), "previews and failed generation preserve saved grading files");
 
+            providerSettings(config, results, saved, before, hash);
             invalidUsage(root, config, hash);
-            reopen(root, config, saved);
             System.out.println("AiReviewJobTest: " + checks + " checks passed.");
         } finally {
             try (var paths = Files.walk(root)) {
@@ -70,12 +70,15 @@ public final class AiReviewJobTest {
     private static void previews(Path config, Path saved, Path context) {
         Result preview = run(config.toString());
         check(preview.code() == 0 && preview.err().isEmpty(), "the default class preview needs no API credentials");
-        check(preview.out().contains("Local preview only.") && preview.out().contains(AiReviewJob.HASH_PREFIX),
+        check(preview.out().contains("Prompt version: grading-assistant-v5"),
+                "the preview identifies the advice instructions it will send");
+        check(preview.out().contains("Local preview only.") && preview.out().contains(AiReviewJob.INPUT_HASH_PREFIX),
                 "the default operation explains its local-only boundary");
-        String hash = lastValue(preview.out(), AiReviewJob.HASH_PREFIX);
-        check(hash.matches("[0-9a-f]{64}"), "the preview supplies a SHA-256 input guard");
-        check(lastValue(run(config.toString()).out(), AiReviewJob.HASH_PREFIX).equals(hash),
-                "the same saved evidence gives the same hash");
+        String hash = lastValue(preview.out(), AiReviewJob.PREVIEW_HASH_PREFIX);
+        check(hash.matches("[0-9a-f]{64}") && lastValue(preview.out(), AiReviewJob.INPUT_HASH_PREFIX)
+                        .matches("[0-9a-f]{64}"), "the preview supplies SHA-256 input and preview guards");
+        check(lastValue(run(config.toString()).out(), AiReviewJob.PREVIEW_HASH_PREFIX).equals(hash),
+                "the same saved evidence and settings give the same preview hash");
         check(run(config.toString(), "--mode", "tests", "--context-file", context.toString()).code() == 0,
                 "a test idea preview accepts assessment context");
         check(run(config.toString(), "--mode", "student", "--student", "amy.student", "--run", saved.toString())
@@ -89,6 +92,47 @@ public final class AiReviewJobTest {
         check(run(config.toString(), "--run", "missing-run").code() == 1, "an unknown run is an operational failure");
     }
 
+    // The preview hash binds the provider, model and output budget, so changing any of them needs a new preview.
+    private static void providerSettings(Path config, Path results, Path saved, Map<String, String> before,
+            String hash) throws Exception {
+        String original = Files.readString(config);
+        Files.writeString(config, original + "ai.provider=groq\n");
+        Result groq = run(config.toString());
+        check(groq.code() == 0 && groq.out().contains("Groq / openai/gpt-oss-20b"),
+                "a Groq preview names the actual provider and model without a key");
+        check(groq.out().contains("Reasoning effort: low. Output limit: 3000 tokens."),
+                "a GPT-OSS preview discloses its reasoning mode and completion limit");
+
+        Files.writeString(config, original + "ai.model=qwen/qwen3.8-27b\n");
+        Result qwen = run(config.toString());
+        check(qwen.code() == 0 && qwen.out().contains("Reasoning effort: none. Output limit: 3000 tokens."),
+                "a Qwen preview discloses disabled reasoning and the same completion limit");
+        String inputHash = lastValue(qwen.out(), AiReviewJob.INPUT_HASH_PREFIX);
+        String withoutReasoning = sha256("groq\nqwen/qwen3.8-27b\n3000\n" + inputHash);
+        check(run(config.toString(), "--generate", "--preview-hash", withoutReasoning).err()
+                .contains("changed after the preview"), "an approval that ignores the reasoning mode is rejected");
+        String qwenHash = sha256("groq\nqwen/qwen3.8-27b\nnone\n3000\n" + inputHash);
+        check(qwen.out().contains(AiReviewJob.PREVIEW_HASH_PREFIX + qwenHash), "the approval binds the reasoning mode");
+        check(run(config.toString(), "--generate", "--preview-hash", qwenHash).err().contains(MISSING_KEY),
+                "a fresh Qwen preview passes the settings guard and reaches credential checks");
+
+        Files.writeString(config, original + "ai.provider=openai\n");
+        Result openAi = run(config.toString(), "--generate", "--preview-hash", hash);
+        check(openAi.code() != 0 && openAi.err().contains("Only Groq is supported"),
+                "a stale OpenAI configuration is rejected before any network call");
+        Files.writeString(config, original + "ai.model=different-model\n");
+        check(run(config.toString(), "--generate", "--preview-hash", hash).err().contains("changed after the preview"),
+                "changing the model also needs a new preview");
+        Files.writeString(config, original + "ai.provider=groq\n");
+        Result groqNoKey = run(config.toString(), "--generate", "--preview-hash",
+                lastValue(groq.out(), AiReviewJob.PREVIEW_HASH_PREFIX));
+        check(groqNoKey.code() == 1 && groqNoKey.err().contains(MISSING_KEY),
+                "Groq generation needs its configured credential, with no fallback");
+        Files.writeString(config, original);
+        check(!Files.exists(results.resolve(".ai-reviews")) && before.equals(snapshot(saved)),
+                "provider checks leave reports and grading files untouched");
+    }
+
     private static void invalidUsage(Path root, Path config, String hash) throws Exception {
         for (String[] invalid : List.of(
                 new String[]{"unexpected"},
@@ -99,7 +143,7 @@ public final class AiReviewJobTest {
                 new String[]{"--section", "G1"},
                 new String[]{"--preview-hash", hash},
                 new String[]{"--generate", "--preview-hash", "bad"},
-                new String[]{"--report", "report.txt", "--mode", "class"},
+                new String[]{"--report", "report.txt"},
                 new String[]{"--mode"})) {
             List<String> arguments = new ArrayList<>(List.of(config.toString()));
             arguments.addAll(Arrays.asList(invalid));
@@ -115,25 +159,8 @@ public final class AiReviewJobTest {
                 "oversized context is rejected before it reaches a request");
     }
 
-    // A report saved through the service is reopened, integrity-checked, by the job's --report option.
-    private static void reopen(Path root, Path config, Path saved) throws Exception {
-        AiReviewService service = new AiReviewService(
-                new AiSettings("fake-model", MISSING_KEY, 5, 1000, 32000), AiReviewJobTest::response);
-        AiRequest request = service.preview(saved, AiTask.CLASS_REVIEW, null, "");
-        Path report = service.save(saved, request, service.generate(request));
-        Result reopened = run(config.toString(), "--report", report.toString());
-        check(reopened.code() == 0 && reopened.out().trim().equals(AiReviewService.loadReport(report).trim()),
-                "a saved report is reopened with its stored text");
-        Result missing = run(config.toString(), "--report", root.resolve("no-report.txt").toString());
-        check(missing.code() == 1 && !missing.err().isBlank(), "a missing saved report is an operational failure");
-    }
-
-    private static String response(AiRequest request) {
-        String evidence = new java.util.TreeSet<>(request.evidenceIds()).first();
-        return Json.write(Map.of("summary", "Fixture summary", "findings", List.of(Map.of(
-                "title", "Check a boundary", "explanation", "The referenced test supports further review.",
-                "next_step", "Try an empty input.", "priority", "medium", "evidence_ids", List.of(evidence))),
-                "limitations", List.of("Source code was not supplied.")));
+    private static String sha256(String text) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
     }
 
     private static StudentResult student(String name) {

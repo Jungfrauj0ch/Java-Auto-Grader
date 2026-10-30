@@ -11,6 +11,7 @@ output/
 target/
 
 # Old build output from earlier layouts
+classes/
 out/
 
 # OS / editor clutter

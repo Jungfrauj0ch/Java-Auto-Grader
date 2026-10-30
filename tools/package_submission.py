@@ -22,6 +22,8 @@ def project_files():
     for source in sorted((ROOT / "app/backend/src").rglob("*.java")):
         files["src/backend/" + source.relative_to(ROOT / "app/backend/src").as_posix()] = source
     files["src/frontend/App.java"] = ROOT / "app/frontend/App.java"
+    # run.bat / run.sh pass this page-wide CSS to Javelit when it sits next to App.java.
+    files["src/frontend/compact-head.html"] = ROOT / "app/frontend/compact-head.html"
     files["lib/javelit.jar"] = ROOT / "lib/javelit.jar"
     for name in SCRIPTS + ["README.md"]:
         files[name] = ROOT / name

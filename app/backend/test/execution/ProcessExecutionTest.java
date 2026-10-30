@@ -9,6 +9,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.*;
 
 import model.ExecutionStatus;
+import model.ProcessEvidence;
 
 /** AI-assisted with Codex: real subprocess checks for the shared execution adapter. */
 public final class ProcessExecutionTest {
@@ -42,11 +43,21 @@ public final class ProcessExecutionTest {
         check(regular.stdout().equals("stdout:-1"), "stdout is captured and stdin is closed");
         check(regular.stderr().equals("stderr"), "stderr remains separate");
         check(!regular.outputTruncated(), "small output is complete");
-        var noisy = new ProcessRunner(Duration.ofSeconds(10)).run(command("spam"), root);
+        AtomicReference<String> noisyOutcome = new AtomicReference<>();
+        AtomicReference<ExecutionResult> noisyEvidence = new AtomicReference<>();
+        var noisy = new ProcessRunner(Duration.ofSeconds(10)).run(command("spam"), root, (outcome, evidence) -> {
+            noisyOutcome.set(outcome);
+            noisyEvidence.set(evidence);
+        });
         check(noisy.succeeded(), "large output does not block the child");
-        check(noisy.stdout().equals("a".repeat(2_097_152)) && noisy.stderr().equals("b".repeat(2_097_152)),
-                "both output streams are kept in full beyond the former size limits");
-        check(!noisy.outputTruncated(), "complete large output is not marked as truncated");
+        check(noisy.stdout().getBytes(StandardCharsets.UTF_8).length == 1_000_000
+                        && noisy.stderr().getBytes(StandardCharsets.UTF_8).length == 1_000_000,
+                "each stream is capped independently at one million captured bytes");
+        check(noisy.stdout().equals("a".repeat(1_000_000)) && noisy.stderr().equals("b".repeat(1_000_000)),
+                "bounded capture preserves the start of both streams");
+        check(noisy.outputTruncated(), "discarded output is disclosed to grading");
+        check(ProcessEvidence.COMPLETED.equals(noisyOutcome.get()) && noisyEvidence.get().outputTruncated(),
+                "ordinary truncation reaches diagnostics as a completed process, not a cleanup failure");
         try {
             new ProcessRunner(Duration.ofSeconds(1)).run(
                     List.of(root.resolve("missing-executable").toString()), root);

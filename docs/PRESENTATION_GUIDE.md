@@ -87,7 +87,7 @@ These are implementation tradeoffs, not claims that the team benchmarked every a
 | Javelit | 0.86.0 in the bundled `lib/javelit.jar` | Java-authored browser UI; avoids maintaining a separate JavaScript framework for the main presentation flow |
 | Tablesaw Core | 0.44.4, bundled inside Javelit | Native table objects for the similarity report display; reused rather than adding another table library |
 | Java standard library | Backend targets Java 17; Javelit launcher requires JDK 21+ | File/ZIP I/O, collections, processes, concurrency, local HTTP and remote HTTP requests |
-| OpenAI API | Optional external service, not an imported SDK | Provides advisory review of previewed grading evidence; deterministic grading works without it |
+| Groq API | Optional external service, not an imported SDK | Provides advisory review of previewed grading evidence; deterministic grading works without it |
 
 The embedded Maven dependency inventory for the supplied Javelit JAR is in `JAVELIT_DEPENDENCIES.txt`. It records metadata actually present in the JAR, not a complete license audit. Keep the bundled notices/licenses. Do not claim the team selected every transitive dependency independently. Project build scripts do not require a separate third-party backend library.
 
