@@ -98,7 +98,8 @@ public final class App {
 
         boolean hasFolders = !submissions.isEmpty() && !testers.isEmpty();
         boolean validTesters = testers.isEmpty() || containsTesterSource(testers, SETTINGS.testerSuffix());
-        boolean ready = hasFolders && validTesters;
+        String submissionProblem = submissionProblem(submissions, testers);
+        boolean ready = hasFolders && validTesters && submissionProblem.isEmpty();
         if (!hasFolders) {
             showHint(submissions.isEmpty() && testers.isEmpty()
                     ? "Choose the student submissions folder and the grading tests folder above."
@@ -108,6 +109,9 @@ public final class App {
         if (!validTesters) {
             showError("No tester Java files were found.", "Choose the folder containing files ending in "
                     + SETTINGS.testerSuffix() + " under Step 2.", null, JtContainer.MAIN);
+        }
+        if (!submissionProblem.isEmpty()) {
+            showError("Check the student submissions folder.", submissionProblem, null, JtContainer.MAIN);
         }
 
         // One action row: Run, the secondary button, then the plagiarism toggle. Components are created in
@@ -129,7 +133,8 @@ public final class App {
         }
 
         // Keep the primary action first; selection history never changes saved marks.
-        if (Jt.button("Run Batch Grading").type("primary").disabled(!ready || busy).key("run-grading").use(actions.col(0))) {
+        if (Jt.button("Run Batch Grading").type("primary").disabled(!ready || busy).key("run-grading").use(actions.col(0))
+                && ready && !busy) {
             startGrading(submissions, testers, checkPlagiarism);
             Jt.rerun();
         }
@@ -153,7 +158,8 @@ public final class App {
             showError("Grading could not be completed.",
                     gradingRecovery(gradingError) + " Your previous saved marks are available in past gradings.",
                     gradingError, JtContainer.MAIN);
-            if (Jt.button("Retry grading with selected files").key("retry-grading").disabled(!ready || busy).use()) {
+            if (Jt.button("Retry grading with selected files").key("retry-grading").disabled(!ready || busy).use()
+                    && ready && !busy) {
                 startGrading(submissions, testers, checkPlagiarism);
                 Jt.rerun();
             }
@@ -346,6 +352,11 @@ public final class App {
         if (details.contains("Compiled backend is missing")) {
             return "The grading service is not ready. Restart the app using run.bat (Windows) or run.sh, then try again.";
         }
+        if (details.contains("Ambiguous submissions for the same identity or folder")) {
+            return "The selected folder contains more than one copy of a student submission. "
+                    + "Under Step 1, select the submissions subfolder containing the original student ZIPs, "
+                    + "or a folder with one extracted copy per student. Avoid selecting the parent folder containing previous grading outputs.";
+        }
         if (details.contains("Duplicate upload:") || details.contains("Invalid upload path:")
                 || details.contains("has no filename")) {
             return "Some uploaded files have duplicate or unusable names. Check the filenames in both upload folders, "
@@ -457,6 +468,10 @@ public final class App {
                 throw new IOException(
                         "No tester source files were found. Choose the folder containing your tester Java files.");
             }
+            String submissionProblem = submissionProblem(submissions, testers);
+            if (!submissionProblem.isEmpty()) {
+                throw new IOException(submissionProblem);
+            }
             progress.accept("Preparing the uploaded files...");
             Path run = Files.createTempDirectory(
                     Files.createDirectories(OUTPUT),
@@ -544,6 +559,20 @@ public final class App {
     static boolean containsTesterSource(List<JtUploadedFile> testers, String suffix) {
         return !suffix.isBlank()
                 && testers.stream().anyMatch(tester -> tester.filename() != null && tester.filename().endsWith(suffix));
+    }
+
+    // Only the selected tester suite determines which directories count as question folders.
+    static String submissionProblem(List<JtUploadedFile> submissions, List<JtUploadedFile> testers) {
+        Set<String> questions = new LinkedHashSet<>();
+        String suffix = SETTINGS.testerSuffix();
+        for (JtUploadedFile tester : testers) {
+            if (tester.filename() == null || suffix.isBlank() || !tester.filename().endsWith(suffix))
+                continue;
+            String name = tester.filename().replace('\\', '/');
+            String part = name.substring(name.lastIndexOf('/') + 1, name.length() - suffix.length());
+            questions.add(TesterInfo.questionFor(part, SETTINGS.configuredQuestions()));
+        }
+        return SubmissionUploads.problem(submissions.stream().map(JtUploadedFile::filename).toList(), questions);
     }
 
     private static void showSavedRuns() {

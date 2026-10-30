@@ -32,6 +32,11 @@ public record TesterInfo(
     TesterInfo withMaxMarks(double marks) {
         return new TesterInfo(testerName, part, question, testerFile, testCount, marks);
     }
+
+    /** Lets upload checks use the same question naming rules as the grader. */
+    public static String questionFor(String part, Collection<String> knownQuestions) {
+        return TesterInfoReader.questionFor(part, knownQuestions);
+    }
 }
 
 /* Reads a tester source file to find its question, test count and maximum marks. */
