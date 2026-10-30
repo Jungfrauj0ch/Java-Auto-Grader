@@ -8,7 +8,7 @@ find app/backend/src app/backend/test -name "*.java" | sed 's/.*/"&"/' > test-so
 javac --release 17 -encoding UTF-8 -d "$OUT" @test-sources.txt || { rm -f test-sources.txt; echo "Test compilation failed."; exit 1; }
 rm -f test-sources.txt
 # AI-assisted with Codex: each test has its own JVM; stop on the first failure.
-for test in ui.javelit.BackendRunnerTest ui.javelit.ReportDownloadsTest ui.javelit.AiReportViewTest marking.GradingSelfTest plagiarism.PlagiarismSelfTest validation.ArrangementSelfTest marking.ResultStoreIntegrityTest marking.ResultStorePublicationTest \
+for test in ui.javelit.BackendRunnerTest ui.javelit.ReportDownloadsTest ui.javelit.AiReportViewTest ui.javelit.SubmissionUploadsTest marking.GradingSelfTest plagiarism.PlagiarismSelfTest validation.ArrangementSelfTest marking.ResultStoreIntegrityTest marking.ResultStorePublicationTest \
     marking.ResultStoreDiagnosticsTest execution.ExecutionConfigTest execution.ProcessExecutionTest \
     execution.ExecutionEvidenceTest grader.PipelineBoundaryTest \
     grader.PipelinePreflightTest grader.PipelineWorkspaceTest grader.PipelineLifecycleTest \

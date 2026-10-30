@@ -3,6 +3,8 @@ package ui.javelit;
 import config.AppConfig;
 import java.io.*;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 
 /** Runtime options for the Javelit frontend, loaded from the shared properties file. */
 public record FrontendSettings(
@@ -11,6 +13,7 @@ public record FrontendSettings(
         Path aiDirectory,
         String testerFolder,
         String testerSuffix,
+        List<String> configuredQuestions,
         int commandTimeoutSeconds,
         int aiTimeoutSeconds,
         int similarityTimeoutSeconds,
@@ -31,6 +34,8 @@ public record FrontendSettings(
                     root.resolve(config.optional("ui.ai.dir", "output/ui-ai")).toAbsolutePath().normalize(),
                     config.optional("tester.folder", "Tester-Files"),
                     config.optional("tester.suffix", "Tester.java"),
+                    Arrays.stream(config.optional("questions", "").split(","))
+                            .map(String::trim).filter(question -> !question.isEmpty()).toList(),
                     config.positiveInt("ui.command.timeout.seconds", 30),
                     config.positiveInt("ui.ai.timeout.seconds", 200),
                     config.positiveInt("ui.similarity.timeout.seconds", 120),

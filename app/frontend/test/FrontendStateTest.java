@@ -41,6 +41,7 @@ public final class FrontendStateTest {
             checkScoreSchemas();
             checkSelectboxReruns();
             checkNavigationAndUploads();
+            checkSubmissionFolderValidation();
             checkHistoryAcrossHotReload();
             checkDashboardAcrossHotReload(root.resolve("stale-dashboard"));
             String report = "<img src=x onerror=alert(1)>\nprivate student's feedback";
@@ -124,6 +125,7 @@ public final class FrontendStateTest {
         FrontendSettings defaults = FrontendSettings.load(root, defaultsFile);
         check(defaults.checkPlagiarism(),
                 "older configuration files preserve the current plagiarism default");
+        check(defaults.configuredQuestions().isEmpty(), "minimal frontend configs do not invent question names");
         Path file = root.resolve("frontend.properties");
         Files.writeString(file, """
                 ui.runs.dir=custom uploads
@@ -135,6 +137,7 @@ public final class FrontendStateTest {
                 ui.similarity.timeout.seconds=60
                 tester.folder=Custom-Testers
                 tester.suffix=Check.java
+                questions=TaskA, TaskB
                 """);
         FrontendSettings settings = FrontendSettings.load(root, file);
         check(settings.runsDirectory().equals(root.resolve("custom uploads"))
@@ -145,6 +148,10 @@ public final class FrontendStateTest {
                         && settings.similarityTimeoutSeconds() == 60 && !settings.checkPlagiarism()
                         && settings.testerFolder().equals("Custom-Testers") && settings.testerSuffix().equals("Check.java"),
                 "runtime options can change without changing Java source");
+        check(settings.configuredQuestions().equals(List.of("TaskA", "TaskB"))
+                        && marking.TesterInfo.questionFor("TaskAa", settings.configuredQuestions()).equals("TaskA")
+                        && marking.TesterInfo.questionFor("Q10a", List.of("Q1")).equals("Q10"),
+                "upload checks share the grader's custom question names and numbered question boundaries");
         Files.writeString(file, "\nui.runs.dir=custom uploads  \n", java.nio.file.StandardOpenOption.APPEND);
         Path run = fixtureRun(settings.runsDirectory().resolve("batch/results/20261027-000000"));
         check(SavedRunCatalog.savedRuns(root, file, "").contains(run.toString()),
@@ -536,6 +543,66 @@ public final class FrontendStateTest {
         return service.save(run, request, report);
     }
 
+    private static void checkSubmissionFolderValidation() throws Exception {
+        var archive = new io.javelit.core.JtUploadedFile(
+                "demo/submissions/2023-2024-amy.zip", "application/zip", new byte[0]);
+        var extracted = new io.javelit.core.JtUploadedFile(
+                "demo/arranged/amy/Q1/Main.java", "text/plain", new byte[0]);
+        var tester = new io.javelit.core.JtUploadedFile("tests/Q1aTester.java", "text/plain", new byte[0]);
+        List<io.javelit.core.JtUploadedFile> parentFolder = List.of(archive, extracted);
+        UiSession ui = new UiSession();
+        ui.render("/new-grading");
+        ui.update("tester-files", List.of(tester));
+        ui.render("/new-grading");
+        ui.update("submission-files", parentFolder);
+        String invalid = ui.render("/new-grading");
+        check(ui.gradeButtonDisabled() && invalid.contains("Check the student submissions folder")
+                        && invalid.contains("demo/submissions") && invalid.contains("Expand Step 1"),
+                "selecting a parent folder identifies the submissions subfolder before grading starts");
+        check(ui.getState("grading-task") == null, "upload validation does not launch a grading job");
+
+        ui.putState("backend-log", "previous saved run stays available");
+        ui.putState("grading-error", "Ambiguous submissions for the same identity or folder: old failure");
+        String retry = ui.render("/new-grading");
+        check(ui.buttonDisabled("retry-grading") && retry.contains("one extracted copy per student"),
+                "an earlier duplicate-submission failure has specific recovery guidance and cannot retry bad inputs");
+        ui.update("run-grading", true);
+        ui.render("/new-grading");
+        ui.update("retry-grading", true);
+        ui.render("/new-grading");
+        check(ui.getState("grading-task") == null, "even a submitted disabled action cannot start this invalid batch");
+
+        ui.update("submission-files", List.of(archive));
+        String corrected = ui.render("/new-grading");
+        check(!ui.gradeButtonDisabled() && !ui.buttonDisabled("retry-grading")
+                        && !corrected.contains("Check the student submissions folder")
+                        && ui.hasUploadTotal("submission", 1),
+                "replacing the parent with the submissions folder removes the warning and enables Run and Retry");
+        check(ui.getState("backend-log").equals("previous saved run stays available"),
+                "correcting uploads preserves previous results state");
+        ui.update("submission-files", List.of(extracted));
+        ui.render("/new-grading");
+        check(!ui.gradeButtonDisabled(), "one extracted copy per student remains a valid upload");
+        check(App.submissionProblem(parentFolder, List.of(new io.javelit.core.JtUploadedFile(
+                        "Q2Tester.java", "text/plain", new byte[0]))).isEmpty(),
+                "only questions in the selected tester suite identify student directories");
+
+        // The worker also checks before creating its run folder or starting the backend.
+        var grade = App.class.getDeclaredMethod("grade", List.class, List.class, boolean.class, GradingTask.Progress.class);
+        grade.setAccessible(true);
+        boolean rejected = false;
+        try {
+            grade.invoke(null, parentFolder, List.of(tester), false,
+                    (GradingTask.Progress) (message, done, total) -> {
+                        throw new AssertionError("Invalid upload reached file preparation: " + message);
+                    });
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            rejected = e.getCause() instanceof IOException
+                    && e.getCause().getMessage().contains("demo/submissions");
+        }
+        check(rejected, "the worker rejects duplicate submissions before preparing any files");
+    }
+
     private static void checkHistoryAcrossHotReload() throws Exception {
         try (var firstLoader = reloadedAppLoader(); var secondLoader = reloadedAppLoader()) {
             Class<?> first = firstLoader.loadClass("App");
@@ -818,8 +885,9 @@ public final class FrontendStateTest {
             var userKey = io.javelit.core.JtComponent.class.getDeclaredMethod("getUserKey");
             userKey.setAccessible(true);
             for (var component : components) {
+                String actualKey = (String) userKey.invoke(component);
                 if (component instanceof io.javelit.components.input.ButtonComponent
-                        && key.equals(userKey.invoke(component))) {
+                        && actualKey != null && (key.equals(actualKey) || actualKey.endsWith("/" + key))) {
                     var disabled = component.getClass().getDeclaredField("disabled");
                     disabled.setAccessible(true);
                     return (boolean) disabled.get(component);
