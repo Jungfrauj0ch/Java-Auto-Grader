@@ -13,6 +13,8 @@ if [ -f src/frontend/App.java ]; then
     JAVA_RELEASE=21
 fi
 
+# Start from an empty folder so classes of deleted or renamed sources never linger.
+rm -rf "$CLASSES_DIR"
 mkdir -p "$CLASSES_DIR"
 
 # Quote each path so folders with spaces still work.

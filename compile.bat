@@ -12,7 +12,9 @@ if exist "src\frontend\App.java" (
     set "CLASSES_DIR=classes"
     set "RELEASE=21"
 )
-if not exist "%CLASSES_DIR%" mkdir "%CLASSES_DIR%"
+rem Start from an empty folder so classes of deleted or renamed sources never linger.
+if exist "%CLASSES_DIR%" rmdir /s /q "%CLASSES_DIR%"
+mkdir "%CLASSES_DIR%"
 if exist sources.txt del sources.txt
 
 for /r "%SRC_DIR%" %%f in (*.java) do (

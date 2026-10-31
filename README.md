@@ -342,7 +342,7 @@ Python is needed only for these tools, not for the app. Use the
 ## Project layout
 
 ```
-compile.bat / .sh     compile the backend into app/backend/classes
+compile.bat / .sh     rebuild app/backend/classes from scratch (old classes are cleared)
 run.bat / .sh         compile, then start the Javelit app
 app/
   backend/src/        backend packages
