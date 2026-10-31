@@ -1,42 +1,42 @@
 
 package loader;
 
+import java.util.*;
 import java.io.*;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.nio.file.*;
+import java.util.zip.*;
 
 public class ZipExtractor {
 
+    /*
+     * Extracts every entry except macOS metadata.
+     *
+     * java.util.zip.ZipException: if the archive is corrupt or not a zip
+     */
     public void extract(Path archive, Path targetDir)
             throws IOException {
 
         Files.createDirectories(targetDir);
+        Path root = targetDir.toAbsolutePath().normalize();
 
-        try (InputStream input = Files.newInputStream(archive);
-                ZipInputStream zip = new ZipInputStream(input)) {
+        // ZipFile, not ZipInputStream: the stream reads a corrupt file as an empty zip
+        try (ZipFile zip = new ZipFile(archive.toFile())) {
 
-            ZipEntry entry;
+            Enumeration<? extends ZipEntry> entries = zip.entries();
 
-            while ((entry = zip.getNextEntry()) != null) {
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
                 String name = entry.getName();
 
                 if (name.startsWith("__MACOSX/")
                         || name.equals("__MACOSX")
                         || name.endsWith(".DS_Store")) {
-                    zip.closeEntry();
                     continue;
                 }
 
-                Path target = targetDir.toAbsolutePath()
-                        .normalize()
-                        .resolve(name)
-                        .normalize();
+                Path target = root.resolve(name).normalize();
 
-                if (!target.startsWith(
-                        targetDir.toAbsolutePath().normalize())) {
+                if (!target.startsWith(root)) {
                     throw new IOException("Invalid ZIP path: " + name);
                 }
 
@@ -44,11 +44,11 @@ public class ZipExtractor {
                     Files.createDirectories(target);
                 } else {
                     Files.createDirectories(target.getParent());
-                    Files.copy(zip, target,
-                            StandardCopyOption.REPLACE_EXISTING);
+                    try (InputStream in = zip.getInputStream(entry)) {
+                        Files.copy(in, target,
+                                StandardCopyOption.REPLACE_EXISTING);
+                    }
                 }
-
-                zip.closeEntry();
             }
         }
     }

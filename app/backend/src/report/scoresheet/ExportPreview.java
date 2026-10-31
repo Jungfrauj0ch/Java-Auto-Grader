@@ -1,9 +1,9 @@
 package report.scoresheet;
 
+import java.util.*;
 import java.nio.file.Path;
-import java.util.List;
 
-/** Immutable reconciliation result. Only the exporter can construct a validated preview. */
+/* Immutable reconciliation result. Only the exporter can construct a validated preview. */
 public final class ExportPreview {
     public record Change(int rowNumber, String username, String before, String after) { }
 
@@ -15,12 +15,16 @@ public final class ExportPreview {
     private final List<String> warnings;
     private final List<String> conflicts;
 
-    // AI-assisted with Codex: snapshot all values so preview and write use exactly the same result.
+    // Snapshot all values so preview and write use exactly the same result.
     ExportPreview(String runId, Path source, List<List<String>> rows, int matchedCount,
             List<Change> changes, List<String> warnings, List<String> conflicts) {
         this.runId = runId;
         this.source = source;
-        this.rows = rows.stream().map(List::copyOf).toList();
+        List<List<String>> copiedRows = new ArrayList<>();
+        for (List<String> row : rows) {
+            copiedRows.add(List.copyOf(row));
+        }
+        this.rows = List.copyOf(copiedRows);
         this.matchedCount = matchedCount;
         this.changes = List.copyOf(changes);
         this.warnings = List.copyOf(warnings);

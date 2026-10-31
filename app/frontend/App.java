@@ -1,131 +1,1191 @@
+//DEPS io.javelit:javelit:0.86.0
 
-//DEPS io.javelit:javelit:0.89.0
-
-import com.sun.net.httpserver.HttpServer;
+import ai.AiReport;
+import analytics.Statistics;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.javelit.components.layout.ColumnsComponent;
 import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
-import io.javelit.core.Jt;
-import io.javelit.core.JtUploadedFile;
+import io.javelit.core.*;
 import io.javelit.datastructure.TypedMap;
-
 import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
+import java.nio.file.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+import marking.*;
+import ui.javelit.*;
+import ui.javelit.CourseScoresheetExporter.CourseScoresheet;
+import ui.javelit.ReportFiles.Report;
 
+import static ui.javelit.CourseScoresheetExporter.*;
+import static ui.javelit.SavedRunCatalog.*;
+import static ui.javelit.ScoreTable.*;
+
+/**
+ * Javelit pages and session state; filesystem, CSV and export work lives in
+ * ui.javelit services.
+ */
 public final class App {
 
     private static final Path ROOT = Path.of("").toAbsolutePath();
-    private static final Path CLASSES = ROOT.resolve("app/backend/classes");
-    private static final Path CONFIG = ROOT.resolve("app/backend/config/app.properties");
-
-    private static final String TESTER_FOLDER = "Tester-Files";
-    private static final AtomicReference<byte[]> LATEST_CSV = new AtomicReference<>(new byte[0]);
-
-    private static HttpServer downloadServer;
+    private static final Path CLASSES = ROOT.resolve(System.getProperty("autograder.classes", "app/backend/classes"));
+    private static final Path CONFIG = ROOT.resolve(
+            System.getProperty("autograder.config", "app/backend/config/app.properties"));
+    private static final FrontendSettings SETTINGS = FrontendSettings.load(ROOT, CONFIG);
+    private static final Path OUTPUT = SETTINGS.runsDirectory();
+    private static final BackendRunner BACKEND = new BackendRunner(ROOT, CLASSES, CONFIG);
+    private static final CourseScoresheetExporter SCORESHEETS = new CourseScoresheetExporter(
+            BACKEND, SETTINGS.scoresheetDirectory(), SETTINGS.commandTimeoutSeconds());
+    private static final ReportDownloads DOWNLOADS = new ReportDownloads();
 
     private App() {
     }
 
     public static void main(String[] args) {
+        // Apply changes before navigation establishes the page context and renders its
+        // widgets.
+        TypedMap state = Jt.sessionState();
+        TypedMap history = inputHistory(state);
+        if (Boolean.TRUE.equals(state.remove("restore-grading-inputs"))) {
+            TypedMap current = currentInputs(history);
+            Jt.setComponentState("submission-files", selectedUploads(current, "submissions"));
+            Jt.setComponentState("tester-files", selectedUploads(current, "testers"));
+            Jt.setComponentState("include-similarity", current.getBoolean("similarity"));
+        }
+        if (Boolean.TRUE.equals(state.remove("cancel-scoresheet"))) {
+            Jt.setComponentState("course-template-initial", List.of());
+            clearScoresheetState(state);
+            clearState(state, "scoresheet-selection", "scoresheet-auto-run");
+            state.put("scoresheet-export-active", false);
+        }
+        GradingTask task = (GradingTask) state.get("grading-task");
+        collectGradingResult(state, task);
+        Jt.header("Java Auto-Grader").use(Jt.SIDEBAR);
+        Jt.text("Grade a new batch or revisit past gradings.").use(Jt.SIDEBAR);
+        if (task != null && !task.done()) {
+            // Javelit's info box never wraps its text, which overflows the narrow sidebar.
+            Jt.html("<div style=\"background:#eff6ff;color:#1e3a8a;border-radius:8px;padding:0.6rem 0.75rem;"
+                    + "font-size:0.9rem\"><strong>" + escapeHtml(progressText(task.status())) + "</strong><br>"
+                    + "Open Run grading to check progress or cancel.</div>").use(Jt.SIDEBAR);
+        }
+        Jt.navigation(
+                Jt.page("/new-grading", App::showNewGrading).title("Run grading").home(),
+                Jt.page("/saved-results", App::showSavedRuns).title("Past gradings"))
+                .use().run();
+    }
 
-        Jt.title("Java Auto-Grader").use();
-
+    private static void showNewGrading() {
+        TypedMap state = Jt.sessionState();
+        GradingTask task = (GradingTask) state.get("grading-task");
+        boolean busy = task != null && !task.done();
+        // Completion can occur between main's collection and this page render.
+        if (!busy)
+            collectGradingResult(state, task);
+        TypedMap history = inputHistory(state);
+        TypedMap current = currentInputs(history);
+        Jt.title("Run grading").use();
+        Jt.text("Choose both folders, then run grading.").use();
         var columns = Jt.columns(2).use();
 
-        Jt.header("Student Submissions").use(columns.col(0));
-        List<JtUploadedFile> submissions = remember(
-                "submissions",
-                Jt.fileUploader("Student Submissions")
-                        .acceptMultipleFiles(MultipleFiles.DIRECTORY)
-                        .use(columns.col(0)));
+        // Labels are Markdown: "1." would become a list item, so the steps are spelled out.
+        List<JtUploadedFile> submissions = uploadStep("Step 1: Student submissions", "Folder of student .zip files",
+                "submission-files", "submission", busy, selectedUploads(current, "submissions"), false, columns.col(0));
+        List<JtUploadedFile> testers = uploadStep("Step 2: Tester files",
+                "Folder of tester files (names end in " + SETTINGS.testerSuffix() + ")", "tester-files", "tester",
+                busy, selectedUploads(current, "testers"), true, columns.col(1));
 
-        Jt.header("Tester Files").use(columns.col(1));
-        List<JtUploadedFile> testers = remember(
-                "testers",
-                Jt.fileUploader("Tester Files")
-                        .acceptMultipleFiles(MultipleFiles.DIRECTORY)
-                        .use(columns.col(1)));
-
-        Jt.header("Grading Results").use();
-
-        if (Jt.button("Run Batch Grading").use()) {
-            grade(submissions, testers);
+        boolean hasFolders = !submissions.isEmpty() && !testers.isEmpty();
+        boolean validTesters = testers.isEmpty() || containsTesterSource(testers, SETTINGS.testerSuffix());
+        String submissionProblem = submissionProblem(submissions, testers);
+        boolean ready = hasFolders && validTesters && submissionProblem.isEmpty();
+        if (!hasFolders) {
+            showHint(submissions.isEmpty() && testers.isEmpty()
+                    ? "Choose the student submissions folder and the grading tests folder above."
+                    : submissions.isEmpty() ? "Choose the student submissions folder above to continue."
+                    : "Choose the tester files folder under Step 2 to continue.", JtContainer.MAIN);
         }
-    }
-
-    private static List<JtUploadedFile> remember(
-            String key, List<JtUploadedFile> uploaded) {
-
-        TypedMap cache = Jt.cache();
-
-        if (uploaded != null && !uploaded.isEmpty()) {
-            cache.put(key, List.copyOf(uploaded));
+        if (!validTesters) {
+            showError("No tester Java files were found.", "Choose the folder containing files ending in "
+                    + SETTINGS.testerSuffix() + " under Step 2.", null, JtContainer.MAIN);
+        }
+        if (!submissionProblem.isEmpty()) {
+            showError("Check the student submissions folder.", submissionProblem, null, JtContainer.MAIN);
         }
 
-        Object cached = cache.get(key);
+        // One action row: Run, the secondary button, then the plagiarism toggle. Components are created in
+        // logic order (the toggle feeds the selection history), not in the order they appear.
+        // The toggle stretches to fill its column, so a fourth, empty column keeps its switch near its label.
+        var actions = Jt.columns(4).widths(List.of(0.18, 0.18, 0.22, 0.42)).gap(ColumnsComponent.Gap.SMALL)
+                .verticalAlignment(ColumnsComponent.VerticalAlignment.CENTER).use();
+        boolean checkPlagiarism = busy ? current.getBoolean("similarity") : Jt.toggle("Check plagiarism").value(SETTINGS.checkPlagiarism())
+                .key("include-similarity")
+                .help("After grading, compare students' code for each question. Similarity needs instructor review.")
+                .use(actions.col(2));
+        Map<String, Object> selection = inputSnapshot(submissions, testers, checkPlagiarism);
+        Deque<Map<String, Object>> undo = inputUndo(history);
+        if (!selection.equals(history.get("current"))) {
+            undo.push(Map.copyOf(current));
+            if (undo.size() > 10)
+                undo.removeLast();
+            history.put("current", selection);
+        }
 
-        if (cached instanceof List<?> files) {
-            List<JtUploadedFile> result = new ArrayList<>();
-
-            for (Object file : files) {
-                if (file instanceof JtUploadedFile uploadedFile) {
-                    result.add(uploadedFile);
-                }
+        // Keep the primary action first; selection history never changes saved marks.
+        if (Jt.button("Run Batch Grading").type("primary").disabled(!ready || busy).key("run-grading").use(actions.col(0))
+                && ready && !busy) {
+            startGrading(submissions, testers, checkPlagiarism);
+            Jt.rerun();
+        }
+        if (!busy) {
+            if (Jt.button("Cancel grading").key("undo-grading-inputs").disabled(undo.isEmpty()).use(actions.col(1))) {
+                history.put("current", undo.pop());
+                state.put("restore-grading-inputs", true);
+                Jt.rerun();
             }
-
-            return result;
+        }
+        if (busy) {
+            showBusy(task.status());
+            if (Jt.button("Cancel grading").key("cancel-grading").disabled(task.cancellationRequested()).use(actions.col(1))) {
+                task.cancel();
+                Jt.rerun();
+            }
+            new GradingStatusUpdate.Builder().key("grading-status-update").noPersist().use();
+        }
+        String gradingError = state.getString("grading-error", "");
+        if (!gradingError.isEmpty()) {
+            showError("Grading could not be completed.",
+                    gradingRecovery(gradingError) + " Your previous saved marks are available in past gradings.",
+                    gradingError, JtContainer.MAIN);
+            if (Jt.button("Retry grading with selected files").key("retry-grading").disabled(!ready || busy).use()
+                    && ready && !busy) {
+                startGrading(submissions, testers, checkPlagiarism);
+                Jt.rerun();
+            }
+        }
+        String notice = state.getString("grading-notice", "");
+        if (!notice.isBlank()) {
+            Jt.info(notice).use();
+        }
+        String latest = state.getString("latest-run", "");
+        if (!latest.isBlank() && isRun(Path.of(latest))) {
+            Jt.divider().use();
+            boolean previous = busy || !gradingError.isEmpty()
+                    || (task != null && task.cancellationRequested() && task.result() == null);
+            Jt.header(previous ? "Previously saved batch" : "Completed batch").use();
+            if (previous) {
+                Jt.info("These marks were saved before the current attempt. The current batch status is shown above.")
+                        .use();
+            } else {
+                // The headline numbers go right under the Run button; the Marks tab then skips its own copy.
+                String summary = runSummary(Path.of(latest));
+                Jt.success(summary.isEmpty() ? "Grading is complete." : "Grading complete: " + summary + ".").use();
+            }
+            showRunResults(Path.of(latest), previous);
+        } else {
+            showHint("No batch has been graded in this session. Previous marks are available under Past gradings.",
+                    JtContainer.MAIN);
+            showOptionalScoresheet(null, JtContainer.MAIN);
         }
 
-        return List.of();
     }
 
-    private static void grade(
-            List<JtUploadedFile> submissions,
-            List<JtUploadedFile> testers) {
+    private static void showUploadTotal(List<JtUploadedFile> files, String kind, JtContainer parent) {
+        Jt.html("<span style=\"display:inline-block;padding:0.25rem 0.5rem;border-radius:4px;"
+                + "background:#f1f5f9;color:#334155\">Total "
+                + escapeHtml(kind) + " files selected: <strong>"
+                + files.size() + "</strong></span>").width("content").use(parent);
+    }
 
+    /*
+     * One upload step. The uploader lists every chosen file, so its panel folds away once a folder is
+     * chosen; otherwise a large class pushes the Run button far down the page. The file total stays
+     * visible under the panel. A tester step also stays open while its folder has no tester sources.
+     *
+     * Javelit only reports an uploader's new files when the uploader is drawn, after its panel. So the
+     * session remembers whether the panel should be open, and the page redraws once when that changes.
+     * Deciding it in one place matters: a second change while the panel animates is ignored by Javelit.
+     */
+    private static List<JtUploadedFile> uploadStep(String title, String uploaderLabel, String key, String kind,
+            boolean busy, List<JtUploadedFile> whileBusy, boolean needsTesters, JtContainer parent) {
+        List<JtUploadedFile> chosen;
+        if (busy) {
+            Jt.text(title).use(parent);
+            chosen = whileBusy;
+        } else {
+            TypedMap state = Jt.sessionState();
+            String openKey = "upload-panel-open-" + kind;
+            boolean open = !Boolean.FALSE.equals(state.get(openKey));
+            // Own key, not derived from the uploader's, so lookups by the uploader key never find the panel.
+            var panel = Jt.expander(title).key("upload-panel-" + kind).expanded(open).use(parent);
+            chosen = Jt.fileUploader(uploaderLabel)
+                    .key(key)
+                    .acceptMultipleFiles(MultipleFiles.DIRECTORY)
+                    .use(panel);
+            boolean shouldBeOpen = chosen.isEmpty()
+                    || (needsTesters && !containsTesterSource(chosen, SETTINGS.testerSuffix()));
+            if (shouldBeOpen != open) {
+                state.put(openKey, shouldBeOpen);
+                Jt.rerun();
+            }
+        }
+        showUploadTotal(chosen, kind, parent);
+        return chosen;
+    }
+
+    // One quiet line of guidance; a full callout box is too heavy for a short hint.
+    private static void showHint(String message, JtContainer parent) {
+        Jt.html("<p style=\"margin:0;color:#64748b;font-size:0.9rem\">" + escapeHtml(message) + "</p>")
+                .width("stretch").use(parent);
+    }
+
+    private static Map<String, Object> inputSnapshot(List<JtUploadedFile> submissions, List<JtUploadedFile> testers,
+            boolean similarity) {
+        return Map.of("submissions", List.copyOf(submissions), "testers", List.copyOf(testers), "similarity",
+                similarity);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<JtUploadedFile> selectedUploads(TypedMap values, String key) {
+        return (List<JtUploadedFile>) values.getOrDefault(key, List.of());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static TypedMap currentInputs(TypedMap history) {
+        return new TypedMap((Map<String, Object>) history.get("current"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Deque<Map<String, Object>> inputUndo(TypedMap history) {
+        return (Deque<Map<String, Object>>) history.get("undo");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static TypedMap inputHistory(TypedMap state) {
+        Object saved = state.get("grading-history");
+        if (!(saved instanceof Map<?, ?> map) || !Integer.valueOf(1).equals(map.get("version"))) {
+            // Recover old session objects after hot reload; persist only reload-independent
+            // data.
+            TypedMap widgets = Jt.componentsState();
+            Map<String, Object> data = new HashMap<>();
+            data.put("version", 1);
+            data.put("current", inputSnapshot(selectedUploads(widgets, "submission-files"),
+                    selectedUploads(widgets, "tester-files"),
+                    widgets.getBoolean("include-similarity", SETTINGS.checkPlagiarism())));
+            data.put("undo", new ArrayDeque<Map<String, Object>>());
+            state.put("grading-history", data);
+            state.remove("restore-grading-inputs");
+            saved = data;
+        }
+        return new TypedMap((Map<String, Object>) saved);
+    }
+
+    /**
+     * A hidden Javelit component keeps a running batch up to date without a manual
+     * action.
+     */
+    static final class GradingStatusUpdate extends JtComponent<Long> {
+        static final class Builder extends JtComponentBuilder<Long, GradingStatusUpdate, Builder> {
+            @Override
+            public GradingStatusUpdate build() {
+                return new GradingStatusUpdate(this);
+            }
+        }
+
+        private GradingStatusUpdate(Builder builder) {
+            super(builder, 0L, null);
+        }
+
+        @Override
+        protected String register() {
+            return """
+                    <script type="module">
+                    if (!customElements.get('grading-status-update')) {
+                        customElements.define('grading-status-update', class extends HTMLElement {
+                            static get observedAttributes() { return ['tick']; }
+                            connectedCallback() { this.schedule(); }
+                            attributeChangedCallback() { if (this.isConnected) this.schedule(); }
+                            disconnectedCallback() { clearTimeout(this.timer); }
+                            schedule() {
+                                clearTimeout(this.timer);
+                                this.timer = setTimeout(() => {
+                                    if (this.isConnected) {
+                                        window.javelit.sendComponentUpdate(this.getAttribute('component-key'), Date.now());
+                                    }
+                                }, 1000);
+                            }
+                        });
+                    }
+                    </script>
+                    """;
+        }
+
+        @Override
+        protected String render() {
+            return "<grading-status-update hidden aria-hidden=\"true\" component-key=\""
+                    + escapeHtml(getInternalKey()) + "\" tick=\"" + currentValue + "\"></grading-status-update>";
+        }
+
+        @Override
+        protected com.fasterxml.jackson.core.type.TypeReference<Long> getTypeReference() {
+            return new com.fasterxml.jackson.core.type.TypeReference<>() {
+            };
+        }
+    }
+
+    private static void showError(String title, String solution, String details, JtContainer parent) {
+        Jt.html("<div role=\"alert\" style=\"border:1px solid #b91c1c;border-left:4px solid #b91c1c;"
+                + "border-radius:6px;padding:0.75rem 1rem;margin:0.5rem 0;background:#fef2f2;color:#991b1b\">"
+                + "<strong>Error: " + escapeHtml(title) + "</strong><p style=\"margin:0.5rem 0 0\">"
+                + escapeHtml(solution) + "</p></div>").width("stretch").use(parent);
+        if (details != null && !details.isBlank()) {
+            var diagnostic = Jt.expander("Technical details (for troubleshooting)")
+                    .key("error-details-" + UUID.nameUUIDFromBytes((parent.frontendDataContainerField() + title)
+                            .getBytes(StandardCharsets.UTF_8)))
+                    .use(parent);
+            Jt.code(details).language("text").wrapLines(true).height(240).use(diagnostic);
+        }
+    }
+
+    static String gradingRecovery(String details) {
+        if (details.contains("Compiled backend is missing")) {
+            return "The grading service is not ready. Restart the app using run.bat (Windows) or run.sh, then try again.";
+        }
+        if (details.contains("Ambiguous submissions for the same identity or folder")) {
+            return "The selected folder contains more than one copy of a student submission. "
+                    + "Under Step 1, select the submissions subfolder containing the original student ZIPs, "
+                    + "or a folder with one extracted copy per student. Avoid selecting the parent folder containing previous grading outputs.";
+        }
+        if (details.contains("Duplicate upload:") || details.contains("Invalid upload path:")
+                || details.contains("has no filename")) {
+            return "Some uploaded files have duplicate or unusable names. Check the filenames in both upload folders, "
+                    + "choose the corrected folders, then retry.";
+        }
+        if (details.contains("AccessDenied") || details.contains("Access is denied")
+                || details.contains("Permission denied")) {
+            return "The app could not read or save a file. Close files open in other programs and check that the app's folder "
+                    + "allows saving, then retry.";
+        }
+        return "The grading process stopped before it could finish. Check the selected folders above, then retry. "
+                + "If it stops again, share the technical details below with the administrator.";
+    }
+
+    private static JtUploadedFile scoresheetTemplateUpload(JtContainer container) {
+        TypedMap state = Jt.sessionState();
+        Jt.text("Upload a course scoresheet CSV (max 2 MiB) to fill").use(container);
+        var format = Jt.expander("Required course scoresheet format").key("scoresheet-format").use(container);
+        Jt.text("Keep these column names in this order. Student usernames and maximum marks must match the selected grading run.")
+                .use(format);
+        Jt.code(String.join(",", report.scoresheet.ScoresheetTemplate.HEADER)).language("text").wrapLines(true)
+                .use(format);
+        List<JtUploadedFile> uploads = Jt.fileUploader("Course scoresheet template")
+                .type(List.of(".csv")).acceptMultipleFiles(MultipleFiles.FALSE)
+                .help("One CSV file, up to 2 MiB. Use the supplied course format and matching student identifiers.")
+                .key("course-template-initial").use(container);
+        boolean hasUpload = uploads != null && !uploads.isEmpty();
+        // Javelit rebuilds expanders on each rerun. Keep this optional section open
+        // while it has an upload.
+        if (state.getBoolean("scoresheet-export-active", false) != hasUpload) {
+            state.put("scoresheet-export-active", hasUpload);
+            Jt.rerun();
+            return null;
+        }
+        if (!hasUpload) {
+            clearScoresheetState(state);
+            state.remove("scoresheet-selection");
+            return null;
+        }
         try {
+            if (uploads.size() != 1) {
+                throw new IOException("Choose exactly one course scoresheet CSV.");
+            }
+            JtUploadedFile template = uploads.get(0);
+            validateScoresheetTemplate(template.filename(), template.content());
+            return template;
+        } catch (IOException e) {
+            clearScoresheetState(state);
+            state.remove("scoresheet-selection");
+            showError("This course scoresheet template cannot be used.",
+                    e.getMessage() + " Replace it using Course scoresheet template above. You can still run grading.",
+                    null, container);
+            return null;
+        }
+    }
+
+    private static void startGrading(List<JtUploadedFile> submissions, List<JtUploadedFile> testers,
+            boolean similarity) {
+        TypedMap state = Jt.sessionState();
+        GradingTask previous = (GradingTask) state.get("grading-task");
+        if (previous != null && !previous.done())
+            return;
+        clearScoresheetState(state);
+        clearState(state, "scoresheet-auto-run", "grading-error", "grading-notice");
+        // Freeze the selection before handing work to a thread without a UI context.
+        List<JtUploadedFile> selectedSubmissions = List.copyOf(submissions);
+        List<JtUploadedFile> selectedTesters = List.copyOf(testers);
+        state.put("grading-task",
+                new GradingTask(progress -> grade(selectedSubmissions, selectedTesters, similarity, progress)));
+    }
+
+    private static void collectGradingResult(TypedMap state, GradingTask task) {
+        if (task == null || !task.done() || state.get("collected-grading-task") == task)
+            return;
+        state.put("collected-grading-task", task);
+        state.remove("grading-notice");
+        GradingTask.Result result = task.result();
+        if (result != null && result.run() != null) {
+            String run = result.run().toAbsolutePath().normalize().toString();
+            state.put("latest-run", run);
+            state.put("backend-log", result.log());
+            if (!task.cancellationRequested())
+                state.put("scoresheet-auto-run", run);
+            state.remove("grading-error");
+            if (!result.similarityError().isBlank()) {
+                state.put("plagiarism-error-" + run, result.similarityError());
+            }
+        }
+        if (task.cancellationRequested()) {
+            state.put("grading-notice", result != null && result.run() != null
+                    ? "The batch stopped after marks were saved. You can review those marks below."
+                    : "Grading cancelled. Your selected files are kept so you can try again. Previous saved marks are available in Past gradings.");
+        } else if (task.failure() != null) {
+            state.put("grading-error",
+                    Objects.toString(task.failure().getMessage(), "The grading process stopped unexpectedly."));
+        }
+    }
+
+    private static GradingTask.Result grade(List<JtUploadedFile> submissions, List<JtUploadedFile> testers,
+            boolean checkPlagiarism, GradingTask.Progress progress)
+            throws IOException, InterruptedException {
+        Path resultsDir = null;
+        String log = "";
+        try {
+            if (submissions.isEmpty() || testers.isEmpty()) {
+                throw new IOException("Choose both submission files and tester files before grading.");
+            }
+            if (!containsTesterSource(testers, SETTINGS.testerSuffix())) {
+                throw new IOException(
+                        "No tester source files were found. Choose the folder containing your tester Java files.");
+            }
+            String submissionProblem = submissionProblem(submissions, testers);
+            if (!submissionProblem.isEmpty()) {
+                throw new IOException(submissionProblem);
+            }
+            progress.accept("Preparing the uploaded files...");
             Path run = Files.createTempDirectory(
-                    Files.createDirectories(ROOT.resolve("output/ui-runs")),
+                    Files.createDirectories(OUTPUT),
                     "run-");
 
             Path submissionDir = Files.createDirectories(run.resolve("submissions"));
             Path testerDir = Files.createDirectories(
-                    run.resolve("testers").resolve(TESTER_FOLDER));
+                    run.resolve("testers").resolve(SETTINGS.testerFolder()));
 
             saveFiles(submissions, submissionDir);
             saveFiles(testers, testerDir);
 
-            compileBackend();
-
-            Path resultsDir = run.resolve("results");
-            String log = runBackend(submissionDir, testerDir, resultsDir, run);
+            progress.accept("Starting the grader...");
+            resultsDir = run.resolve("results");
+            log = BACKEND.grade(submissionDir, testerDir, resultsDir, run.resolve("backend.log"),
+                    line -> reportBackendProgress(line, progress));
 
             Path scores = findScores(resultsDir);
-            String csv = Files.readString(scores, StandardCharsets.UTF_8);
+            String similarityError = "";
+            if (checkPlagiarism) {
+                progress.accept("Checking code similarity...");
+                similarityError = checkPlagiarism(run);
+            }
+            return new GradingTask.Result(scores.getParent(), log, similarityError);
+        } catch (InterruptedException e) {
+            // Cancellation can race with publication. Keep any complete marks discoverable.
+            Thread.interrupted();
+            if (resultsDir != null) {
+                try {
+                    Path saved = findScores(resultsDir).getParent();
+                    if (isRun(saved))
+                        return new GradingTask.Result(saved, log,
+                                "The batch was stopped. A code similarity report may not have been saved.");
+                } catch (IOException ignored) {
+                    // An interrupted batch is allowed to have no published scores.
+                }
+            }
+            throw e;
+        }
+    }
 
-            Jt.success("Grading completed.").use();
-            Jt.html(scoresTable(csv))
-                    .width("stretch")
-                    .use();
-            Jt.html(downloadLink(csv)).use();
+    /** Reads a backend progress line, "done total message", into the task's progress. */
+    static void reportBackendProgress(String line, GradingTask.Progress progress) {
+        String[] parts = line.split(" ", 3);
+        try {
+            progress.update(parts.length > 2 ? parts[2] : "Grading...", Integer.parseInt(parts[0]),
+                    Integer.parseInt(parts[1]));
+        } catch (NumberFormatException | ArrayIndexOutOfBoundsException malformed) {
+            // Keep the previous progress rather than show a broken line.
+        }
+    }
 
-            Jt.subheader("Backend Output").use();
-            Jt.code(log).use();
+    /** "Grading students: 23 of 60" when counted, otherwise the step's message. */
+    static String progressText(GradingTask.Status status) {
+        return status.counted()
+                ? status.message() + ": " + status.done() + " of " + status.total()
+                : status.message();
+    }
 
+    private static void showBusy(GradingTask.Status status) {
+        String bar = "";
+        if (status.counted()) {
+            int percent = (int) Math.round(100.0 * Math.min(status.done(), status.total()) / status.total());
+            bar = "<div role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"" + status.total()
+                    + "\" aria-valuenow=\"" + status.done() + "\" aria-label=\"" + escapeHtml(status.message()) + "\""
+                    + " style=\"height:8px;border-radius:4px;background:#e2e8f0;overflow:hidden\">"
+                    + "<div style=\"height:100%;width:" + percent + "%;background:#2563eb;transition:width 0.4s\"></div></div>";
+        }
+        Jt.html("""
+                <div style="padding:0.75rem 0">
+                <div role="status" aria-live="polite" aria-atomic="true"
+                     style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.5rem">
+                    <style>
+                        .grading-spinner { width:1.25rem;height:1.25rem;flex-shrink:0;box-sizing:border-box;
+                            border:3px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;
+                            animation:grading-spin 0.8s linear infinite; }
+                        @keyframes grading-spin { to { transform:rotate(360deg); } }
+                        @media (prefers-reduced-motion:reduce) { .grading-spinner { animation:none; } }
+                    </style>
+                    <span class="grading-spinner" aria-hidden="true"></span>
+                    <strong>""" + escapeHtml(progressText(status)) + "</strong></div>" + bar + "</div>")
+                .width("stretch").use();
+    }
+
+    static boolean containsTesterSource(List<JtUploadedFile> testers, String suffix) {
+        return !suffix.isBlank()
+                && testers.stream().anyMatch(tester -> tester.filename() != null && tester.filename().endsWith(suffix));
+    }
+
+    // Only the selected tester suite determines which directories count as question folders.
+    static String submissionProblem(List<JtUploadedFile> submissions, List<JtUploadedFile> testers) {
+        Set<String> questions = new LinkedHashSet<>();
+        String suffix = SETTINGS.testerSuffix();
+        for (JtUploadedFile tester : testers) {
+            if (tester.filename() == null || suffix.isBlank() || !tester.filename().endsWith(suffix))
+                continue;
+            String name = tester.filename().replace('\\', '/');
+            String part = name.substring(name.lastIndexOf('/') + 1, name.length() - suffix.length());
+            questions.add(TesterInfo.questionFor(part, SETTINGS.configuredQuestions()));
+        }
+        return SubmissionUploads.problem(submissions.stream().map(JtUploadedFile::filename).toList(), questions);
+    }
+
+    private static void showSavedRuns() {
+        Jt.title("Past gradings").use();
+        Jt.text("Reopen a completed grading run. These marks were saved earlier; "
+                + "your current uploads are not used here.").use();
+        try {
+            TypedMap state = Jt.sessionState();
+            String latest = state.getString("latest-run", "");
+            List<String> runs = savedRuns(ROOT, CONFIG, latest);
+            if (runs.isEmpty()) {
+                Jt.info("No completed runs yet. Open Run grading to grade your first batch.").use();
+                return;
+            }
+            String runKey = "saved-run-" + latest;
+            String selected = statefulSelectbox("Saved grading run", runs, runKey)
+                    .formatFunction(App::runLabel)
+                    .key(runKey).use();
+            if (selected == null) {
+                return;
+            }
+            showRunResults(Path.of(selected), true);
+        } catch (IOException | IllegalArgumentException e) {
+            showError("Saved results could not be opened.",
+                    "Try loading the saved results again, or return to Run grading to create a new batch.",
+                    e.getMessage(), JtContainer.MAIN);
+            if (Jt.button("Reload saved results").key("reload-saved-results").use())
+                Jt.rerun();
+        }
+    }
+
+    /*
+     * A readable name for a saved run, e.g. "26 Oct 2026, 00:37:18 · 7 students", from a folder named
+     * 20261026-003718. Folders with other names keep their name; the count is left out when unknown.
+     */
+    static String runLabel(String run) {
+        Path folder = Path.of(run);
+        String label = folder.getFileName().toString();
+        try {
+            label = LocalDateTime.parse(label, DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+                    .format(DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss", Locale.ENGLISH));
+        } catch (DateTimeParseException notATimestamp) {
+            // keep the folder name
+        }
+        int students = ScoreTable.studentNames(ReportFiles.scores(folder).content()).size();
+        return students > 0 ? label + " · " + students + " students" : label;
+    }
+
+    /** "7 students · average … · 1 similar pair", or "" when the scores cannot be previewed. */
+    private static String runSummary(Path folder) {
+        Report scores = ReportFiles.scores(folder);
+        if (!scores.previewAvailable()) {
+            return "";
+        }
+        String summary = ScoreTable.summary(scores.content());
+        OptionalInt flaggedPairs = flaggedPairCount(folder);
+        if (flaggedPairs.isPresent()) {
+            int pairs = flaggedPairs.getAsInt();
+            summary += " · " + pairs + (pairs == 1 ? " similar pair" : " similar pairs");
+        }
+        return summary;
+    }
+
+    private static void showRunResults(Path folder, boolean showSummary) {
+        // Javelit inserts layout keys into CSS selectors without escaping Windows path separators.
+        String tabsKey = "result-tabs-" + UUID.nameUUIDFromBytes(
+                folder.toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8));
+        // Tab titles say whether the similarity tab has anything in it before it is opened.
+        OptionalInt flaggedPairs = flaggedPairCount(folder);
+        String similarityTab = similarityMarker(folder) == null ? "Code similarity (not run)"
+                : flaggedPairs.isEmpty() ? "Code similarity"
+                : "Code similarity (" + (flaggedPairs.getAsInt() == 0 ? "none flagged" : flaggedPairs.getAsInt() + " flagged") + ")";
+        var tabs = Jt.tabs(List.of("Performance dashboard", "Score Report", similarityTab, "AI review"))
+                .key(tabsKey).use();
+        showPerformanceDashboard(folder, tabsKey, tabs.tab(0));
+        JtContainer marks = tabs.tab(1);
+        try {
+            Report scores = ReportFiles.scores(folder);
+            TypedMap state = Jt.sessionState();
+            if (scores.previewAvailable()) {
+                Jt.subheader("Marks overview").use(marks);
+                if (showSummary) {
+                    Jt.html("<p style=\"margin:0;font-weight:600\">" + escapeHtml(runSummary(folder)) + "</p>").use(marks);
+                }
+                String expandedKey = "marks-table-expanded-" + tabsKey;
+                boolean expanded = state.getBoolean(expandedKey, false);
+                if (Jt.button(expanded ? "Collapse table" : "Expand table").type("tertiary")
+                        .key("marks-table-size-" + tabsKey).use(marks)) {
+                    state.put(expandedKey, !expanded);
+                    Jt.rerun();
+                }
+                Jt.html(scoresTable(scores.content(), expanded)).width("stretch").use(marks);
+            }
+            if (scores.available() && !scores.previewAvailable()) {
+                Jt.info(scores.previewNotice()).use(marks);
+            }
+            showReportDownloads(folder, scores, marks);
+            showOptionalScoresheet(folder, marks);
+            String backendOutput = backendOutputPreview(state.getString("backend-log", ""));
+            if (folder.toString().equals(state.getString("latest-run", "")) && !backendOutput.isBlank()) {
+                var details = Jt.expander("Backend output").use(marks);
+                Jt.code(backendOutput).language("text").wrapLines(true).use(details);
+            }
+            if (scores.previewAvailable()) {
+                showAiReview(folder, scores.content(), tabs.tab(3));
+            } else {
+                Jt.info("AI review needs an available scores preview. "
+                        + "Open Score Report to check the scores report.").use(tabs.tab(3));
+            }
+        } catch (IllegalArgumentException e) {
+            showError("These saved marks could not be displayed.",
+                    "Choose another Saved grading run, or return to Run grading to grade this batch again.",
+                    e.getMessage(), marks);
+        }
+        showSavedPlagiarism(folder, tabs.tab(2));
+    }
+
+    /**
+     * Hides internal location notices in the UI while preserving the original
+     * backend log.
+     */
+    static String backendOutputPreview(String log) {
+        List<String> hiddenPrefixes = List.of("Run workspace:", "Arranged submissions:", "Arrangement report:",
+                "Results saved to ", "Diagnostics saved to ");
+        return log.lines().filter(line -> hiddenPrefixes.stream().noneMatch(line.stripLeading()::startsWith))
+                .collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    private static void showPerformanceDashboard(Path folder, String runKey, JtContainer parent) {
+        Jt.subheader("Performance dashboard").use(parent);
+        try {
+            GradingRun run = new ResultStore(folder.getParent()).load(folder);
+            double benchmark = grader.GraderSettings.from(config.AppConfig.load(CONFIG)).analytics().passPercent();
+            if (run.students().isEmpty()) {
+                Jt.info("This run contains no students. Grade a batch of student submissions to see performance.")
+                        .use(parent);
+                return;
+            }
+            Jt.html(PerformanceDashboard.styled(PerformanceDashboard.overview(run.students(), benchmark)))
+                    .width("stretch").use(parent);
+            var chartJson = new ObjectMapper();
+            for (PerformanceDashboard.Chart chart : PerformanceDashboard.charts(run.students())) {
+                Jt.subheader(chart.title()).use(parent);
+                if (!chart.description().isBlank())
+                    Jt.text(chart.description()).use(parent);
+                if (!chart.emptyNotice().isBlank()) {
+                    Jt.info(chart.emptyNotice()).use(parent);
+                } else {
+                    Jt.echarts(chartJson.writeValueAsString(chart.options())).height(chart.height()).border(true)
+                            .key("performance-chart-" + runKey + "-" + chart.key()).use(parent);
+                }
+            }
+        } catch (IOException | IllegalArgumentException | IllegalStateException e) {
+            showError("The performance dashboard could not be loaded.",
+                    "Open Score Report for the saved scores, or choose another run in Past gradings.",
+                    e.getMessage(), parent);
+        }
+    }
+
+    private static void showReportDownloads(Path folder, Report scores, JtContainer parent) {
+        Jt.subheader("CSV reports").use(parent);
+        Jt.text("Download the reports saved automatically for the selected grading run.").use(parent);
+        if (!scores.available()) {
+            showError("The marks report is unavailable.",
+                    "Choose another Saved grading run, restore its scores.csv file, or grade the batch again.",
+                    scores.error(), parent);
+        } else {
+            try {
+                Jt.html(DOWNLOADS.fileLink(scores)).use(parent);
+            } catch (IOException e) {
+                showError("The marks download could not be prepared.",
+                        "Reopen this run from Past gradings to try again.", e.getMessage(), parent);
+            }
+        }
+        if (!Files.exists(folder.resolve("arrangement-report.csv"))) {
+            Jt.info("No arrangement report was saved for this run.").use(parent);
+        } else {
+            try {
+                Jt.html(DOWNLOADS.fileLink(folder.resolve("arrangement-report.csv"), "arrangement-report.csv", false))
+                        .use(parent);
+            } catch (IOException e) {
+                showError("The arrangement report download could not be prepared.",
+                        "Reopen this run from Past gradings to try again.", e.getMessage(), parent);
+            }
+        }
+    }
+
+    private static String checkPlagiarism(Path uploadRun) throws InterruptedException {
+        try {
+            String log = BACKEND.command("plagiarism.PlagiarismJob",
+                    List.of(CONFIG.toString(), uploadRun.resolve("arranged").toString()),
+                    uploadRun.resolve("plagiarism.log"), SETTINGS.similarityTimeoutSeconds());
+            Path report = reportFolder(log).toAbsolutePath().normalize();
+            if (!Files.isRegularFile(report.resolve("pairs.csv"))
+                    || !Files.isRegularFile(report.resolve("index.html"))) {
+                throw new IOException("The plagiarism job did not save a complete report.");
+            }
+            Files.writeString(uploadRun.resolve("plagiarism-report.txt"), report.toString(), StandardCharsets.UTF_8);
+            return "";
+        } catch (IOException e) {
+            return e.getMessage();
+        }
+    }
+
+    private static void showSavedPlagiarism(Path savedRun, JtContainer parent) {
+        String error = Jt.sessionState().getString("plagiarism-error-" + savedRun.toAbsolutePath().normalize(), "");
+        if (!error.isBlank()) {
+            showError("The code similarity check did not finish.",
+                    "Your marks are saved. To try the check again, run a new batch with Check plagiarism enabled.",
+                    error, parent);
+        }
+        Path marker = similarityMarker(savedRun);
+        if (marker == null) {
+            Jt.info("No code similarity report is available for this run. "
+                    + "Enable the code similarity check when grading a new batch to generate one.").use(parent);
+            return;
+        }
+        Jt.subheader("Plagiarism Check").use(parent);
+        try {
+            Path report = Path.of(ReportFiles.readBounded(marker).trim());
+            var flagged = flaggedPairsTable(ReportFiles.readBounded(report.resolve("pairs.csv")));
+            if (flagged.rowCount() == 0) {
+                Jt.info("No pair reached the configured similarity threshold. This does not establish originality.")
+                        .use(parent);
+            } else {
+                Jt.warning(flagged.rowCount() + " pair(s) reached the similarity threshold. Compare their code "
+                        + "before drawing conclusions; marks have not changed.").use(parent);
+                Jt.table(flagged).use(parent);
+            }
+            Jt.html(DOWNLOADS.reportLink(report)).use(parent);
+        } catch (IOException | IllegalArgumentException e) {
+            showError("The saved code similarity report could not be opened.",
+                    "Choose another saved run, or run this batch again with Check plagiarism enabled.", e.getMessage(),
+                    parent);
+        }
+    }
+
+    /** The file recording where a run's similarity report was written, or null when the check was not run. */
+    private static Path similarityMarker(Path savedRun) {
+        Path results = savedRun.toAbsolutePath().normalize().getParent();
+        Path uploadRun = results == null ? null : results.getParent();
+        Path marker = uploadRun == null ? null : uploadRun.resolve("plagiarism-report.txt");
+        if (uploadRun == null || !uploadRun.startsWith(OUTPUT) || !results.getFileName().toString().equals("results")
+                || !Files.isRegularFile(marker)) {
+            return null;
+        }
+        return marker;
+    }
+
+    /** Pairs at or above the similarity threshold; empty when the check was not run or its report is unreadable. */
+    private static OptionalInt flaggedPairCount(Path savedRun) {
+        Path marker = similarityMarker(savedRun);
+        if (marker == null) {
+            return OptionalInt.empty();
+        }
+        try {
+            Path report = Path.of(ReportFiles.readBounded(marker).trim());
+            return OptionalInt.of(flaggedPairsTable(ReportFiles.readBounded(report.resolve("pairs.csv"))).rowCount());
+        } catch (IOException | IllegalArgumentException e) {
+            return OptionalInt.empty();
+        }
+    }
+
+    static Path reportFolder(String log) throws IOException {
+        String folder = lineValue(log, "Report: ");
+        if (folder.isBlank()) {
+            throw new IOException("The plagiarism job did not say where it wrote its report.");
+        }
+        return Path.of(folder.trim());
+    }
+
+    static tech.tablesaw.api.Table flaggedPairsTable(String csv) {
+        List<List<String>> rows = parseCsv(csv);
+        List<String> required = List.of("question", "student_a", "student_b", "similarity", "overlap", "flagged");
+        if (rows.isEmpty() || !rows.get(0).containsAll(required)) {
+            throw new IllegalArgumentException("The plagiarism report is missing required columns.");
+        }
+        List<String> header = rows.get(0);
+        List<String> labels = List.of("Question", "Student A", "Student B", "Similarity", "Overlap");
+        var table = tech.tablesaw.api.Table.create();
+        for (String label : labels) {
+            table.addColumns(tech.tablesaw.api.StringColumn.create(label));
+        }
+        for (List<String> row : rows.subList(1, rows.size())) {
+            if (row.size() <= header.indexOf("flagged") || !row.get(header.indexOf("flagged")).equals("true")) {
+                continue;
+            }
+            for (int i = 0; i < labels.size(); i++) {
+                int column = header.indexOf(required.get(i));
+                table.stringColumn(i).append(column < row.size() ? row.get(column) : "");
+            }
+        }
+        return table;
+    }
+
+    private static void showOptionalScoresheet(Path run, JtContainer parent) {
+        TypedMap state = Jt.sessionState();
+        JtContainer container = Jt.expander("Optional: export using an existing course scoresheet")
+                .expanded(state.getBoolean("scoresheet-export-active", false)).key("optional-course-export")
+                .use(parent);
+        JtUploadedFile template = scoresheetTemplateUpload(container);
+        if (state.getBoolean("scoresheet-export-active", false)) {
+            if (Jt.button("Cancel scoresheet export").key("cancel-scoresheet-export").use(container)) {
+                state.put("cancel-scoresheet", true);
+                Jt.rerun();
+            }
+            Jt.text("Cancel removes this template selection and preview. The original CSV and saved marks are kept.")
+                    .use(container);
+        }
+        String automaticRun = state.getString("scoresheet-auto-run", "");
+        state.remove("scoresheet-auto-run");
+        if (run == null) {
+            Jt.info("You can upload a template now. Its completed copy becomes available after batch grading.")
+                    .use(container);
+            return;
+        }
+        if (template != null && run.toAbsolutePath().normalize().toString().equals(automaticRun)) {
+            fillCourseScoresheet(run, template);
+        }
+        showCourseScoresheet(run, template, container);
+    }
+
+    private static void showCourseScoresheet(Path run, JtUploadedFile template, JtContainer container) {
+        if (template == null) {
+            Jt.info("Upload a template here to place final marks into its existing student rows.").use(container);
+            return;
+        }
+        TypedMap state = Jt.sessionState();
+        Jt.text("Selected run: " + run.getFileName() + " · Template: " + template.filename()).use(container);
+        String selection = scoresheetSelectionKey(run, template.filename(), template.content());
+        if (!selection.equals(state.getString("scoresheet-selection", ""))) {
+            clearScoresheetState(state);
+            state.put("scoresheet-selection", selection);
+        }
+        if (Jt.button(state.getString("scoresheet-error", "").isEmpty()
+                ? "Fill course scoresheet for selected run"
+                : "Retry course scoresheet export")
+                .key("fill-course-scoresheet").use(container)) {
+            fillCourseScoresheet(run, template);
+        }
+        String error = state.getString("scoresheet-error", "");
+        if (!error.isEmpty()) {
+            showError("The course scoresheet could not be filled.",
+                    "Check that the template uses the course format and matching student identifiers and maximum marks. "
+                            + "Upload a corrected CSV above, then retry the export.",
+                    error, container);
+        }
+        String csv = state.getString("scoresheet-csv", "");
+        if (!csv.isEmpty()) {
+            Jt.success(
+                    "Course scoresheet prepared for the selected run. Review the export details before importing it.")
+                    .use(container);
+            Jt.code(state.getString("scoresheet-log", "")).language("text").wrapLines(true).height(320).use(container);
+            try {
+                Jt.html(DOWNLOADS.textLink(csv, "course-scoresheet.csv", "text/csv")).use(container);
+            } catch (IOException e) {
+                showError("The course scoresheet download could not be prepared.",
+                        "Use Fill course scoresheet for selected run to prepare it again.", e.getMessage(), container);
+            }
+        }
+    }
+
+    // Clear the previous download before exporting so a failed attempt cannot show
+    // stale marks.
+    private static void fillCourseScoresheet(Path run, JtUploadedFile template) {
+        TypedMap state = Jt.sessionState();
+        clearScoresheetState(state);
+        state.put("scoresheet-selection", scoresheetSelectionKey(run, template.filename(), template.content()));
+        try {
+            CourseScoresheet exported = SCORESHEETS.exportCourseScoresheet(run, template.filename(),
+                    template.content());
+            state.put("scoresheet-csv", exported.csv());
+            state.put("scoresheet-log", exported.log());
+        } catch (IOException e) {
+            state.put("scoresheet-error", e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            Jt.error("Grading interrupted.").use();
-
-        } catch (IOException e) {
-            Jt.error("Grading failed: " + e.getMessage()).use();
+            state.put("scoresheet-error", "Course scoresheet export interrupted. Retry from this saved run.");
         }
+    }
+
+    private static void clearScoresheetState(TypedMap state) {
+        clearState(state, "scoresheet-csv", "scoresheet-log", "scoresheet-error");
+    }
+
+    private static void clearState(TypedMap state, String... keys) {
+        for (String key : keys)
+            state.remove(key);
+    }
+
+    private static void showAiReview(Path folder, String csv, JtContainer parent) {
+        Jt.header("AI Review Assistant").use(parent);
+        Jt.text("Review recorded results and suggested next steps. AI advice needs instructor review and does not change marks.")
+                .use(parent);
+        var setup = Jt.columns(2).key("ai-setup").use(parent);
+        List<String> reviewTypes = List.of("Class review", "Student feedback", "Test ideas");
+        String taskLabel = statefulSelectbox("Review type", reviewTypes, "ai-task").use(setup.col(0));
+        String mode = switch (taskLabel == null ? "Class review" : taskLabel) {
+            case "Student feedback" -> "student";
+            case "Test ideas" -> "tests";
+            default -> "class";
+        };
+        String student = "";
+        if (mode.equals("student")) {
+            List<String> students = studentNames(csv);
+            if (students.isEmpty()) {
+                Jt.info("This run has no student records to review.").use(parent);
+                return;
+            }
+            String studentKey = "ai-student-" + folder;
+            student = statefulSelectbox("Student", students, studentKey).use(setup.col(1));
+            if (student == null) {
+                return;
+            }
+        }
+        var contextPanel = Jt.expander("Assessment context (optional)").key("ai-context-panel").use(parent);
+        String context = Jt.textArea("Question requirements and learning goals")
+                .help("Describe expected behaviour and edge cases so the AI does not have to guess the specification. "
+                        + "Do not paste credentials or personal data.")
+                .maxChars(6000).key("ai-context").use(contextPanel);
+        if (context == null) {
+            context = "";
+        }
+        TypedMap state = Jt.sessionState();
+        String selection = selectionKey(folder, mode, student, context);
+        if (!selection.equals(state.getString("ai-selection", ""))) {
+            state.put("ai-selection", selection);
+            clearState(state, "ai-preview", "ai-hash", "ai-error", "ai-report", "ai-active-report");
+        }
+        Jt.text("1. Preview the input locally.  2. Review it, then generate a report with Groq.")
+                .use(parent);
+        var actions = Jt.columns(3).key("ai-actions").use(parent);
+        if (Jt.button("Preview AI input").key("ai-preview-button").use(actions.col(0))) {
+            clearState(state, "ai-error", "ai-preview", "ai-hash");
+            try {
+                String preview = runAi(folder, mode, student, context, null);
+                String hash = lineValue(preview, "Preview hash: ");
+                if (!hash.matches("[0-9a-f]{64}")) {
+                    throw new IOException(
+                            "The backend did not return a valid preview. Compile the latest backend and retry.");
+                }
+                state.put("ai-preview", preview);
+                state.put("ai-hash", hash);
+            } catch (IOException e) {
+                state.put("ai-error", e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                state.put("ai-error", "AI preview interrupted.");
+            }
+        }
+        // Handle clearing before reading the preview, without a full rerun that resets the selected tab.
+        if (Jt.button("Clear review").key("cancel-ai-review")
+                .help("Clear the preview and open report. Saved reports remain in history.").use(actions.col(2))) {
+            clearState(state, "ai-preview", "ai-hash", "ai-report", "ai-error", "ai-active-report");
+        }
+        String preview = state.getString("ai-preview", "");
+        boolean previewReady = !preview.isEmpty() && state.getString("ai-hash", "").matches("[0-9a-f]{64}");
+        if (Jt.button("Generate AI report").type("primary").disabled(!previewReady)
+                .key("ai-generate-button").use(actions.col(1))) {
+            clearState(state, "ai-error", "ai-active-report");
+            try {
+                String response = runAi(folder, mode, student, context, state.getString("ai-hash"));
+                // This final CLI control line identifies the saved artifact; report prose is never parsed.
+                openAiReport(folder, lineValue(response, "Saved AI report: "), state);
+            } catch (IOException e) {
+                state.put("ai-error", e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                state.put("ai-error", "AI generation interrupted. Saved grades remain available.");
+            }
+        }
+        Jt.text("Preview sends nothing. Generate sends the previewed evidence to Groq and uses your account's quota.")
+                .use(parent);
+        if (!preview.isEmpty()) {
+            var evidence = Jt.expander("Input preview — review before generating")
+                    .key("ai-evidence-preview").expanded(state.getString("ai-active-report", "").isEmpty()).use(parent);
+            Jt.code(preview).language("text").wrapLines(true).height(360).use(evidence);
+        }
+        showAiHistory(folder, parent);
+        String error = state.getString("ai-error", "");
+        if (!error.isEmpty()) {
+            showError("The AI review could not be completed.",
+                    "Check the review type and student above, then use Preview AI input to try again. "
+                            + "If generation fails, ask the administrator to check the AI connection. Your marks are saved.",
+                    error, parent);
+        }
+        String active = state.getString("ai-active-report", "");
+        if (!active.isEmpty()) {
+            showAiReport(folder, active, parent);
+        }
+    }
+
+    private static void showAiHistory(Path run, JtContainer parent) {
+        try {
+            List<String> reports = savedAiReports(run);
+            if (reports.isEmpty()) {
+                return;
+            }
+            var history = Jt.expander("Saved AI reports").key("ai-history-panel").use(parent);
+            String historyKey = "ai-history-" + run;
+            String selected = statefulSelectbox("Choose a report", reports, historyKey)
+                    .formatFunction(value -> AiReportView.historyLabel(Path.of(value))).use(history);
+            if (Jt.button("Open saved report").key("ai-open-report").disabled(selected == null).use(history)) {
+                clearState(Jt.sessionState(), "ai-active-report", "ai-error");
+                openAiReport(run, selected, Jt.sessionState());
+            }
+        } catch (IOException e) {
+            Jt.sessionState().put("ai-error", e.getMessage());
+        }
+    }
+
+    private static void openAiReport(Path run, String file, TypedMap state) throws IOException {
+        loadAiReport(run, file);
+        // Keep a path in session state so source reloads do not retain old Java record classes.
+        state.put("ai-active-report", Path.of(file).toAbsolutePath().normalize().toString());
+    }
+
+    private static AiReport loadAiReport(Path run, String file) throws IOException {
+        if (file == null || file.isBlank()) {
+            throw new IOException("No saved report was returned. Check Saved AI reports and try opening it there.");
+        }
+        Path report;
+        try {
+            report = Path.of(file).toAbsolutePath().normalize();
+        } catch (InvalidPathException e) {
+            throw new IOException("The saved report path is invalid.");
+        }
+        if (!savedAiReports(run).contains(report.toString())) {
+            throw new IOException("This report is not available in the selected grading run.");
+        }
+        return AiReportView.load(report);
+    }
+
+    private static void showAiReport(Path run, String file, JtContainer parent) {
+        try {
+            AiReport report = loadAiReport(run, file);
+            Jt.subheader("Review report").use(parent);
+            Jt.text(AiReportView.label(report)).use(parent);
+            if (!report.student().isBlank()) {
+                Jt.text("Student: " + report.student()).use(parent);
+            }
+            if (!"grading-assistant-v5".equals(report.promptVersion())) {
+                Jt.info("This historical report contains AI-written interpretations. "
+                        + "Check them against the recorded results before using its advice.").use(parent);
+            }
+            Jt.text(report.summary()).use(parent);
+            Jt.html(DOWNLOADS.textLink(report.text(), "ai-review.txt", "text/plain")).use(parent);
+            Jt.html(AiReportView.findingsHtml(report)).use(parent);
+            if (!report.observedFacts().isBlank()) {
+                var facts = Jt.expander("All recorded results (Java)").key("ai-report-facts").use(parent);
+                Jt.html("<div style='white-space:pre-wrap;overflow-wrap:anywhere'>"
+                        + escapeHtml(report.observedFacts()) + "</div>").use(facts);
+            }
+            var limitations = Jt.expander("Limitations").key("ai-report-limitations").use(parent);
+            for (String limitation : AiReportView.limitations(report)) {
+                Jt.text("• " + limitation).use(limitations);
+            }
+            var details = Jt.expander("Report details").key("ai-report-details").use(parent);
+            Jt.text("Run: " + report.runId() + "\nProvider: "
+                    + (report.provider().isBlank() ? "Not recorded" : report.provider())
+                    + "\nModel: " + report.model() + "\nPrompt version: " + report.promptVersion()
+                    + "\nInput hash: " + report.inputHash()).use(details);
+        } catch (IOException e) {
+            showError("The AI report could not be opened.",
+                    "Choose a report from Saved AI reports and open it again. Saved marks are unchanged.",
+                    e.getMessage(), parent);
+        }
+    }
+
+    static String selectionKey(Path run, String mode, String student, String context) {
+        return run.toAbsolutePath().normalize() + "\u0000" + mode + "\u0000" + student + "\u0000" + context;
+    }
+
+    // Javelit renders the configured index when rebuilding a selectbox,
+    // independently of its saved return value.
+    static io.javelit.components.input.SelectBoxComponent.Builder<String> statefulSelectbox(
+            String label, List<String> options, String key) {
+        int index = Math.max(0, options.indexOf(Jt.componentsState().getString(key, "")));
+        // Discard superseded index variants so returning to an earlier option cannot
+        // revive its stale value.
+        return Jt.selectbox(label, options).index(index).key(key).noPersist();
+    }
+
+    private static String runAi(Path savedRun, String mode, String student, String context, String hash)
+            throws IOException, InterruptedException {
+        Path scratch = Files.createDirectories(SETTINGS.aiDirectory());
+        Path contextFile = Files.createTempFile(scratch, "context-", ".txt");
+        Path logFile = Files.createTempFile(scratch, "response-", ".txt");
+        try {
+            Files.writeString(contextFile, context, StandardCharsets.UTF_8);
+            List<String> arguments = aiArguments(savedRun, mode, student, contextFile, hash);
+            return BACKEND.job("ai.AiReviewJob", arguments, logFile, SETTINGS.aiTimeoutSeconds());
+        } finally {
+            Files.deleteIfExists(contextFile);
+            Files.deleteIfExists(logFile);
+        }
+    }
+
+    static List<String> aiArguments(Path run, String mode, String student, Path contextFile, String previewHash) {
+        List<String> arguments = new ArrayList<>(List.of("--run", run.toString(),
+                "--mode", mode, "--context-file", contextFile.toString()));
+        if (mode.equals("student")) {
+            arguments.add("--student=" + student);
+        }
+        if (previewHash != null) {
+            arguments.addAll(List.of("--generate", "--preview-hash", previewHash));
+        }
+        return List.copyOf(arguments);
+    }
+
+    static String lineValue(String text, String prefix) {
+        return text.lines().filter(line -> line.startsWith(prefix)).reduce((first, last) -> last)
+                .map(line -> line.substring(prefix.length()).trim()).orElse("");
     }
 
     private static void saveFiles(List<JtUploadedFile> uploads, Path directory)
@@ -133,6 +1193,9 @@ public final class App {
         Path target = directory.toAbsolutePath().normalize();
 
         for (JtUploadedFile upload : uploads) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new java.io.InterruptedIOException("File preparation was cancelled.");
+            }
             String name = upload.filename();
             if (name == null || name.isBlank()) {
                 throw new IOException("An uploaded file has no filename.");
@@ -151,217 +1214,223 @@ public final class App {
         }
     }
 
-    private static void compileBackend() throws IOException, InterruptedException {
-        boolean windows = System.getProperty("os.name")
-                .toLowerCase(Locale.ROOT).startsWith("windows");
-        ProcessBuilder builder = windows
-                ? new ProcessBuilder("cmd.exe", "/c", "compile.bat")
-                : new ProcessBuilder("sh", "compile.sh");
-
-        int exitCode = builder.directory(ROOT.toFile()).inheritIO().start().waitFor();
-        if (exitCode != 0) {
-            throw new IOException("Backend compilation failed with exit code " + exitCode + ".");
-        }
+    static void stopDownloads() {
+        DOWNLOADS.close();
     }
 
-    private static String runBackend(
-            Path submissions, Path testers, Path results, Path run)
-            throws IOException, InterruptedException {
+    /**
+     * Read-only class summaries and ECharts options over authoritative saved
+     * grades.
+     */
+    static final class PerformanceDashboard {
+        private static final List<String> SCORE_BANDS = List.of("0–<20", "20–<40", "40–<60", "60–<80", "80–100");
+        private static final String BLUE = "#367bc3";
+        private static final List<String> QUESTION_COLORS = List.of(
+                BLUE, "#218c74", "#8863bd", "#c58a25", "#ce657b", "#498eaa");
 
-        Path logFile = run.resolve("backend.log");
-
-        String java = ProcessHandle.current()
-                .info().command().orElse("java");
-
-        Process process = new ProcessBuilder(
-                java, "-cp", CLASSES.toString(), "Main", "run",
-                "--config", CONFIG.toString(),
-                "--submissions", submissions.toString(),
-                "--testers", testers.toString(),
-                "--results", results.toString())
-                .directory(ROOT.toFile())
-                .redirectErrorStream(true)
-                .redirectOutput(logFile.toFile())
-                .start();
-
-        if (!process.waitFor(2, TimeUnit.MINUTES)) {
-            process.destroyForcibly();
-            process.waitFor();
-            throw new IOException("Backend timed out. See " + logFile);
+        private PerformanceDashboard() {
         }
 
-        String log = Files.readString(logFile, StandardCharsets.UTF_8);
-
-        if (process.exitValue() != 0) {
-            throw new IOException("Backend failed:\n" + log);
+        /**
+         * Options contain only JSON-compatible data; the frontend owns serialization
+         * and rendering.
+         */
+        public record Chart(String key, String title, String description, Map<String, Object> options,
+                int height, String emptyNotice) {
         }
 
-        return log;
-    }
+        /**
+         * Students without an assessable maximum are excluded from percentage
+         * statistics.
+         */
+        public static Statistics percentages(List<StudentResult> students) {
+            return Statistics.of(students.stream().filter(student -> student.maxTotal() > 0)
+                    .map(StudentResult::percent).toList());
+        }
 
-    private static Path findScores(Path results) throws IOException {
-        // if (!Files.isDirectory(results)) {
-        // throw new IOException("Results directory was not created.");
-        // }
+        public static int[] distribution(List<StudentResult> students) {
+            int[] bins = new int[5];
+            for (StudentResult student : students) {
+                if (student.maxTotal() > 0)
+                    bins[Math.max(0, Math.min(4, (int) (student.percent() / 20)))]++;
+            }
+            return bins;
+        }
 
-        try (var paths = Files.walk(results)) {
-            List<Path> files = paths
-                    .filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().equals("scores.csv"))
+        public static String overview(List<StudentResult> students, double benchmark) {
+            Statistics stats = percentages(students);
+            Statistics totals = Statistics.of(students.stream().filter(student -> student.maxTotal() > 0)
+                    .map(StudentResult::total).toList());
+            long passed = students.stream().filter(student -> student.maxTotal() > 0 && student.percent() >= benchmark)
+                    .count();
+            return "<div class='pd'><div class='pd-metrics'>"
+                    + metric("Class average", percent(stats.mean()), "Median " + percent(stats.median()))
+                    + metric("Minimum score", totals.isEmpty() ? "N/A" : number(totals.min()) + " marks",
+                            "Lowest score after penalties")
+                    + metric("Maximum score", totals.isEmpty() ? "N/A" : number(totals.max()) + " marks",
+                            "Highest score after penalties")
+                    + metric("Meet benchmark", stats.isEmpty() ? "N/A" : passed + " out of " + stats.count(),
+                            "Score at least " + number(benchmark) + "%")
+                    + "</div></div>";
+        }
+
+        public static List<Chart> charts(List<StudentResult> students) {
+            List<QuestionSummary> questions = summarizeQuestions(students);
+            return List.of(scoreDistribution(students), questionFullMarkRates(questions, students.size()),
+                    questionAverages(questions));
+        }
+
+        private static Chart scoreDistribution(List<StudentResult> students) {
+            Map<String, Object> options = baseChart("Score distribution", "Student counts by final score band.");
+            int[] bins = distribution(students);
+            options.put("xAxis", Map.of("type", "category", "data", SCORE_BANDS,
+                    "name", "Final score (%)", "nameLocation", "middle", "nameGap", 34));
+            options.put("yAxis", Map.of("type", "value", "name", "Students", "min", 0,
+                    "minInterval", 1, "max", Math.max(1, Arrays.stream(bins).max().orElse(0))));
+            options.put("series", List.of(Map.of("name", "Students", "type", "line", "smooth", false,
+                    "data", Arrays.stream(bins).boxed().toList(), "symbol", "circle", "symbolSize", 9,
+                    "lineStyle", Map.of("width", 3), "itemStyle", Map.of("color", BLUE),
+                    "areaStyle", Map.of("color", BLUE, "opacity", 0.08),
+                    "label", Map.of("show", true, "position", "top"))));
+            return new Chart("distribution", "Score distribution", "", options, 320,
+                    percentages(students).isEmpty() ? "No students have available marks for a score distribution."
+                            : "");
+        }
+
+        private static Chart questionFullMarkRates(List<QuestionSummary> questions, int studentCount) {
+            String title = "Students who scored full marks";
+            String description = "Percentage of students who earned every mark for each question.";
+            List<Map<String, Object>> data = questions.stream().map(question -> Map.<String, Object>of(
+                    "value", MarkMath.round(question.fullMarks() * 100.0 / studentCount),
+                    "name",
+                    question.question() + " · " + question.fullMarks() + " out of " + studentCount + " students"))
                     .toList();
-
-            // if (files.size() != 1) {
-            // throw new IOException("Expected exactly one scores.csv file.");
-            // }
-
-            return files.get(0);
-        }
-    }
-
-    private static String scoresTable(String csv) {
-        List<List<String>> rows = parseCsv(csv);
-        if (rows.isEmpty()) {
-            return "<p>No results available.</p>";
+            Map<String, Object> options = percentageBars(title, description, "Students (%)", questions, data);
+            options.put("tooltip", Map.of("trigger", "item", "renderMode", "richText", "confine", true,
+                    "formatter", "{b}\n{c}%"));
+            return new Chart("full-marks", title, description, options, rowHeight(questions.size()),
+                    questions.isEmpty() ? "No assessable question scores were recorded." : "");
         }
 
-        List<String> header = rows.get(0);
-        List<Integer> columns = new ArrayList<>();
-        columns.add(header.indexOf("username"));
+        private static Chart questionAverages(List<QuestionSummary> questions) {
+            String title = "Question averages";
+            String description = "Average percentage of each question's available marks earned by students, before final penalties.";
+            List<Double> data = questions.stream().map(question -> MarkMath.round(question.averagePercent())).toList();
+            Map<String, Object> options = percentageBars(title, description, "Average score (%)", questions, data);
+            return new Chart("question-averages", title, description, options, rowHeight(questions.size()),
+                    questions.isEmpty() ? "No assessable question scores were recorded." : "");
+        }
 
-        int penalty = header.indexOf("penalty");
-        columns.add(header.indexOf("section"));
-        for (int i = 2; i < (penalty < 0 ? header.size() : penalty); i++) {
-            if (header.get(i).endsWith(" total")) {
-                columns.add(i);
+        private static Map<String, Object> percentageBars(String title, String description, String axisLabel,
+                List<QuestionSummary> questions, List<?> data) {
+            Map<String, Object> options = baseChart(title, description);
+            options.put("grid", Map.of("left", 24, "right", 64, "top", 34, "bottom", 60, "containLabel", true));
+            options.put("xAxis", Map.of("type", "value", "name", axisLabel, "min", 0, "max", 100,
+                    "axisLabel", Map.of("formatter", "{value}%"),
+                    "nameLocation", "middle", "nameGap", 30));
+            options.put("yAxis",
+                    Map.of("type", "category", "data", questions.stream().map(QuestionSummary::question).toList(),
+                            "inverse", true));
+            options.put("series", List.of(Map.of("name", title, "type", "bar", "barMaxWidth", 28, "data", data,
+                    "colorBy", "data", "color", QUESTION_COLORS,
+                    "itemStyle", Map.of("borderRadius", List.of(0, 4, 4, 0)),
+                    "label", Map.of("show", true, "position", "right", "formatter", "{c}%"))));
+            return options;
+        }
+
+        private static Map<String, Object> baseChart(String title, String description) {
+            Map<String, Object> options = new LinkedHashMap<>();
+            options.put("animation", false);
+            options.put("backgroundColor", "transparent");
+            options.put("aria", Map.of("enabled", true, "description", title + ". " + description));
+            // Canvas tooltips render names as text rather than interpreting report data as
+            // HTML.
+            options.put("tooltip", Map.of("trigger", "axis", "renderMode", "richText", "confine", true));
+            options.put("grid", Map.of("left", 24, "right", 48, "top", 34, "bottom", 60, "containLabel", true));
+            return options;
+        }
+
+        private static int rowHeight(int rows) {
+            return Math.max(280, rows * 42 + 110);
+        }
+
+        private record QuestionSummary(String question, long fullMarks, double averagePercent) {
+        }
+
+        /** Both question charts use the same assessable results and question order. */
+        private static List<QuestionSummary> summarizeQuestions(List<StudentResult> students) {
+            Map<String, List<QuestionResult>> byQuestion = new LinkedHashMap<>();
+            for (StudentResult student : students) {
+                Set<String> seenQuestions = new HashSet<>();
+                for (QuestionResult question : student.questions()) {
+                    if (!seenQuestions.add(question.question()))
+                        continue;
+                    List<QuestionResult> results = byQuestion.computeIfAbsent(question.question(),
+                            name -> new ArrayList<>());
+                    if (question.maxMarks() > 0)
+                        results.add(question);
+                }
             }
-        }
-
-        columns.add(header.indexOf("total"));
-        columns.add(header.indexOf("percent"));
-        int flagsColumn = header.indexOf("flags");
-        columns.add(flagsColumn);
-        int statusColumn = header.indexOf("status");
-        if (statusColumn < 0 || columns.stream().anyMatch(index -> index < 0)) {
-            return "<p>Scores file is missing a required column.</p>";
-        }
-
-        StringBuilder html = new StringBuilder(
-                "<div style='overflow-x:auto'><table "
-                        + "style='border-collapse:collapse;width:100%'>");
-
-        for (int i = 0; i < rows.size(); i++) {
-            String tag = i == 0 ? "th" : "td";
-            html.append("<tr>");
-
-            List<String> cells = rows.get(i);
-            boolean needsReview = i > 0 && statusColumn < cells.size()
-                    && cells.get(statusColumn).equals("REVIEW");
-            for (int column : columns) {
-                String cell = column < cells.size() ? cells.get(column) : "";
-                String style = "padding:8px;border:1px solid #ccc"
-                        + (needsReview && column == flagsColumn
-                                ? ";background-color:#fecaca;color:#991b1b"
-                                : "");
-                if (column == flagsColumn) {
-                    cell = escapeHtml(cell).replace("\r\n", "<br>")
-                            .replace("\n", "<br>").replace("\r", "<br>");
-                } else {
-                    cell = escapeHtml(cell);
-                }
-                html.append("<").append(tag)
-                        .append(" style='").append(style).append("'>")
-                        .append(cell)
-                        .append("</").append(tag).append(">");
+            List<QuestionSummary> summaries = new ArrayList<>();
+            for (var entry : byQuestion.entrySet()) {
+                List<QuestionResult> results = entry.getValue();
+                if (results.isEmpty())
+                    continue;
+                long fullMarks = results.stream().filter(question -> question.awarded() >= question.maxMarks()).count();
+                double average = results.stream().mapToDouble(question -> question.fraction() * 100).average()
+                        .orElseThrow();
+                summaries.add(new QuestionSummary(entry.getKey(), fullMarks, average));
             }
-
-            html.append("</tr>");
+            return List.copyOf(summaries);
         }
 
-        return html.append("</table></div>").toString();
-    }
-
-    private static List<List<String>> parseCsv(String csv) {
-        List<List<String>> rows = new ArrayList<>();
-        List<String> row = new ArrayList<>();
-        StringBuilder cell = new StringBuilder();
-        boolean quoted = false;
-
-        for (int i = 0; i < csv.length(); i++) {
-            char c = csv.charAt(i);
-            if (quoted) {
-                if (c == '"' && i + 1 < csv.length() && csv.charAt(i + 1) == '"') {
-                    cell.append('"');
-                    i++;
-                } else if (c == '"') {
-                    quoted = false;
-                } else {
-                    cell.append(c);
-                }
-            } else if (c == '"') {
-                quoted = true;
-            } else if (c == ',') {
-                row.add(cell.toString());
-                cell.setLength(0);
-            } else if (c == '\r' || c == '\n') {
-                row.add(cell.toString());
-                cell.setLength(0);
-                rows.add(List.copyOf(row));
-                row.clear();
-                if (c == '\r' && i + 1 < csv.length() && csv.charAt(i + 1) == '\n') {
-                    i++;
-                }
-            } else {
-                cell.append(c);
-            }
+        private static String metric(String label, String value, String detail) {
+            return "<div class='pd-metric'><div class='pd-muted'>" + escapeHtml(label) + "</div><div class='pd-value'>"
+                    + escapeHtml(value) + "</div><div class='pd-footnote'>" + escapeHtml(detail) + "</div></div>";
         }
 
-        if (cell.length() > 0 || !row.isEmpty()) {
-            row.add(cell.toString());
-            rows.add(List.copyOf(row));
-        }
-        return rows;
-    }
-
-    private static String escapeHtml(String value) {
-        return value.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&#39;");
-    }
-
-    private static synchronized String downloadLink(String csv)
-            throws IOException {
-
-        LATEST_CSV.set(csv.getBytes(StandardCharsets.UTF_8));
-
-        if (downloadServer == null) {
-            downloadServer = HttpServer.create(
-                    new InetSocketAddress("127.0.0.1", 0), 0);
-
-            downloadServer.createContext("/scores.csv", exchange -> {
-                byte[] content = LATEST_CSV.get();
-
-                exchange.getResponseHeaders().set(
-                        "Content-Type", "text/csv; charset=UTF-8");
-                exchange.getResponseHeaders().set(
-                        "Content-Disposition",
-                        "attachment; filename=\"scores.csv\"");
-
-                exchange.sendResponseHeaders(200, content.length);
-
-                try (OutputStream output = exchange.getResponseBody()) {
-                    output.write(content);
-                } finally {
-                    exchange.close();
-                }
-            });
-
-            downloadServer.start();
+        public static String number(double value) {
+            return Double.isFinite(value) ? MarkMath.format(value) : "N/A";
         }
 
-        return "<a href='http://127.0.0.1:"
-                + downloadServer.getAddress().getPort()
-                + "/scores.csv'>Download scores.csv</a>";
+        private static String percent(double value) {
+            return Double.isFinite(value) ? number(value) + "%" : "N/A";
+        }
+
+        /** Each Javelit HTML component has its own shadow root. */
+        public static String styled(String content) {
+            return """
+                    <div><style>
+                        .pd { color:var(--jt-text-color,#172b45); font:inherit; line-height:1.5; }
+                        .pd-muted { color:#52677f; font-size:.9rem; font-weight:400; }
+                        .pd-footnote { color:#52677f; font-size:.78rem; }
+                        .pd-metrics {
+                            display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+                            gap:12px; margin:0 0 12px;
+                        }
+                        .pd-metric {
+                            border:1px solid #dce5ef; border-radius:12px; padding:16px;
+                            background:#f8fafc; min-width:0;
+                        }
+                        .pd-value {
+                            font-size:1.9rem; letter-spacing:-.04em; font-weight:750;
+                            color:#153f70; margin:.3rem 0;
+                        }
+                        @media(max-width:720px) {
+                            .pd-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+                        }
+                        @media(max-width:400px) {
+                            .pd-metrics { grid-template-columns:1fr; }
+                            .pd-value { font-size:1.6rem; }
+                        }
+                        @media(prefers-color-scheme:dark) {
+                            .pd { color:#e4edf8; }
+                            .pd-muted,.pd-footnote { color:#afbed0; }
+                            .pd-metric { background:#172437; border-color:#3a4b61; }
+                            .pd-value { color:#a2cbf7; }
+                        }
+                    </style>
+                    """ + content + "</div>";
+        }
     }
 }

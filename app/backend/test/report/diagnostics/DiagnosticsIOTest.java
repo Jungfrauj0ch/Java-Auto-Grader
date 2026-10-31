@@ -1,22 +1,12 @@
 package report.diagnostics;
 
+import java.util.*;
 import csv.CsvCodec;
-import java.io.IOException;
-import java.io.Reader;
-import java.io.Writer;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.*;
 import java.security.MessageDigest;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Map;
-import java.util.Properties;
 
 /** AI-assisted with Codex: exact evidence, honest summaries and adversarial saved-artifact checks. */
 public final class DiagnosticsIOTest {
@@ -64,11 +54,16 @@ public final class DiagnosticsIOTest {
         RunDiagnostics loaded = DiagnosticsIO.read(dir);
         check(loaded.equals(report), "all fields and original bounded evidence round trip");
         check(writes.get(writes.size() - 1).getFileName().toString().equals(DiagnosticsIO.METADATA_FILE), "manifest written last");
-        check(writes.size() == 6, "every CSV/text/evidence/metadata artifact observed");
+        check(writes.size() == 5, "every text/evidence/metadata artifact observed");
+        check(!Files.exists(dir.resolve(DiagnosticsIO.CSV_FILE)), "new reports do not generate diagnostics.csv");
         check(loaded.entries().get(2).evidence().get("stdout").length() > 65536, "diagnostic output bypasses grading 64KiB cap");
         check(loaded.entries().get(2).evidence().get("stderr").equals(report.entries().get(2).evidence().get("stderr")),
                 "large stdout never consumes stderr evidence");
-        List<List<String>> csv = CsvCodec.read(dir.resolve(DiagnosticsIO.CSV_FILE));
+        Properties metadata = new Properties();
+        try (Reader reader = Files.newBufferedReader(dir.resolve(DiagnosticsIO.METADATA_FILE), StandardCharsets.UTF_8)) {
+            metadata.load(reader);
+        }
+        List<List<String>> csv = CsvCodec.parse(metadata.getProperty("records"));
         check(csv.get(3).get(9).startsWith("'=1+1"), "formula-looking detail is spreadsheet guarded");
         check(csv.get(2).get(9).startsWith("''literal"), "original apostrophe gets a reversible guard");
         check(csv.get(1).get(9).startsWith("'  \t="), "leading whitespace formula is guarded");
@@ -120,11 +115,15 @@ public final class DiagnosticsIOTest {
         check(DiagnosticsIO.read(root.resolve("unavailable")).equals(unavailable), "legacy unavailable fields round trip without invented timestamps");
         check(!DiagnosticsFormatter.format(unavailable).contains("No warnings or errors"), "unavailable never described as clean");
         check(DiagnosticsFormatter.format(clean.withCoverage(RunDiagnostics.Coverage.PARTIAL)).contains("Evidence is partial"), "partial evidence explicit");
+        Path legacy = root.resolve("legacy-schema");
+        DiagnosticsIO.write(sample(), legacy);
+        makeLegacyReport(legacy);
+        check(DiagnosticsIO.read(legacy).equals(sample()), "older CSV-based diagnostic reports remain readable");
     }
 
     private static void missingAndCorrupt(Path root) throws Exception {
         int number = 0;
-        for (String file : List.of(DiagnosticsIO.CSV_FILE, DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE,
+        for (String file : List.of(DiagnosticsIO.TEXT_FILE, DiagnosticsIO.METADATA_FILE,
                 "evidence/000003-000003.txt")) {
             Path dir = root.resolve("missing-" + number++);
             DiagnosticsIO.write(sample(), dir);
@@ -136,7 +135,7 @@ public final class DiagnosticsIOTest {
         Files.writeString(bytes.resolve("evidence/000003-000003.txt"), "tampered");
         rejects(() -> DiagnosticsIO.read(bytes), "modified evidence bytes rejected");
         for (Map.Entry<String, String> edit : Map.of("schema.version", "99", "entry.count", "900", "finished.at", "not-an-instant",
-                "coverage", "UNKNOWN", "artifact.count", "2147483647").entrySet()) {
+                "coverage", "UNKNOWN", "artifact.count", "2147483647", "records.sha256", "invalid").entrySet()) {
             Path dir = root.resolve("meta-" + edit.getKey());
             DiagnosticsIO.write(sample(), dir);
             editMeta(dir, meta -> meta.setProperty(edit.getKey(), edit.getValue()));
@@ -153,7 +152,7 @@ public final class DiagnosticsIOTest {
         rejects(() -> DiagnosticsIO.read(summary), "summary mismatch rejected even with matching hash");
         Path bool = root.resolve("boolean");
         DiagnosticsIO.write(sample(), bool);
-        editCsv(bool, rows -> rows.get(3).set(15, "unknown"));
+        editRecords(bool, rows -> rows.get(3).set(15, "unknown"));
         rejects(() -> DiagnosticsIO.read(bool), "invalid boolean rejected instead of false");
     }
 
@@ -164,11 +163,11 @@ public final class DiagnosticsIOTest {
         rejects(() -> DiagnosticsIO.read(traversal), "manifest traversal rejected");
         Path swapped = root.resolve("swapped");
         DiagnosticsIO.write(sample(), swapped);
-        editCsv(swapped, rows -> rows.get(3).set(16, rows.get(3).get(16).replace("000003-000001", "000003-000002")));
+        editRecords(swapped, rows -> rows.get(3).set(16, rows.get(3).get(16).replace("000003-000001", "000003-000002")));
         rejects(() -> DiagnosticsIO.read(swapped), "channel/file reassignment rejected even with valid artifact hashes");
         Path omitted = root.resolve("unassociated");
         DiagnosticsIO.write(sample(), omitted);
-        editCsv(omitted, rows -> rows.get(3).set(16, ""));
+        editRecords(omitted, rows -> rows.get(3).set(16, ""));
         rejects(() -> DiagnosticsIO.read(omitted), "unassociated evidence rejected");
         Path extra = root.resolve("extra");
         DiagnosticsIO.write(sample(), extra);
@@ -191,9 +190,9 @@ public final class DiagnosticsIOTest {
     private static void writingFailures(Path root) throws Exception {
         Path existing = root.resolve("existing");
         DiagnosticsIO.write(sample(), existing);
-        byte[] before = Files.readAllBytes(existing.resolve(DiagnosticsIO.CSV_FILE));
+        byte[] before = Files.readAllBytes(existing.resolve(DiagnosticsIO.METADATA_FILE));
         rejects(() -> DiagnosticsIO.write(sample().withRunId("different"), existing), "writer refuses existing report");
-        check(Arrays.equals(before, Files.readAllBytes(existing.resolve(DiagnosticsIO.CSV_FILE))), "overwrite refusal preserves source bytes");
+        check(Arrays.equals(before, Files.readAllBytes(existing.resolve(DiagnosticsIO.METADATA_FILE))), "overwrite refusal preserves source bytes");
         IOException failure = new IOException("observer failure");
         Path partial = root.resolve("partial");
         try {
@@ -203,12 +202,53 @@ public final class DiagnosticsIOTest {
         rejects(() -> DiagnosticsIO.read(partial), "incomplete write has no readable manifest");
     }
 
-    private static void editCsv(Path directory, java.util.function.Consumer<List<List<String>>> edit) throws Exception {
+    private static void editRecords(Path directory, java.util.function.Consumer<List<List<String>>> edit) throws Exception {
+        Path file = directory.resolve(DiagnosticsIO.METADATA_FILE);
+        Properties metadata = new Properties();
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            metadata.load(reader);
+        }
         List<List<String>> rows = new ArrayList<>();
-        CsvCodec.read(directory.resolve(DiagnosticsIO.CSV_FILE)).forEach(row -> rows.add(new ArrayList<>(row)));
+        for (List<String> row : CsvCodec.parse(metadata.getProperty("records"))) {
+            rows.add(new ArrayList<>(row));
+        }
         edit.accept(rows);
-        Files.writeString(directory.resolve(DiagnosticsIO.CSV_FILE), String.join("\r\n", rows.stream().map(CsvCodec::row).toList()) + "\r\n");
-        rehash(directory, DiagnosticsIO.CSV_FILE);
+        List<String> lines = new ArrayList<>();
+        for (List<String> row : rows) {
+            lines.add(CsvCodec.row(row));
+        }
+        String records = String.join("\r\n", lines) + "\r\n";
+        metadata.setProperty("records", records);
+        metadata.setProperty("records.sha256", HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(records.getBytes(StandardCharsets.UTF_8))));
+        try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            metadata.store(writer, "Edited records fixture");
+        }
+    }
+
+    public static void makeLegacyReport(Path directory) throws IOException {
+        Path file = directory.resolve(DiagnosticsIO.METADATA_FILE);
+        Properties metadata = new Properties();
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            metadata.load(reader);
+        }
+        byte[] records = ((String) metadata.remove("records")).getBytes(StandardCharsets.UTF_8);
+        metadata.remove("records.sha256");
+        Files.write(directory.resolve(DiagnosticsIO.CSV_FILE), records);
+        int index = Integer.parseInt(metadata.getProperty("artifact.count")) + 1;
+        metadata.setProperty("schema.version", "1");
+        metadata.setProperty("artifact.count", Integer.toString(index));
+        metadata.setProperty("artifact." + index + ".path", DiagnosticsIO.CSV_FILE);
+        metadata.setProperty("artifact." + index + ".bytes", Integer.toString(records.length));
+        try {
+            metadata.setProperty("artifact." + index + ".sha256", HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(records)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new AssertionError(e);
+        }
+        try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            metadata.store(writer, "Legacy diagnostic fixture");
+        }
     }
 
     private static void rehash(Path directory, String relative) throws Exception {

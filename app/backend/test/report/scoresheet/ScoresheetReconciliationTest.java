@@ -1,19 +1,10 @@
 package report.scoresheet;
 
-import grading.GradeStatus;
-import grading.GradingRun;
-import grading.PartResult;
-import grading.QuestionResult;
-import grading.ResultStore;
-import grading.StudentResult;
+import java.util.*;
+import marking.*;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
 
 /** AI-assisted with Codex: independent reconciliation checks using synthetic identities and model fixtures. */
 public final class ScoresheetReconciliationTest {

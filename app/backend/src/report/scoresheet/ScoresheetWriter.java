@@ -1,20 +1,16 @@
 package report.scoresheet;
 
+import java.util.*;
 import csv.CsvCodec;
-import java.io.BufferedWriter;
-import java.io.IOException;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.List;
+import java.nio.file.*;
 
-/** Publishes a completed CSV without writing through template or saved-run paths. */
+/* Publishes a completed CSV without writing through template or saved-run paths. */
 final class ScoresheetWriter {
     private ScoresheetWriter() { }
 
-    // AI-assisted with Codex: validate first, stage beside the destination, then publish the complete file.
+    // Validate first, stage beside the destination, then publish the complete file.
     static void write(ExportPreview preview, Path destination, List<Path> protectedDirectories,
             boolean replaceExisting) throws IOException {
         if (!preview.canExport()) {
@@ -53,13 +49,13 @@ final class ScoresheetWriter {
 
     private static void validateDestination(ExportPreview preview, Path target, List<Path> protectedDirectories,
             boolean replaceExisting) throws IOException {
-        Path resolved = canonical(target);
-        if (resolved.equals(canonical(preview.source()))
+        Path resolved = resolveRealPath(target);
+        if (resolved.equals(resolveRealPath(preview.source()))
                 || (Files.exists(target) && Files.exists(preview.source()) && Files.isSameFile(target, preview.source()))) {
             throw new IOException("The destination must not overwrite the scoresheet template");
         }
         for (Path directory : protectedDirectories) {
-            if (resolved.startsWith(canonical(directory))) {
+            if (resolved.startsWith(resolveRealPath(directory))) {
                 throw new IOException("The destination must be outside saved-run storage: " + directory);
             }
         }
@@ -71,8 +67,8 @@ final class ScoresheetWriter {
         }
     }
 
-    /** Resolve existing ancestors so a missing child below a directory link is still protected. */
-    private static Path canonical(Path path) throws IOException {
+    /* Resolve existing ancestors so a missing child below a directory link is still protected. */
+    private static Path resolveRealPath(Path path) throws IOException {
         Path absolute = path.toAbsolutePath().normalize();
         Path ancestor = absolute;
         while (!Files.exists(ancestor)) {

@@ -1,24 +1,23 @@
 package validation;
 
-import model.AnomalyType;
-import model.Submission;
+import java.util.*;
+import filesystem.FileTree;
+import model.*;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
+import java.nio.file.*;
+import java.util.regex.*;
 
 public class HeaderFixer {
 
+    /** Username given to a submission whose headers have no name or email to identify the student. */
+    static final String UNKNOWN_USERNAME = "unknown";
+
     private static final Pattern EMAIL = Pattern.compile("[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+");
     private static final Pattern NAME_PART = Pattern.compile("[a-z]+");
+    // "Email: amy.tan.2025@smu.edu.sg" or "Email ID: amy.tan.2025"; the capture stops before any '@'
+    private static final Pattern EMAIL_LINE = Pattern.compile("email(?:[ \\t]*id)?[ \\t]*:[ \\t]*([\\w.+-]+)");
 
     private final Map<String, List<String>> expectedFiles;
     private final String emailDomain;
@@ -42,9 +41,43 @@ public class HeaderFixer {
         }
     }
 
+    /**
+     * The part before '@' of the first email written in a Java file header under {@code dir},
+     * checking the expected question files before any other Java file.
+     */
+    public Optional<String> findEmailUsername(Path dir) throws IOException {
+        Set<String> expectedNames = new HashSet<>();
+        for (List<String> files : expectedFiles.values()) {
+            expectedNames.addAll(files);
+        }
+        List<Path> expectedJava = new ArrayList<>();
+        List<Path> otherJava = new ArrayList<>();
+        for (Path path : FileTree.walk(dir)) {
+            String name = path.getFileName().toString();
+            if (Files.isRegularFile(path) && name.endsWith(".java")) {
+                (expectedNames.contains(name) ? expectedJava : otherJava).add(path);
+            }
+        }
+        expectedJava.addAll(otherJava);
+        for (Path file : expectedJava) {
+            String head = firstLines(Files.readString(file, StandardCharsets.ISO_8859_1)).toLowerCase(Locale.ROOT);
+            Matcher email = EMAIL.matcher(head);
+            if (email.find()) {
+                return Optional.of(email.group().substring(0, email.group().indexOf('@')));
+            }
+            Matcher emailLine = EMAIL_LINE.matcher(head);
+            if (emailLine.find()) {
+                return Optional.of(emailLine.group(1));
+            }
+        }
+        return Optional.empty();
+    }
+
     private void checkFile(Path file, String label, Submission submission) throws IOException {
         byte[] original = Files.readAllBytes(file);
-        String head = firstLines(new String(original, StandardCharsets.ISO_8859_1)).toLowerCase(Locale.ROOT);
+        String originalHeader = firstLines(new String(original, StandardCharsets.UTF_8));
+        readStudentDetails(originalHeader, submission);
+        String head = originalHeader.toLowerCase(Locale.ROOT);
         String username = submission.getUsername().toLowerCase(Locale.ROOT);
 
         if (head.contains(username) || containsAllNameParts(head, username)) {
@@ -62,8 +95,57 @@ public class HeaderFixer {
         submission.addAnomaly(AnomalyType.MISSING_HEADER, label, true);
     }
 
+    /* Reads actual comment fields before a missing header is filled in. */
+    private static void readStudentDetails(String header, Submission submission) {
+        if (header.contains("[Header auto-inserted by Auto Grading System:")) {
+            return;
+        }
+        boolean blockComment = false;
+        for (String line : header.split("\\R")) {
+            String text = line.trim();
+            if (text.startsWith("/*")) {
+                blockComment = true;
+                text = text.substring(2).trim();
+            } else if (text.startsWith("//")) {
+                text = text.substring(2).trim();
+            } else if (!blockComment) {
+                continue;
+            }
+            int end = text.indexOf("*/");
+            if (end >= 0) {
+                blockComment = false;
+                text = text.substring(0, end).trim();
+            }
+            if (text.startsWith("*")) {
+                text = text.substring(1).trim();
+            }
+            int colon = text.indexOf(':');
+            if (colon < 0) {
+                continue;
+            }
+            String label = text.substring(0, colon).trim();
+            String value = text.substring(colon + 1).trim();
+            if (label.equalsIgnoreCase("Name") && submission.getStudentName().isBlank()) {
+                submission.setStudentName(value);
+            }
+            if ((label.equalsIgnoreCase("Email") || label.equalsIgnoreCase("Email ID"))
+                    && submission.getStudentEmail().isBlank()) {
+                submission.setStudentEmail(value);
+            }
+        }
+    }
+
     private String firstLines(String content) {
-        return content.lines().limit(scanLines).collect(Collectors.joining("\n"));
+        String[] lines = content.split("\\r\\n|\\r|\\n", -1);
+        int count = lines.length;
+        if (lines[count - 1].isEmpty()) {
+            count--;
+        }
+        StringJoiner head = new StringJoiner("\n");
+        for (int i = 0; i < Math.min(scanLines, count); i++) {
+            head.add(lines[i]);
+        }
+        return head.toString();
     }
 
     private static boolean containsAllNameParts(String head, String username) {
@@ -81,7 +163,7 @@ public class HeaderFixer {
     private String buildHeader(String username) {
         return "/*\n"
                 + " * Name: " + username + "\n"
-                + " * Email: " + username + "@" + emailDomain + "\n"
+                + " * Email: " + (username.equals(UNKNOWN_USERNAME) ? username : username + "@" + emailDomain) + "\n"
                 + " * [Header auto-inserted by Auto Grading System: original file had none]\n"
                 + " */\n";
     }

@@ -1,6 +1,6 @@
 package model;
 
-/**
+/*
  * Bounded output and process facts for one compiler or tester invocation.
  * Exit code -1 means no normal exit code was available (for example after cancellation or timeout).
  * The strings retain their original channels and are independent of grading's display-output cap.
@@ -15,7 +15,7 @@ public record ProcessEvidence(String phase, String outcome, int exitCode, long d
     public static final String FAILED = "FAILED";
     public static final String NOT_STARTED = "NOT_STARTED";
 
-    // AI-assisted with Codex: validate phase identity and retain immutable, null-safe process evidence.
+    // Validate phase identity and retain immutable, null-safe process evidence.
     public ProcessEvidence {
         if (!COMPILATION.equals(phase) && !EXECUTION.equals(phase)) {
             throw new IllegalArgumentException("Process evidence phase must be COMPILATION or EXECUTION: " + phase);
@@ -31,7 +31,7 @@ public record ProcessEvidence(String phase, String outcome, int exitCode, long d
         stderr = stderr == null ? "" : stderr;
     }
 
-    /** A completed runner result; interrupted or unstarted phases must supply their explicit outcome. */
+    /* A completed runner result; interrupted or unstarted phases must supply their explicit outcome. */
     public ProcessEvidence(String phase, int exitCode, long durationMillis, boolean timedOut,
             boolean outputTruncated, String stdout, String stderr) {
         this(phase, timedOut ? TIMEOUT : exitCode == 0 ? COMPLETED : FAILED,

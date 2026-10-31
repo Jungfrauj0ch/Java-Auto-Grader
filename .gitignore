@@ -3,9 +3,16 @@ app/backend/classes/
 sources.txt
 test-sources.txt
 
-# Everything the grader writes while running (arranged submissions, reports, saved runs)
+# Everything the app and tests write while running (uploads, saved runs, reports, test classes)
 output/
 *.class
+
+# Javelit's own build cache, created when run.bat / run.sh starts the app
+target/
+
+# Old build output from earlier layouts
+classes/
+out/
 
 # OS / editor clutter
 .DS_Store

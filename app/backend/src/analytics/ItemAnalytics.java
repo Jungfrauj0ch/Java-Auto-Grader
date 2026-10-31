@@ -1,25 +1,24 @@
 package analytics;
 
-import java.util.List;
-import java.util.Map;
 
-import grading.GradeStatus;
+import java.util.*;
+import marking.GradeStatus;
 
-/**
+/*
  * Class performance on one question or sub-question.
  *
- * @param name           Q1, or Q1a for a sub-question
- * @param question       question the item belongs to (same as name for a question)
- * @param isPart         true for a sub-question
- * @param maxMarks       marks available
- * @param stats          distribution of marks awarded
- * @param facility       mean mark / max mark, 0..1 (classical difficulty index: higher is easier)
- * @param discrimination upper-27% facility minus lower-27% facility, -1..1: how well
+ * name: Q1, or Q1a for a sub-question
+ * question: question the item belongs to (same as name for a question)
+ * isPart: true for a sub-question
+ * maxMarks: marks available
+ * stats: distribution of marks awarded
+ * facility: mean mark / max mark, 0..1 (classical difficulty index: higher is easier)
+ * discrimination: upper-27% facility minus lower-27% facility, -1..1: how well
  *                       the item separates strong students from weak ones (NaN under 2 students)
- * @param fullMarksRate  fraction of students with full marks
- * @param zeroRate       fraction of students with zero
- * @param statusCounts   how many sub-questions ended in each grade status (pooled over parts for a question)
- * @param testCases      per-test-case pass rates (pooled over parts for a question)
+ * fullMarksRate: fraction of students with full marks
+ * zeroRate: fraction of students with zero
+ * statusCounts: how many sub-questions ended in each grade status (pooled over parts for a question)
+ * testCases: per-test-case pass rates (pooled over parts for a question)
  */
 public record ItemAnalytics(
         String name,

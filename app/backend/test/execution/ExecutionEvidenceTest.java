@@ -1,21 +1,15 @@
 package execution;
 
+import java.util.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
 
-import model.ExecutionStatus;
-import model.ProcessEvidence;
+import model.*;
 
-/** AI-assisted with Codex: diagnostic evidence stays complete within runner caps and separate from grades. */
+/** AI-assisted with Codex: diagnostic evidence stays complete and separate from grades. */
 public final class ExecutionEvidenceTest {
     private static int checks;
 
@@ -74,7 +68,7 @@ public final class ExecutionEvidenceTest {
         writeTester(tester, "java.util.List raw = new java.util.ArrayList(); raw.add(\"note\");"
                 + "System.out.print(\"1.0\");");
         List<ProcessEvidence> observed = new ArrayList<>();
-        var result = executor(200_000).execute("student", question, tester, observed::add);
+        var result = executor().execute("student", question, tester, observed::add);
         check(result.status() == ExecutionStatus.COMPLETED && result.stdout().equals("1.0"),
                 "successful grading-facing result is unchanged");
         check(result.compilerOutput().isEmpty(), "successful compiler output does not alter grading-facing fields");
@@ -98,7 +92,7 @@ public final class ExecutionEvidenceTest {
     private static void compilationFailure(Path question, Path tester) throws Exception {
         writeTester(tester, "missingMethod();");
         List<ProcessEvidence> observed = new ArrayList<>();
-        var result = executor(200_000).execute("student", question, tester, observed::add);
+        var result = executor().execute("student", question, tester, observed::add);
         check(result.status() == ExecutionStatus.COMPILE_ERROR && result.exitCode() == -1,
                 "aggregate compile-error status and historical exit sentinel are unchanged");
         check(observed.size() == 1 && observed.equals(result.evidence()), "compile failure records no tester phase");
@@ -110,16 +104,14 @@ public final class ExecutionEvidenceTest {
                 "compiler diagnostics retain the stderr channel");
         check(!result.compilerOutput().contains("autograder-") && compilation.stderr().contains("autograder-"),
                 "grading diagnostic path shortening does not rewrite raw process evidence");
-        var capped = executor(80).execute("student", question, tester);
-        check(capped.evidence().get(0).outputTruncated(), "compiler output truncation is retained as structured evidence");
-        check(capped.evidence().get(0).stderr().getBytes(StandardCharsets.UTF_8).length <= 80,
-                "compiler evidence obeys the existing runner output cap");
+        check(!compilation.outputTruncated() && compilation.stderr().strip().endsWith("1 error"),
+                "compiler evidence includes the complete error diagnostic");
     }
 
     private static void separateRuntimeOutput(Path question, Path tester) throws Exception {
         writeTester(tester, "System.out.print(\"x\".repeat(80000)); System.out.flush();"
                 + "System.err.println(\"error-after-long-stdout\"); throw new IllegalStateException(\"crash-detail\");");
-        var result = executor(200_000).execute("student", question, tester);
+        var result = executor().execute("student", question, tester);
         ProcessEvidence execution = result.evidence().get(1);
         check(result.status() == ExecutionStatus.RUNTIME_ERROR && execution.exitCode() != 0,
                 "runtime failure still produces the expected grading-facing status");
@@ -128,17 +120,15 @@ public final class ExecutionEvidenceTest {
         check(execution.stderr().contains("error-after-long-stdout") && execution.stderr().contains("crash-detail"),
                 "long stdout cannot hide crash stderr in phase evidence");
         check(!execution.outputTruncated(), "uncapped evidence does not claim truncation");
-        var capped = executor(1024).execute("student", question, tester);
-        ProcessEvidence limited = capped.evidence().get(1);
-        check(limited.outputTruncated() && capped.outputTruncated(), "runtime cap is reflected in both contracts");
-        check(limited.stdout().length() == 1024 && limited.stderr().contains("crash-detail"),
-                "stdout cap does not consume stderr's independent allowance");
+        check(!result.outputTruncated() && result.stdout().equals(execution.stdout())
+                        && result.stderr().equals(execution.stderr()),
+                "grading result and phase evidence retain the same complete runtime output");
     }
 
     private static void timeouts(Path question, Path tester) throws Exception {
         writeTester(tester, "System.out.println(\"Passed\"); System.out.flush();"
                 + "System.err.println(\"partial-error\"); System.err.flush(); Thread.sleep(60000);");
-        var result = new ProcessTestExecutor(Duration.ofSeconds(1), Duration.ofSeconds(30), 4096)
+        var result = new ProcessTestExecutor(Duration.ofSeconds(1), Duration.ofSeconds(30))
                 .execute("student", question, tester);
         ProcessEvidence execution = result.evidence().get(1);
         check(result.status() == ExecutionStatus.TIMEOUT && execution.outcome().equals(ProcessEvidence.TIMEOUT),
@@ -147,7 +137,7 @@ public final class ExecutionEvidenceTest {
                 "tester timeout keeps its process facts");
         check(execution.stdout().contains("Passed") && execution.stderr().contains("partial-error"),
                 "timed-out tester preserves both partial channels");
-        var compileTimeout = new ProcessTestExecutor(Duration.ofSeconds(1), Duration.ofNanos(1), 4096)
+        var compileTimeout = new ProcessTestExecutor(Duration.ofSeconds(1), Duration.ofNanos(1))
                 .execute("student", question, tester);
         check(compileTimeout.evidence().size() == 1, "compilation timeout never produces tester evidence");
         ProcessEvidence compilation = compileTimeout.evidence().get(0);
@@ -171,7 +161,7 @@ public final class ExecutionEvidenceTest {
         IllegalStateException observerFailure = new IllegalStateException("observer test failure");
         Thread worker = new Thread(() -> {
             try {
-                new ProcessTestExecutor(Duration.ofSeconds(45), Duration.ofSeconds(30), 4096)
+                new ProcessTestExecutor(Duration.ofSeconds(45), Duration.ofSeconds(30))
                         .execute("student", question, tester, evidence -> {
                             observed.add(evidence);
                             if (evidence.phase().equals(ProcessEvidence.EXECUTION)) { throw observerFailure; }
@@ -212,7 +202,7 @@ public final class ExecutionEvidenceTest {
         List<ExecutionResult> observed = new ArrayList<>();
         IllegalArgumentException observerFailure = new IllegalArgumentException("observer failure");
         try {
-            new ProcessRunner(Duration.ofSeconds(1), 4096).run(
+            new ProcessRunner(Duration.ofSeconds(1)).run(
                     List.of(root.resolve("absent-executable").toString()), root, (outcome, evidence) -> {
                         outcomes.add(outcome);
                         observed.add(evidence);
@@ -229,8 +219,8 @@ public final class ExecutionEvidenceTest {
                 "failed launch does not claim a timeout or normal exit");
     }
 
-    private static ProcessTestExecutor executor(int outputCap) {
-        return new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofSeconds(30), outputCap);
+    private static ProcessTestExecutor executor() {
+        return new ProcessTestExecutor(Duration.ofSeconds(3), Duration.ofSeconds(30));
     }
 
     private static void writeTester(Path tester, String body) throws Exception {

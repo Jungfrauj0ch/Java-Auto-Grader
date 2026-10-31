@@ -1,30 +1,21 @@
 package execution;
 
-import java.io.File;
-import java.io.IOException;
+import java.util.*;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.*;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
+import java.util.regex.*;
 
 import filesystem.FileTree;
-import model.ExecutionResult;
-import model.ExecutionStatus;
-import model.ProcessEvidence;
+import model.*;
 
-/**
+/*
  * Adapts the execution module to the grading engine's result contract. Each
- * tester is compiled and run through ProcessRunner in an isolated scratch folder.
+ * tester is compiled and run through ProcessRunner in an isolated scratch
+ * folder.
  * javac pulls in only the student classes referenced by that tester.
  */
 public class ProcessTestExecutor implements TestExecutor {
@@ -32,133 +23,142 @@ public class ProcessTestExecutor implements TestExecutor {
     private final ProcessRunner compileRunner;
     private final ProcessRunner testRunner;
     private final Duration compileTimeout;
-    private final String maxHeap;
 
-    public ProcessTestExecutor(Duration runTimeout, Duration compileTimeout, int maxOutputBytes) {
-        this(runTimeout, compileTimeout, maxOutputBytes, "256m");
-    }
-
-    // AI-assisted with Codex: share teammate ProcessRunner while preserving the P5 result contract.
-    public ProcessTestExecutor(Duration runTimeout, Duration compileTimeout,
-            int maxOutputBytes, String maxHeap) {
-        this.compileRunner = new ProcessRunner(compileTimeout, maxOutputBytes);
-        this.testRunner = new ProcessRunner(runTimeout, maxOutputBytes);
+    public ProcessTestExecutor(Duration runTimeout, Duration compileTimeout) {
+        this.compileRunner = new ProcessRunner(compileTimeout);
+        this.testRunner = new ProcessRunner(runTimeout);
         this.compileTimeout = compileTimeout;
-        this.maxHeap = JavaHeapSize.validate(maxHeap);
     }
 
     @Override
-    public ExecutionResult execute(String username, Path questionDir, Path testerFile) {
+    public model.ExecutionResult execute(String username, Path questionDir, Path testerFile) {
         return execute(username, questionDir, testerFile, evidence -> { });
     }
 
-    // AI-assisted with Codex: phase observers also receive evidence before cancellation/failure is propagated.
+    // Observe each process before failures or cancellation propagate to the controller.
     @Override
-    public ExecutionResult execute(String username, Path questionDir, Path testerFile,
+    public model.ExecutionResult execute(String username, Path questionDir, Path testerFile,
             Consumer<ProcessEvidence> observer) {
         Objects.requireNonNull(observer, "observer");
         checkCancellation();
         String testerName = testerFile.getFileName().toString().replaceFirst("\\.java$", "");
         long start = System.nanoTime();
         if (questionDir == null || !Files.isDirectory(questionDir)) {
-            return ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
+            return model.ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
                     "Question folder not found: " + (questionDir == null ? "?" : questionDir.getFileName()));
         }
 
-        Path sandbox = null;
+        Path workingDirectory = null;
         List<ProcessEvidence> evidence = new ArrayList<>();
         try {
             String required = requiredSource(testerFile);
             if (required != null && !Files.isRegularFile(questionDir.resolve(required + ".java"))) {
-                return ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
+                return model.ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
                         required + ".java not found in " + questionDir.getFileName());
             }
-            sandbox = Files.createTempDirectory("autograder-");
-            prepareSandbox(questionDir, testerFile, sandbox);
+            workingDirectory = Files.createTempDirectory("autograder-");
+            prepareWorkingDirectory(questionDir, testerFile, workingDirectory);
             checkCancellation();
-            execution.ExecutionResult compilation = compile(sandbox, sandbox.resolve(testerFile.getFileName()),
-                    evidence, observer);
+            execution.ExecutionResult compilation = compile(workingDirectory,
+                    workingDirectory.resolve(testerFile.getFileName()), evidence, observer);
             if (!compilation.succeeded()) {
-                String diagnostics = compilation.stdout() + compilation.stderr();
-                if (compilation.timedOut()) {
-                    diagnostics = "javac did not finish within " + compileTimeout.toMillis()
-                            + "ms\n" + diagnostics;
-                }
-                return new ExecutionResult(username, testerName, ExecutionStatus.COMPILE_ERROR, -1,
-                        "", "", withoutSandboxPath(diagnostics, sandbox), elapsed(start),
-                        compilation.outputTruncated(), evidence);
+                return compilationFailure(username, testerName, workingDirectory, start, compilation, evidence);
             }
-            return run(username, testerName, sandbox, start, evidence, observer);
+            return run(username, testerName, workingDirectory, start, evidence, observer);
         } catch (IOException e) {
             checkCancellation();
-            return new ExecutionResult(username, testerName, ExecutionStatus.RUNTIME_ERROR, -1,
+            return new model.ExecutionResult(username, testerName, ExecutionStatus.RUNTIME_ERROR, -1,
                     "", "Could not run tester: " + e.getMessage(), "", elapsed(start), false, evidence);
         } finally {
-            deleteQuietly(sandbox);
+            deleteQuietly(workingDirectory);
         }
     }
 
-    /** The student class the tester extends, e.g. Q1a for Q1aTester extends Q1a. */
+    private model.ExecutionResult compilationFailure(String username, String testerName, Path workingDirectory,
+            long start,
+            execution.ExecutionResult compilation, List<ProcessEvidence> evidence) {
+        String diagnostics = compilation.stdout() + compilation.stderr();
+        if (compilation.timedOut()) {
+            diagnostics = "javac did not finish within " + compileTimeout.toMillis()
+                    + "ms\n" + diagnostics;
+        }
+        return new model.ExecutionResult(username, testerName, ExecutionStatus.COMPILE_ERROR, -1,
+                "", "", stripWorkingDirectory(diagnostics, workingDirectory), elapsed(start),
+                compilation.outputTruncated(), evidence);
+    }
+
+    /* The student class the tester extends, e.g. Q1a for Q1aTester extends Q1a. */
     private static String requiredSource(Path testerFile) throws IOException {
         Matcher m = SUPERCLASS.matcher(Files.readString(testerFile, StandardCharsets.UTF_8));
         return m.find() ? m.group(1) : null;
     }
 
-    private static void prepareSandbox(Path questionDir, Path testerFile, Path sandbox) throws IOException {
-        try (Stream<Path> files = Files.list(questionDir)) {
-            for (Path file : files.filter(Files::isRegularFile).toList()) {
-                checkCancellation();
-                Files.copy(file, sandbox.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+    private static void prepareWorkingDirectory(Path questionDir, Path testerFile, Path workingDirectory)
+            throws IOException {
+        for (Path file : FileTree.list(questionDir)) {
+            if (!Files.isRegularFile(file)) {
+                continue;
+            }
+            checkCancellation();
+            Files.copy(file, workingDirectory.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        }
+        // Stale .class files the student compiled themselves must not shadow their
+        // source.
+        for (Path file : FileTree.list(workingDirectory)) {
+            if (!file.getFileName().toString().endsWith(".class")) {
+                continue;
+            }
+            String base = file.getFileName().toString().replaceFirst("(\\$.*)?\\.class$", "");
+            if (Files.exists(workingDirectory.resolve(base + ".java"))) {
+                Files.delete(file);
             }
         }
-        // Stale .class files the student compiled themselves must not shadow their source.
-        try (Stream<Path> files = Files.list(sandbox)) {
-            for (Path classFile : files.filter(f -> f.toString().endsWith(".class")).toList()) {
-                String base = classFile.getFileName().toString().replaceFirst("(\\$.*)?\\.class$", "");
-                if (Files.exists(sandbox.resolve(base + ".java"))) {
-                    Files.delete(classFile);
-                }
-            }
-        }
-        Files.copy(testerFile, sandbox.resolve(testerFile.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(testerFile, workingDirectory.resolve(testerFile.getFileName()), StandardCopyOption.REPLACE_EXISTING);
     }
 
-    // AI-assisted with Codex: external javac makes the compilation timeout enforceable.
-    private execution.ExecutionResult compile(Path sandbox, Path tester,
+    private execution.ExecutionResult compile(Path workingDirectory, Path tester,
             List<ProcessEvidence> evidence, Consumer<ProcessEvidence> observer) {
         List<String> command = new ArrayList<>(List.of(
                 javaTool("javac"),
-                "-d", sandbox.toString(),
-                "-cp", sandbox.toString(),
-                "-sourcepath", sandbox.toString(),
+                "-d", workingDirectory.toString(),
+                "-cp", workingDirectory.toString(),
+                "-sourcepath", workingDirectory.toString(),
                 "-encoding", "UTF-8",
                 "-proc:none", "-nowarn", "-Xlint:none"));
         command.add(tester.toString());
-        return compileRunner.run(command, sandbox,
+        return compileRunner.run(command, workingDirectory,
                 (outcome, result) -> observe(ProcessEvidence.COMPILATION, outcome, result, evidence, observer));
     }
 
-    /** Diagnostics name files relative to the question folder instead of the scratch directory. */
-    private static String withoutSandboxPath(String diagnostics, Path sandbox) {
-        return diagnostics.replace(sandbox.toString() + File.separator, "").trim();
+    /*
+     * Diagnostics name files relative to the question folder instead of the scratch
+     * directory.
+     */
+    private static String stripWorkingDirectory(String diagnostics, Path workingDirectory) {
+        return diagnostics.replace(workingDirectory.toString() + File.separator, "").trim();
     }
 
-    private ExecutionResult run(String username, String testerName, Path sandbox, long start,
+    private model.ExecutionResult run(String username, String testerName, Path workingDirectory, long start,
             List<ProcessEvidence> evidence, Consumer<ProcessEvidence> observer) {
         List<String> command = List.of(
-                javaTool("java"), "-Xmx" + maxHeap,
+                javaTool("java"),
                 "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8",
                 "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
-                "-cp", sandbox.toString(), testerName);
-        execution.ExecutionResult result = testRunner.run(command, sandbox,
+                "-cp", workingDirectory.toString(), testerName);
+        execution.ExecutionResult result = testRunner.run(command, workingDirectory,
                 (outcome, captured) -> observe(ProcessEvidence.EXECUTION, outcome, captured, evidence, observer));
-        ExecutionStatus status = result.timedOut() ? ExecutionStatus.TIMEOUT
-                : result.succeeded() ? ExecutionStatus.COMPLETED : ExecutionStatus.RUNTIME_ERROR;
-        return new ExecutionResult(username, testerName, status, result.exitCode(),
+        ExecutionStatus status;
+        if (result.timedOut()) {
+            status = ExecutionStatus.TIMEOUT;
+        } else if (result.succeeded()) {
+            status = ExecutionStatus.COMPLETED;
+        } else {
+            status = ExecutionStatus.RUNTIME_ERROR;
+        }
+        return new model.ExecutionResult(username, testerName, status, result.exitCode(),
                 result.stdout(), result.stderr(), "", elapsed(start), result.outputTruncated(), evidence);
     }
 
-    // AI-assisted with Codex: retain exact runner facts without changing grading-facing result fields.
     private static void observe(String phase, String outcome, execution.ExecutionResult result,
             List<ProcessEvidence> evidence, Consumer<ProcessEvidence> observer) {
         ProcessEvidence captured = new ProcessEvidence(phase, outcome, result.exitCode(), result.durationMs(),
@@ -187,7 +187,8 @@ public class ProcessTestExecutor implements TestExecutor {
         if (dir == null) {
             return;
         }
-        // Cleanup still runs on cancellation; preserve the caller's interrupt after releasing files.
+        // Cleanup still runs on cancellation; preserve the caller's interrupt after
+        // releasing files.
         boolean interrupted = Thread.interrupted();
         try {
             for (int attempt = 0; attempt < 3 && Files.exists(dir); attempt++) {

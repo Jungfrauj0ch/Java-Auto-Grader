@@ -1,110 +1,171 @@
 # Java Auto-Grader
 
-Grades a batch of student Java submissions against the course tester files. It
-unzips and tidies each submission, compiles and runs every tester with a time
-limit, turns the results into marks, and reports class analytics. It runs from
-the command line or a desktop GUI.
+Grades a batch of student Java submissions against the course tester files. It unzips and
+tidies each submission, compiles and runs every tester with a time limit, turns the results
+into marks, and shows how the class did. Everything happens in one browser app built with
+[Javelit](https://javelit.io): upload two folders, run the batch, then review the performance
+dashboard, the score report, code similarity and optional AI feedback.
+
+AI generation uses Groq. Grading never needs it; to try the AI review, create a free API key
+in the [Groq Console](https://console.groq.com/keys), set it as the `GROQ_API_KEY` environment
+variable, and start the app again. The free tier allows only a few reviews, so each teammate
+should use their own key. See [AI setup, usage and verification](docs/AI_ASSISTANCE.md) and
+the [professor's Groq evaluation walkthrough](docs/GROQ_EVALUATION.md).
+
+## Quick start
+
+Needs a JDK 21 or newer, with `java` and `javac` on the PATH. Run from the project folder:
+
+|                         | Windows       | macOS / Linux  |
+| ----------------------- | ------------- | -------------- |
+| Compile and start the app | `run.bat`     | `./run.sh`     |
+| Compile only            | `compile.bat` | `./compile.sh` |
+
+`run` compiles the backend first, then starts the app and prints its address, normally
+<http://localhost:8080>. Press Ctrl+C in the terminal to stop it. Sample inputs to try are in
+`data/student-submission` (seven student ZIPs) and `data/Tester-Files`.
+
+These two launchers are the whole program. Developer tools (the test runner and the
+submission packager) live in `tools/`. After editing backend code in `app/backend/src`, stop
+the app with Ctrl+C and start it again with `run`: reloading the page only reloads the
+frontend, while the launcher rebuilds the backend. If a new helper method reports
+`cannot find symbol`, restart through the launcher.
+
+## Using the app
+
+The sidebar has two pages:
+
+- **Run grading** (home): choose the folders under **Step 1: Student submissions** and
+  **Step 2: Tester files**, leave **Check plagiarism** on or off, then click
+  **Run Batch Grading**. The button becomes available once both folders are chosen, and each
+  step folds away once its folder is selected. If the selected folder holds more than one copy
+  of the same student's submission, the page says so (suggesting the original ZIP subfolder when
+  that is the likely fix) and grading stays disabled until the selection is corrected. Grading runs in the background with a progress
+  bar that counts the students as they are graded; **Cancel grading** stops the batch. When it
+  finishes, the batch's results appear below.
+- **Past gradings**: reopen any earlier run. Its banner says the marks are historical;
+  opening a run never grades it again.
+
+A run's results have four tabs:
+
+| Tab | What it shows |
+| --- | --- |
+| **Performance dashboard** | Summary cards and class-level charts for the run (see below) |
+| **Score Report** | The marks table with flags coloured by severity and a class summary, the `scores.csv` and `arrangement-report.csv` downloads, the optional course scoresheet export and the backend log |
+| **Code similarity** | Pairs of students whose code reached the similarity threshold, with a side-by-side HTML report |
+| **AI review** | Optional AI feedback for one student, a class review or extra test ideas; see [docs/AI_ASSISTANCE.md](docs/AI_ASSISTANCE.md) |
+
+Uploads stay selected when you switch pages; removing one disables grading until both folders
+are chosen again. There is no deadline for the whole batch, but every compile and every tester
+run has its own time limit. A batch is not recovered after a crash.
+
+### Performance dashboard
+
+The first results tab reads the complete saved run without running student code again. The
+summary cards show the class average (with the median), the **Minimum score**, the
+**Maximum score**, and how many students **Meet benchmark** as "x out of y". Three class-level
+charts show the **score distribution** as a line graph, the **students who scored full marks**
+on each question, and the **question averages**; hover over a chart to inspect its values.
+Missing question data is explained instead of showing misleading empty charts.
+
+Final scores include question weights and penalties; question scores are shown before the final
+penalty deduction. The benchmark is `analytics.pass.percent` (50% by default) and is shown
+separately from review flags. Students with no available marks are left out of the score
+statistics and are not counted as earning full marks. Question averages are the mean share of
+the available marks earned, before penalties: for example, 10/10, 5/10 and 0/10 give 50%.
+
+### `scores.csv`
+
+New `scores.csv` files begin with course identity columns (`OrgDefinedId`, `Username`,
+`Last Name`, `First Name`, `Email`) and `Calculated Final Grade Numerator` / `Denominator`,
+followed by part and question marks, penalties, status and review flags. Usernames have a
+leading `#` and lose any academic-year upload prefix. Header names and email IDs are read
+from the submission before missing headers are repaired; missing names are derived from the
+account name and emails use the configured `email.domain`. `OrgDefinedId` is a stable
+application-generated UUID, not a school-issued ID. No student sections are assumed: the
+supplied project materials contain none.
+
+Downloads stream the saved file from disk; on-screen previews stop at 2 MiB and larger reports
+show a download notice instead. A legacy `section` column is left out of downloads, while the
+saved file stays untouched. Download links expire after 30 minutes and can be refreshed. The
+**Backend output** preview hides workspace and saved-file location notices; the full log stays
+unchanged on disk.
+
+### Optional course scoresheet export
+
+Open **Optional: export using an existing course scoresheet** in **Score Report** (or on
+**Run grading** before the first batch), upload the course template (one CSV, up to 2 MiB), then
+click **Fill course scoresheet for selected run**. A template uploaded before grading is filled
+automatically when the batch finishes. Filling a template never runs student code again; the
+template and the saved marks stay unchanged. See [Course scoresheet export](#course-scoresheet-export)
+for the rules.
+
+### Code similarity
+
+With **Check plagiarism** on, the arranged submissions are compared after grading using
+token fingerprints; no AI key is needed. The HTML report shows matched regions side by side
+and `pairs.csv` lists the compared pairs. Tester files and the configured starter code are
+excluded. Similarity is evidence for an instructor to review, not a plagiarism verdict, and it
+never changes marks. The `plagiarism.*` settings control the threshold (60% by default), the
+minimum student-written tokens (50) and the fingerprint size; reports go to `output/plagiarism`.
 
 ## Modules
 
-| #   | Module                                   | Owner        | Package(s)                         | State on this branch                                                |
-| --- | ---------------------------------------- | ------------ | ---------------------------------- | ------------------------------------------------------------------- |
-| 1   | Submission / ZIP processor               | Nhat Quang   | `loader`, `validation` (arranging) | from `feat/sm-testing`                                              |
-| 2   | Validator + autocorrection               | Ashley       | `validation`                       | from `feat/sm-testing`                                              |
-| 3   | Compiler + tester manager                | Swee Min     | `compile`                          | from `feat/sm-testing`                                              |
-| 4   | Execution + timeout manager              | Eileen       | `execution`                        | `ProcessRunner` integrated through `TestExecutor`                   |
-| 5   | **Grading engine + analytics**           | **Kellysia** | **`grading`, `analytics`**         | **complete, with self-test**                                        |
-| 6   | Report + configuration + main controller | Tristan      | `report`, `config`, `pipeline`     | shared controller, saved diagnostics, atomic runs and course export |
-| -   | User interfaces                          | -            | `ui.cli`, `ui.gui`                 | CLI + Swing GUI over the pipeline                                   |
+| #   | Module                                   | Owner      | Package(s)                         |
+| --- | ---------------------------------------- | ---------- | ---------------------------------- |
+| 1   | Submission / ZIP processor               | Nhat Quang | `loader`, `validation` (arranging) |
+| 2   | Validator + autocorrection               | Ashley     | `validation`                       |
+| 3   | Compiler + tester manager                | Swee Min   | `compile`                          |
+| 4   | Execution + timeout manager              | Eileen     | `execution`                        |
+| 5   | Marking engine + analytics               | Kellysia   | `marking`, `analytics`             |
+| 6   | Report + configuration + main controller | Tristan    | `report`, `config`, `grader`       |
+| -   | Javelit frontend                         | Swee Min   | `app/frontend/App.java`, `ui.javelit` |
+| -   | Code similarity                          | -          | `plagiarism`                       |
+| -   | AI review assistant (Groq)               | -          | `ai`                               |
 
-Shared data types live in `model`. `ExecutionResult` / `ExecutionStatus` are the
-contract between execution (module 4) and grading (module 5).
-
-```
-student .zip files
-  -> loader + validation   arrange into output/arranged/run-<unique>/<user>/Q1, Q2, ...   (modules 1, 2)
-  -> execution             copy each question folder to scratch, javac, run tester with timeout   (3, 4)
-  -> grading               parse tester output, apply marking rules, StudentResult per student      (5)
-  -> analytics             class statistics, distribution, question difficulty                     (5)
-  -> ResultStore           output/results/<run>/scores.csv, parts.csv, tests.csv, raw/              (5)
-  -> CLI / GUI / CSV
-```
-
-## Running it
-
-Needs a JDK 17 or newer (`javac` on the PATH). Run everything from the project folder.
-
-|                              | Windows            | macOS / Linux       |
-| ---------------------------- | ------------------ | ------------------- |
-| Interactive menu             | `grade.bat`        | `./grade.sh`        |
-| Grade everything             | `grade.bat run`    | `./grade.sh run`    |
-| Batch compatibility launcher | `run.bat`          | `./run.sh`          |
-| GUI                          | `grade-gui.bat`    | `./grade-gui.sh`    |
-| Self-test                    | `test-grading.bat` | `./test-grading.sh` |
-
-Each script compiles first. `run.bat` / `run.sh` and the legacy `Main` class now grade a
-complete batch through the same controller as the CLI and GUI. A single config path is
-still accepted, for example `.\run.bat "path with spaces/app.properties"`. Modern options
-also work: `.\run.bat --config custom.properties --submissions inputs --testers testers`.
-The GUI launchers accept a config path or named options too.
-
-### Command line
+Shared data types live in `model`. `ExecutionResult` / `ExecutionStatus` are the contract
+between execution (module 4) and marking (module 5).
 
 ```
-grade [command] [options]
-
-  menu                 interactive menu (default)
-  run                  arrange, compile, test and grade every submission, then show the summary
-  report               class overview and score distribution for a saved run
-  questions            per-question difficulty, discrimination and hardest test cases
-  ranking              students ranked by total, with percentile and z-score
-  student <username>   one student's marks, test by test (part of a name is enough)
-  runs                 list saved runs
-  diagnostics          inspect saved anomalies, errors and captured evidence
-  export <file.csv>    write a run's marks sheet
-  export-scoresheet <file.csv>  fill the course template from a saved run
-  gui                  open the GUI
-
-  -c, --config <file>       config file (default app/backend/config/app.properties)
-  -s, --submissions <path>  folder of student .zip files, or one .zip containing them
-  -t, --testers <path>      tester folder or .zip (default: search for tester.folder)
-  -r, --results <dir>       where runs are saved
-      --run <id>            saved run to read (default: latest)
-      --section <name>      only include this section in analytics
-      --student <username>  exact username filter for diagnostics (case insensitive)
-      --details             include captured evidence text (diagnostics only)
-      --attempt <dir>       read attempt diagnostics directly, without loading config
-  -v, --verbose             show every sub-question while grading
+Run grading page: uploaded submissions + testers
+  -> grader.UploadedGradingJob   runs the controller in its own JVM
+  -> loader + validation         arrange each student into Q1, Q2, ... folders          (modules 1, 2)
+  -> execution                   javac + the tester for each part, with time limits     (3, 4)
+  -> marking                     tester output -> marks, one StudentResult per student  (5)
+  -> analytics                   class statistics and question difficulty              (5)
+  -> ResultStore                 output/ui-runs/run-*/results/<run>/ (scores, metadata, diagnostics)
+  -> Javelit pages               performance dashboard, score report, similarity, AI review
 ```
 
-Exit codes: 0 success, 1 failure, 2 bad usage.
+The frontend starts each backend task as a separate Java process: `grader.UploadedGradingJob`
+(grading), `plagiarism.PlagiarismJob` (similarity), `ai.AiReviewJob` (AI review) and
+`report.scoresheet.ScoresheetJob` (course export). The grading job reports its progress through
+`grader.ProgressFile`. Saved results and AI reports are read back in-process.
 
-### GUI
+### Frontend code responsibilities
 
-- **Inputs**: submissions and testers can be typed, browsed, or dragged onto the window
-  (a folder or `.zip`; anything named like "tester" goes to Testers; several student zips are gathered
-  into one folder). The latest saved run opens automatically.
-- **Grade submissions** runs in the background with a progress bar and **Cancel**.
-- Config loading, saved-run loading and file exports also run in the background. Inputs
-  are frozen during an operation. Cancel waits for active grading workers to stop; it
-  becomes unavailable during saving. A failed or cancelled run leaves the previous
-  displayed results available. Closing during work waits for cancellation or saving to finish.
-- **Overview**: headline numbers, score histogram with a fitted normal curve and mean/median
-  markers, key findings, section comparison.
-- **Students**: sortable, searchable class list; select a student to see each sub-question,
-  every test case (expected vs actual) and the raw tester output.
-- **Questions**: difficulty and discrimination for each question and sub-question, a facility
-  chart, and pass rates per test case.
-- **Section** filter applies to all three tabs. **Export marks CSV** saves the marks sheet.
-- **View diagnostics...** opens a read-only report for the selected saved run or the most
-  recent exceptional attempt in this session. Filter by student, stage or automatic-fix
-  status, then select a record to inspect its metadata and captured evidence.
+The page layout and browser session state stay in `app/frontend/App.java`, together with its
+nested `PerformanceDashboard`, which builds the dashboard's summaries and charts so Javelit
+reloads them with the page. `app/frontend/compact-head.html` holds page-wide CSS (a wider column
+and tighter spacing) that the launchers pass to Javelit. Classes under
+`app/backend/src/ui/javelit` hold the rest, with no Javelit dependency, and are tested directly:
+
+- `BackendRunner`: start a backend job, follow its progress, stop it on cancellation and preview its log.
+- `GradingTask`: run a batch in the background so the page can show progress and cancel it.
+- `AiReportView`: reopen and check a saved AI report for display.
+- `ReportFiles`: read the saved scores report and prepare bounded previews.
+- `ReportDownloads`: serve complete CSV files and similarity reports through local download links.
+- `SavedRunCatalog`: find completed runs and their saved AI reports.
+- `SubmissionUploads`: spot duplicate student submissions in an upload before grading starts.
+- `ScoreTable`: interpret score CSV schemas and render escaped marks tables.
+- `CourseScoresheetExporter`: validate an uploaded template, run the export job and clean up.
+- `FrontendSettings`: load the frontend's `ui.*` options from the shared properties file.
 
 ## Grading rules
 
-Each tester (`Q1aTester.java`) grades one sub-question (`Q1a`), and sub-questions add up to
-their question (`Q1`). The maximum for a tester is read from its source (the sum of
-`score += n`), so it is known even when a student's code does not compile.
+Each tester (`Q1aTester.java`) grades one sub-question (`Q1a`), and sub-questions add up to their
+question (`Q1`). The maximum for a tester is read from its source (the sum of `score += n`), so
+it is known even when a student's code does not compile.
 
 | What happened                                     | Marks                                                       | Status                      |
 | ------------------------------------------------- | ----------------------------------------------------------- | --------------------------- |
@@ -115,18 +176,20 @@ their question (`Q1`). The maximum for a tester is read from its source (the sum
 | Did not compile                                   | 0, first compiler error recorded                            | Compile error               |
 | Question folder or source file missing            | 0                                                           | Missing                     |
 
-Then question marks are multiplied by any configured weight, configured penalties for
+Question marks are then multiplied by any configured weight, configured penalties for
 submission problems are deducted, and the total never goes below 0. A student is flagged for
 review when any sub-question was not graded normally, a score looked inconsistent, or the
 arrangement step found a problem it could not fix.
 
 ## Analytics
 
+The `analytics` package computes these measures; the summary printed when a batch finishes and
+the AI review's locally calculated facts use them.
+
 | Measure                                | Meaning                                                                                   |
 | -------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Mean, median, std dev, quartiles, mode | of total marks; std dev is the population form                                            |
 | Skewness                               | negative: a tail of low scores; positive: a tail of high scores                           |
-| Distribution                           | histogram of percentages with the counts a normal curve of the same mean/SD predicts      |
 | Facility                               | mean mark / max mark (0-1, higher is easier): Easy >= 0.85, Moderate >= 0.6, Hard >= 0.35 |
 | Discrimination                         | facility in the top 27% of the class minus the bottom 27% (>= 0.4 good, < 0 suspicious)   |
 | Test-case pass rate                    | share of students whose code reached a test and passed it                                 |
@@ -135,175 +198,88 @@ arrangement step found a problem it could not fix.
 
 ## Configuration
 
-`app/backend/config/app.properties` holds the arrangement settings plus:
+Settings live in `app/backend/config/app.properties`; restart the app after changing them.
+The JVM property `autograder.config` can select another file. Besides the arrangement settings
+(question folders and files, username pattern, placeholder folder), the main keys are:
 
 ```properties
-# One folder per graded run; optional username,section roster.
+# Saved runs outside the frontend's own upload folders
 results.dir=output/results
-roster.file=app/backend/config/roster.csv
-# Credit passed tests when a tester times out or crashes.
+# Credit passed tests when a tester times out or crashes
 grading.partial.credit=true
 # Optional tester maximum, question weight and per-anomaly penalty:
 # grading.max.Q1a=3
 # grading.weight.Q3=2
 # grading.penalty.MISSING_HEADER=0.5
-# Timeout per tester, compile timeout, and parallel student count.
+# Time limit per tester, compile time limit and students graded in parallel
 tester.timeout.seconds=3
 compile.timeout.seconds=30
 execution.threads=4
-execution.max.output.kb=512
-# Optional exact-byte override of the legacy KB limit:
-# tester.max.output.bytes=524288
-# Tester JVM -Xmx limit:
-tester.max.heap=256m
-analytics.histogram.bins=10
+# Benchmark for the performance dashboard and the pass rate
 analytics.pass.percent=50
+# Frontend work folders and limits for auxiliary jobs
+ui.runs.dir=output/ui-runs
+ui.plagiarism.enabled=true
+ui.command.timeout.seconds=30
 ```
 
-The exact-byte output limit takes precedence when both keys are present. Compile and
-tester execution run in child processes with timeouts and bounded output capture; heap
-limits apply to the tester JVM. Truncation and compile/runtime failures remain review
-diagnostics. This is process isolation for grading, not an operating-system security sandbox.
+The `ai.*` keys configure the optional AI review (Groq; the key is read from `GROQ_API_KEY`)
+and the `plagiarism.*` keys the similarity check. Compiler and tester runs are child processes
+with time limits, and each stdout/stderr stream is captured up to 1,000,000 bytes (the rest is
+drained and discarded, and diagnostics record the truncation). This isolates grading, but it is
+not an operating-system security sandbox.
 
-Option 2: Download JAR directly
-Open a terminal and download the Javelit JAR:
+`lib/javelit.jar` is bundled. To download it again:
 
-# Download Javelit JAR
-
-curl -L -o javelit.jar https://repo1.maven.org/maven2/io/javelit/javelit/0.86.0/javelit-0.86.0-all.jar
-Verify the installation by running:
-
-java -jar javelit.jar --version
+```
+curl -L -o lib/javelit.jar https://repo1.maven.org/maven2/io/javelit/javelit/0.86.0/javelit-0.86.0-all.jar
+```
 
 ## Controller lifecycle
 
 `GradingPipeline` is the single controller. It validates the settings, tester selection,
-marking scheme, optional roster, input manifest and output paths before arranging students.
-Folders may contain unsupported files: these become submission anomalies. A submissions
-ZIP must contain student ZIPs; a single student's ZIP belongs in a submissions folder.
-Ambiguous student identities, conflicting tester copies and overlapping input/output roots
-fail preflight. Identical duplicate testers are reported and one copy is selected.
+marking scheme, input manifest and output paths before arranging students. Folders may
+contain unsupported files: these become submission anomalies. Ambiguous student identities,
+conflicting tester copies and overlapping input/output roots fail before grading starts;
+identical duplicate testers are reported and one copy is used.
 
-The stages are **Preparing → Arranging → Testing → Saving → Completed**, with **Cancelled**
-or **Failed** as alternate terminal outcomes. Student compilation errors, missing sources,
-timeouts and runtime errors do not abort the batch. Infrastructure errors include the stage
-and original cause. Missing optional rosters retain the existing `Unassigned` behaviour.
-
-Each run copies its input manifest into a fresh `work.dir/run-*` folder and arranges into
-`arranged.dir/run-*`. Successful workspaces remain available for inspection; remove old
-run folders when no grading is active if disk space is needed. Cancellation/failure removes
-only that run's private files after workers stop. If workers cannot stop within the cleanup
-deadline, the run fails and retains their files for diagnosis instead of reporting completion.
-Cancellation is accepted up to the saving boundary; saving then finishes as one operation.
-
-The shared `report.file` setting is retained for legacy configuration compatibility. The
-controller writes its arrangement report inside its own workspace and includes it in the
-saved run. Relative paths still resolve from the project working directory. CLI and GUI
-use the same config/override precedence, and post-run summaries use the run's settings snapshot.
+The stages are **Preparing → Arranging → Testing → Saving → Completed**, with **Cancelled** or
+**Failed** as the other outcomes. Compile errors, missing sources, timeouts and runtime errors
+do not stop the batch. Each run works on its own copy of the inputs; cancellation or failure
+removes only that run's private files after its workers stop. Cancellation is accepted up to
+the saving step, which then finishes as one operation.
 
 ## Saved runs
 
-`output/results/<yyyyMMdd-HHmmss>/`
+Batches graded in the app are saved under `output/ui-runs/run-*/results/<yyyyMMdd-HHmmss>/`;
+runs in `results.dir` are listed too.
 
-- `scores.csv`: the marks sheet, one row per student (sub-questions, question totals, penalty, total, %, flags)
-- `parts.csv`: one row per student per sub-question (status, marks, remarks)
-- `tests.csv`: one row per test case (outcome, expected, actual)
+- `scores.csv`: the marks sheet, one row per student
 - `raw/<user>/<part>.txt`: tester output kept for review
 - `arrangement-report.csv`: arrangement diagnostics for that batch
-- `diagnostics.csv`: structured records across arrangement, compilation, execution and grading
-- `diagnostics.txt`: readable summary, record details and links to evidence
-- `diagnostics.properties`: diagnostic schema, attempt/outcome/coverage and artifact checksums
-- `evidence/<record>-<channel>.txt`: separate original captured compiler/tester streams and exception traces
-- `run.properties`: run identity and completed storage version
+- `diagnostics.txt` / `diagnostics.properties`: readable and structured anomaly and error records
+- `evidence/<record>-<channel>.txt`: captured compiler/tester output and exception traces
+- `run.properties`: run identity, storage version, per-part results and every test outcome
 
-New runs are written to a private pending folder, then published with an atomic directory
-move. Incomplete pending data is neither listed nor loadable as a run. Concurrent saves get
-distinct IDs without replacing existing results. This requires a filesystem supporting
-atomic moves within the results directory; failures report an error without exposing a
-partially completed run. The `.publication.lock` file coordinates writers and should remain
-in place. Valid legacy runs remain readable.
+Runs are written to a private pending folder, then published with an atomic directory move,
+so an incomplete run is never listed. Concurrent saves get distinct IDs. Text that looks like
+a spreadsheet formula is prefixed with `'` so opening a CSV in Excel cannot run anything a
+student printed. New runs use storage versions 6 and 7, which keep part and test results in
+`run.properties` instead of separate CSV files. Saved history accepts complete runs in those
+versions; the older CSV-based versions 1–5 are no longer supported. If a run's stored totals
+disagree with totals rebuilt from its inputs, loading reports the discrepancy instead of
+showing changed marks.
 
-Controller runs use storage version 3: diagnostics and evidence are validated before the
-same atomic publication as marks. Missing or altered diagnostic artifacts invalidate that
-bundle; they do not silently become an empty report. Earlier save overloads still create
-version 2 runs. Valid version 2 and older runs remain readable, but their diagnostics say
-**UNAVAILABLE**, since the missing original capture cannot be reconstructed honestly.
-
-Text that looks like a spreadsheet formula is prefixed with `'` so opening the CSV in Excel
-cannot run anything a student printed.
-
-## Anomaly and error reports
-
-Every attempt that enters `GradingPipeline.run` collects arrangement anomalies and fixes,
-batch warnings, compiler and tester phase outcomes, exit codes, durations, captured stdout
-and stderr, grading statuses, review flags and penalty reasons. Successful compilation
-output is retained too. Reports are separate from the grading calculations; they preserve
-existing marks and course-export behaviour. The arrangement CSV and grading raw output
-remain available for compatibility.
-
-**COMPLETE** means all evidence captured by the finished attempt is included. It does not
-mean unlimited process output: each stream is bounded by the configured capture limit,
-and truncation is explicit. Separate compiler/tester streams bypass the grading module's
-64 KiB raw-output limit. Older/custom executors can supply aggregate results without phase
-metadata; these records explicitly state that phase metadata is unavailable. Null metadata
-means unknown or not applicable, never an invented successful exit or zero duration.
-Exception traces are capped at 131,072 characters plus a truncation marker. Record totals
-count observations; a compiler error and its grading review flag can describe the same cause.
-
-Failed and cancelled attempts retain **PARTIAL** diagnostics after bounded worker shutdown
-and cleanup are attempted. If workers cannot stop within the deadline, their workspace is
-retained and the snapshot cannot include later output. Reports are saved under
-`results.dir/.attempts/<unique-folder>/`, outside completed
-run history, analytics and course export. If results storage was not safely validated, or
-writing there fails, a private `autograder-attempt-*` directory in system temporary storage
-is used and its location is printed. Copy fallback reports somewhere durable before system
-temporary files are cleaned. If both destinations fail, the original grading error remains
-primary and the reporting failure is displayed; no completed run is announced. Errors before
-the controller starts, such as an unreadable config file or invalid CLI syntax, are displayed
-by the interface and do not create an attempt report.
-
-A successful saved bundle is frozen at publication. Any captured operational warning after
-publication goes into a separate report under `.attempts`, with outcome **COMPLETED** and a
-link to the saved run ID. This preserves the completed marks and their original evidence.
-
-```powershell
-# Inspect the latest completed run, or select an ID shown by .\grade.bat runs.
-.\grade.bat diagnostics
-.\grade.bat diagnostics --run <run-id>
-# Use the exact archive username shown in the report, including any year prefix.
-.\grade.bat diagnostics --run <run-id> --student "2023-2024-example.student" --details
-# Inspect the folder printed after a failed/cancelled attempt, even with an invalid config.
-.\grade.bat diagnostics --attempt "output/results/.attempts/<unique-folder>" --details
-```
-
-Use `./grade.sh` on macOS/Linux. Replace placeholders with actual IDs or paths. `--attempt`
-and `--run` are mutually exclusive. `--student`, `--details` and `--attempt` apply only to
-`diagnostics`. Filters change the displayed records; summary totals still describe the whole
-report. The analytics section filter does not restrict diagnostics. Menu option **11** opens
-the saved report. None of these commands reruns student code or edits stored files.
+Every grading attempt also records arrangement anomalies and fixes, batch warnings, compiler
+and tester outcomes with exit codes, durations and captured output, statuses, review flags and
+penalty reasons. **COMPLETE** diagnostics include all evidence the attempt captured, each
+stream bounded with explicit truncation; failed or cancelled attempts keep **PARTIAL**
+diagnostics in a `.attempts/` folder beside the saved runs, outside the run history.
 
 ## Course scoresheet export
 
-`export` remains the detailed marks report. `export-scoresheet` fills the supplied course
-template from an existing run without executing student code again. The same exporter is
-available through the GUI's **Export course scoresheet...** action and menu option 10.
-
-```powershell
-# Select a saved run from the IDs printed here.
-.\grade.bat runs
-# Check the template and proposed changes without writing a file.
-.\grade.bat export-scoresheet output/course-marks.csv --template "path/to/IS442-ScoreSheet.csv" --run <run-id> --check
-# Export once the preview has no blocking conflicts.
-.\grade.bat export-scoresheet output/course-marks.csv --template "path/to/IS442-ScoreSheet.csv" --run <run-id>
-```
-
-Replace `<run-id>` with an actual ID (omit `--run` to use the latest saved run).
-On macOS/Linux use `./grade.sh` with the same arguments. Paths containing spaces must be
-quoted. `scoresheet.template` in `app/backend/config/app.properties` provides an optional
-template default; `--template` overrides it. Relative paths use the project working directory.
-The template is only read when this export is requested. Keep the original template separately.
-
-The supported header is exactly these eight columns, in this order:
+The export fills the course template from a saved run without running student code again. The
+supported header is exactly these eight columns, in this order:
 
 ```csv
 OrgDefinedId,Username,Last Name,First Name,Email,Calculated Final Grade Numerator,Calculated Final Grade Denominator,End-of-Line Indicator
@@ -311,9 +287,7 @@ OrgDefinedId,Username,Last Name,First Name,Email,Calculated Final Grade Numerato
 
 Identity cells, row order, denominator text and the final `#` are preserved. Only matched blank
 numerators are filled, using the engine's final total including penalties. Output is UTF-8 CSV
-with CRLF records. Quoting may change, but parsed cell text is preserved, including apostrophes
-and formula-like text already present in the instructor's template. Unlike diagnostic reports,
-this template export does not add spreadsheet formula guards to those existing cells.
+with CRLF records.
 
 | Case                                                          | Export behaviour                                                                                                                                           |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -326,88 +300,86 @@ this template export does not add spreadsheet formula guards to those existing c
 | Compile error, missing source, timeout or other review flag   | Preserve the engine's computed marks and display warnings.                                                                                                 |
 | Incomplete grading, unknown maximum or invalid numerical data | Block; resolve configuration/grading and produce a complete result first.                                                                                  |
 
-Both interfaces export the **entire selected run**, regardless of the analytics section filter.
-CLI output identifies the run, template, matches, changes and warnings/conflicts. `--check`
-checks content only: it does not test destination permissions or create output. Usage errors
-exit 2; conflicts/file failures exit 1; a successful content check or write exits 0.
-Existing destinations require `--overwrite` in the CLI or explicit replacement in the GUI/menu.
-That option replaces the output file, not conflicting marks in the template. Export never writes
-into the configured results storage, the selected run folder, or the source template.
-Replacement requires filesystem support for atomic moves; otherwise choose a new filename.
-
-In the GUI, select the template and click **Preview**, review the changes and warnings, then
-**Save as...**. File operations run in the background. Changing the template path invalidates
-the preview. A preview captures the loaded run and template values; click Preview again after
-editing the template file externally if you want those changes included.
-
-Saved numerical inputs now retain full precision. If an older run's stored totals disagree
-with totals reconstructed from rounded/edited inputs, loading reports the discrepancy instead
-of exporting changed marks. Regrade from the original inputs; the lost precision cannot be
-recovered from that historical file.
-
-The repository's default submission directory also contains `T2.zip`. For a six-student course
-template demonstration, select a folder containing only the corresponding six term-prefixed
-student ZIPs. Additional unmatched results correctly block this export.
+The export always covers the entire selected run. It never writes into the results folder, the
+selected run or the template. `data/student-submission` also contains `T2.zip`; for a six-student
+template demonstration, grade a folder containing only the six term-prefixed student ZIPs, since
+an extra unmatched result correctly blocks the export.
 
 ## Tests
 
-`test-grading.bat` / `./test-grading.sh` compiles `app/backend/src` with `app/backend/test` and
-runs each test entry point, stopping on failure. Existing grading tests cover tester parsing,
-marking rules, analytics and real JVM execution (compile error, infinite loop, `System.exit`).
-Additional suites cover saved-run precision/corruption, raw CSV syntax, template validation,
-matching and eligibility, protected writes, six-student save/reopen/export consistency and CLI
-behaviour. Controller suites cover preflight, input collisions, private workspaces, lifecycle,
-active cancellation, real compiler/tester child processes, concurrent/failing publication,
-launcher arguments and CLI-to-GUI option forwarding. A mixed batch (success, missing source,
-compile error, timeout with partial credit) runs through grading, saving, reopening and course
-export. Tests use synthetic identities and temporary files; no real roster is checked into
-the new fixtures.
+```powershell
+.\tools\test.bat
+```
 
-Diagnostic suites cover immutable records, compiler/tester evidence (including cancellation,
-timeouts and output limits), UTF-8/CSV round trips, large separate streams, evidence corruption,
-atomic bundle publication, failed/cancelled attempt storage and temporary fallback, listener
-failures, CLI filtering and the GUI's headless presentation model. The mixed workflow deletes
-scratch inputs before reopening diagnostics and verifies unchanged fresh/reopened course exports.
-Both harnesses retain the platform's standard temporary directory for test fixtures.
+On macOS/Linux use `sh tools/test.sh`. It compiles `app/backend/src` with `app/backend/test`, runs
+every `*Test` class in its own JVM, then compiles the frontend and runs its checks, stopping at the
+first failure. The suites cover tester parsing, marking rules and analytics; real JVM execution
+(compile errors, infinite loops, `System.exit`); the controller's
+preflight, workspaces, lifecycle, cancellation and atomic publication; diagnostics; the course
+export; the similarity checker; the AI review against a fake Groq server; the backend jobs; and
+the rendered Javelit pages, including the performance dashboard and duplicate-upload checks.
+Tests use synthetic identities and temporary files.
 
-Verification on Windows (2026-10-14): **1,238 checks across 28 suites passed** with Java 17
-source compatibility. The isolated six-student course regression preserved marks of
-20, 12, 10, 10, 0 and 1 out of 20, saved 160 diagnostic records with 112 evidence files,
-and preserved 441 input SHA256 hashes. Reopened course exports were byte-identical.
-Shell script syntax was checked through WSL; interactive GUI and Linux/macOS JVM execution
-remain separate acceptance checks. The diagnostics codec's native symlink case was unavailable
-on this Windows account; the attempt-directory Windows junction regression did run and pass.
+Verified on Windows on 31 October 2026: all 35 backend suites and the 3 frontend suites
+(237 checks) passed, and the merged app was checked in a browser against saved sample runs.
 
-Manual GUI acceptance: open a saved run, export a valid template, preview a conflicting mark,
-cancel both choosers, refuse/accept file replacement, try an unwritable or protected destination,
-and confirm the UI remains responsive and usable after errors. Automated checks do not prove
-interactive chooser behaviour or acceptance by the university's LMS; test the generated file
-through the instructor's import workflow separately.
+## Submission package
 
-Controller GUI acceptance: launch with config/submissions/testers/results overrides; verify
-they appear and the requested saved run/section loads. Start a batch and verify browse/drop
-controls are disabled while progress remains responsive. Cancel during testing, wait for
-cleanup, and start another batch. Confirm previous results survive a cancelled or failed run.
-During saving, verify Cancel is disabled. Repeat closing the window during testing and saving.
-These interactive behaviours require a desktop check; headless tests cover the shared
-controller and option contract. The shell launchers should also be run with a Linux/macOS JDK.
+The course requires `src`, an empty `classes`, `media` and `lib`, plus the compile and run
+scripts. `tools/package_submission.py` builds that ZIP from this repository, and
+`tools/verify_submission.py` extracts it into a clean folder, compiles it, grades the seven
+sample ZIPs and checks the expected marks and reports:
 
-Diagnostic GUI acceptance: open a newly saved run and inspect compiler stderr, timeout output,
-automatic fixes and the student/stage/resolution filters. Open a legacy run and confirm coverage
-is unavailable. Cancel a batch or use invalid settings, then view its partial report while the
-previous grades remain selected. Check that report loading stays responsive and corrupt evidence
-shows an error. These window interactions remain manual acceptance checks.
-Sort the record table, apply filters and confirm the selected row's details still match.
-Close during report loading and confirm the window waits for the operation to finish.
+```powershell
+python tools/package_submission.py --slides path/to/GX-TY.pptx --team GX-TY
+python tools/verify_submission.py output/submission/Java-Auto-Grader-submission.zip
+```
+
+Replace `GX-TY` with your group/team identifier; add `--replace` to rebuild an existing ZIP.
+Python is needed only for these tools, not for the app. Use the
+[presentation guide](docs/PRESENTATION_GUIDE.md) for the timed demonstration and Q&A.
+
+## Project layout
+
+```
+compile.bat / .sh     compile the backend into app/backend/classes
+run.bat / .sh         compile, then start the Javelit app
+app/
+  backend/src/        backend packages
+    model/            shared types (Submission, Anomaly, ExecutionResult)
+    config/           AppConfig
+    loader/           zip extraction
+    validation/       arrangement, structure checks, header fixes and naming
+    compile/          tester discovery
+    execution/        TestExecutor + ProcessTestExecutor
+    marking/          mark calculations and result storage
+    analytics/        class statistics, question difficulty and rankings
+    grader/           GradingPipeline controller and the upload grading job
+    report/           arrangement report, run diagnostics and course scoresheet export
+    plagiarism/       token similarity and side-by-side HTML reports
+    ai/               optional AI review, provider boundary and separate report storage
+    csv/              raw CSV syntax
+    filesystem/       file listing helpers
+    ui/javelit/       frontend services (no Javelit dependency)
+  backend/test/       automated tests, one *Test class per suite
+  backend/config/     app.properties
+  frontend/           App.java (the Javelit pages), compact-head.html (page CSS) and tests
+lib/javelit.jar       Javelit 0.86.0 with its bundled dependencies
+data/                 sample submissions and testers, starter code, robustness fixtures
+docs/                 AI review guide, Groq evaluation, presentation guide, dependency
+                      inventory, and the 22 October readiness review (a historical snapshot)
+tools/                test runner and submission packaging
+output/               created while running (git-ignored)
+```
 
 ## AI use for course scoresheet export
 
 OpenAI Codex assisted with this feature's design, code, tests and documentation. Major prompts
 asked it to plan course-format export in small/medium commits, preserve existing grading/storage
 behaviour, and then implement the approved sequence. The resulting design separates raw CSV
-handling, template validation, immutable reconciliation previews and file writing; both UIs
+handling, template validation, immutable reconciliation previews and file writing; the interfaces
 consume the same exporter. Saved numeric precision was corrected to keep reopened exports
-consistent. Substantive methods carry AI-assistance comments. Team members should review these
+consistent. AI assistance is recorded here and in commit history. Team members should review these
 decisions and explain them in the presentation's AI Use appendix.
 
 ## AI use for main-controller consolidation
@@ -426,32 +398,9 @@ and remaining manual acceptance to the presentation's AI Use appendix.
 
 OpenAI Codex assisted with the approved nine-commit plan, implementation, tests and documentation
 for "Save a complete anomaly/error report with every run". The design uses immutable structured
-records, bounded compiler/tester evidence, atomic publication with grades, separate failed/cancelled
-attempt reports and shared read-only CLI/GUI presentation. Existing scoring and course-template
-rules remain unchanged. Review found and corrected attempt-directory aliases, listener polling
-failures and damaged bundles being mistaken for legacy runs. Team members should review the
-commits and include the prompts, adopted design choices, test evidence and remaining manual checks
-in the presentation's AI Use appendix.
-
-## Layout
-
-```
-app/backend/src/
-  model/        shared types (Submission, Anomaly, ExecutionResult)
-  config/       AppConfig
-  loader/       zip extraction
-  validation/   arrangement, structure checks, header fixes
-  compile/      tester discovery helpers and the original runner
-  execution/    TestExecutor + ProcessTestExecutor
-  grading/      grading engine and result storage
-  analytics/    class analytics
-  pipeline/     GradingPipeline controller
-  csv/          raw CSV syntax (grading adds its own spreadsheet guards)
-  report/       arrangement report, run diagnostics and course scoresheet export
-  ui/cli/       command line
-  ui/gui/       Swing GUI
-app/backend/test/grading/GradingSelfTest.java
-app/backend/config/app.properties, roster.csv
-data/           sample submissions and testers
-output/         generated (git-ignored)
-```
+records, bounded compiler/tester evidence, atomic publication with grades and separate
+failed/cancelled attempt reports. Existing scoring and course-template rules remain unchanged.
+Review found and corrected attempt-directory aliases, listener polling failures and damaged
+bundles being mistaken for legacy runs. Team members should review the commits and include the
+prompts, adopted design choices, test evidence and remaining manual checks in the presentation's
+AI Use appendix.

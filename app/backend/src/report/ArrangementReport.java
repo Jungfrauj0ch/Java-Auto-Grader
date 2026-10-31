@@ -1,16 +1,10 @@
 package report;
 
-import model.Anomaly;
-import model.AnomalyType;
-import model.Submission;
+import java.util.*;
+import model.*;
 
 import java.io.*;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.List;
-import java.util.Map;
+import java.nio.file.*;
 
 public class ArrangementReport {
 
@@ -33,16 +27,31 @@ public class ArrangementReport {
     }
 
     public void printSummary(List<Submission> submissions) {
-        long clean = submissions.stream().filter(s -> s.getAnomalies().isEmpty()).count();
-        long attention = submissions.stream().filter(Submission::needsAttention).count();
+        long clean = 0;
+        long attention = 0;
+        for (Submission submission : submissions) {
+            if (submission.getAnomalies().isEmpty()) {
+                clean++;
+            }
+            if (submission.needsAttention()) {
+                attention++;
+            }
+        }
         out.println();
         out.println("===== Step 1 summary =====");
         out.printf("Submissions: %d | clean: %d | auto-fixed: %d | need attention: %d%n",
                 submissions.size(), clean, submissions.size() - clean - attention, attention);
 
         Map<AnomalyType, Integer> counts = new EnumMap<>(AnomalyType.class);
-        submissions.forEach(s -> s.getAnomalies().forEach(a -> counts.merge(a.type(), 1, Integer::sum)));
-        counts.forEach((type, count) -> out.printf("  %3d x %s%n", count, type.description()));
+        for (Submission submission : submissions) {
+            for (Anomaly anomaly : submission.getAnomalies()) {
+                AnomalyType type = anomaly.type();
+                counts.put(type, counts.getOrDefault(type, 0) + 1);
+            }
+        }
+        for (var entry : counts.entrySet()) {
+            out.printf("  %3d x %s%n", entry.getValue(), entry.getKey().description());
+        }
     }
 
     public void writeCsv(List<Submission> submissions, Path file) throws IOException {

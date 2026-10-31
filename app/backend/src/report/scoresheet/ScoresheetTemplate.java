@@ -1,15 +1,12 @@
 package report.scoresheet;
 
+import java.util.*;
 import csv.CsvCodec;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Path;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 
-/** Immutable course scoresheet. Original cell values are kept separately from lookup keys. */
+/* Immutable course scoresheet. Original cell values are kept separately from lookup keys. */
 public final class ScoresheetTemplate {
     public static final int USERNAME = 1;
     public static final int NUMERATOR = 5;
@@ -23,10 +20,14 @@ public final class ScoresheetTemplate {
 
     private ScoresheetTemplate(Path source, List<List<String>> rows) {
         this.source = source.toAbsolutePath().normalize();
-        this.rows = rows.stream().map(List::copyOf).toList();
+        List<List<String>> copiedRows = new ArrayList<>();
+        for (List<String> row : rows) {
+            copiedRows.add(List.copyOf(row));
+        }
+        this.rows = List.copyOf(copiedRows);
     }
 
-    // AI-assisted with Codex: validate the supplied schema without changing roster cells.
+    // Validate the supplied schema without changing student details.
     public static ScoresheetTemplate load(Path source) throws IOException {
         List<List<String>> records = CsvCodec.read(source);
         if (records.isEmpty() || !records.get(0).equals(HEADER)) {
@@ -72,14 +73,14 @@ public final class ScoresheetTemplate {
     public Path source() { return source; }
     public List<List<String>> rows() { return rows; }
 
-    /** Canonical template username; raw identity text is never modified. */
+    /* Canonical template username; raw identity text is never modified. */
     static String usernameKey(String value) {
         return identifier(value).toLowerCase(Locale.ROOT);
     }
 
-    /** Only the documented LMS term prefix is accepted, never arbitrary suffix matching. */
+    /* Only the documented LMS term prefix is accepted, never arbitrary suffix matching. */
     static String submissionKey(String value) {
-        return value.trim().toLowerCase(Locale.ROOT).replaceFirst("^\\d{4}-\\d{4}-", "");
+        return marking.StudentDetails.accountName(value);
     }
 
     static BigDecimal decimal(String value) {

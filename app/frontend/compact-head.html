@@ -1,0 +1,18 @@
+<!-- Added to the page <head> by run.sh / run.bat through Javelit's --headers-file option. -->
+<!-- Javelit fixes the main column at 768px and has no setting for it; these rules use internal
+     class names and variables, so check the layout again after upgrading javelit.jar. -->
+<style>
+  /* Use more of a wide screen than Javelit's 768px column. */
+  .main-layout { max-width: 1180px !important; }
+
+  /* Javelit's toolbar advertises its cloud hosting; it means nothing to a teacher grading locally. */
+  jt-deploy-button { display: none !important; }
+
+  /* Tighten Javelit's spacing scale by one step and shrink the page title slightly. */
+  :root:root {
+    --jt-spacing-xl: 16px;
+    --jt-spacing-lg: 12px;
+    --jt-spacing-md: 8px;
+    --jt-font-size-3xl: 1.6rem;
+  }
+</style>
