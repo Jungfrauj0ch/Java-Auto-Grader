@@ -34,6 +34,10 @@ if not exist "%JAVELIT_JAR%" (
 call "%~dp0compile.bat"
 if errorlevel 1 exit /b %errorlevel%
 
+rem Javelit fails with "wrong name: App" unless it starts from the folder's exact spelling on disk
+rem (a terminal may report c:\ for C:\), so switch to that spelling first.
+for /f "delims=" %%P in ('java -cp "%APP_CLASSES%" ui.javelit.RealPath 2^>nul') do cd /d "%%P"
+
 rem Page-wide CSS (wider column, tighter spacing) kept next to App.java.
 set "HEADERS_OPTION="
 for %%d in ("%APP_SOURCE%") do if exist "%%~dpdcompact-head.html" set "HEADERS_OPTION=--headers-file="%%~dpdcompact-head.html""

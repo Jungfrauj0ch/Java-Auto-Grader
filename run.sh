@@ -27,5 +27,9 @@ headers_option=""
 [ -f "$head_file" ] && headers_option="--headers-file=$head_file"
 
 sh compile.sh >/dev/null || { echo "Compilation failed. Run ./compile.sh to see the errors."; exit 1; }
+
+# Javelit fails with "wrong name: App" unless it starts from the folder's exact spelling on disk
+# (a symlinked or differently cased path, for example), so switch to that spelling first.
+real_dir=$(java -cp "$app_classes" ui.javelit.RealPath 2>/dev/null) && cd "$real_dir" || exit 1
 exec java "-Dautograder.classes=$app_classes" -jar "$javelit_jar" run "-cp=$app_classes" \
     ${headers_option:+"$headers_option"} "$app_source" "$@"

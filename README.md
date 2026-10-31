@@ -31,6 +31,12 @@ the app with Ctrl+C and start it again with `run`: reloading the page only reloa
 frontend, while the launcher rebuilds the backend. If a new helper method reports
 `cannot find symbol`, restart through the launcher.
 
+Always start the app with `run`. If the page only says **This app seems empty!** and the
+terminal shows `NoClassDefFoundError ... (wrong name: App)`, Javelit was started from a folder
+path spelled differently from the disk (for example `c:\` instead of `C:\`, which some terminals
+use). Javelit 0.86 then cannot load the app, so `run` first switches to the folder's exact
+spelling (`ui.javelit.RealPath`).
+
 ## Using the app
 
 The sidebar has two pages:
@@ -320,7 +326,7 @@ export; the similarity checker; the AI review against a fake Groq server; the ba
 the rendered Javelit pages, including the performance dashboard and duplicate-upload checks.
 Tests use synthetic identities and temporary files.
 
-Verified on Windows on 31 October 2026: all 35 backend suites and the 3 frontend suites
+Verified on Windows on 31 October 2026: all 36 backend suites and the 3 frontend suites
 (237 checks) passed, and the merged app was checked in a browser against saved sample runs.
 
 ## Submission package
