@@ -2,6 +2,7 @@ package ui.javelit;
 
 import ai.AiReport;
 import ai.AiReviewService;
+import ai.AiTask;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -27,7 +28,8 @@ public final class AiReportView {
     }
 
     public static String label(AiReport report) {
-        return DATE.format(report.generatedAt()) + " · " + report.task().label() + " · " + report.model();
+        return DATE.format(report.generatedAt()) + " · " + report.task().label()
+                + (report.question().isBlank() ? "" : " · " + report.question() + " only") + " · " + report.model();
     }
 
     public static String historyLabel(Path file) {
@@ -54,7 +56,9 @@ public final class AiReportView {
     }
 
     public static String findingsHtml(AiReport report) {
-        boolean javaObservations = "grading-assistant-v5".equals(report.promptVersion());
+        boolean javaObservations = AiReport.usesJavaObservations(report.promptVersion());
+        boolean descriptiveFeedback = AiReport.usesDescriptiveFeedback(report.promptVersion())
+                && report.task() == AiTask.STUDENT_FEEDBACK;
         StringBuilder html = new StringBuilder();
         for (int i = 0; i < report.findings().size(); i++) {
             AiReport.Finding finding = report.findings().get(i);
@@ -63,7 +67,8 @@ public final class AiReportView {
                     .append(i + 1).append(". ").append(escapeHtml(finding.title())).append("</h3>");
             appendText(html, javaObservations ? "Recorded observations (Java)" : "AI interpretation",
                     finding.explanation());
-            appendText(html, javaObservations ? "Suggested check (AI)" : "Suggested next step (AI)",
+            appendText(html, descriptiveFeedback ? "Feedback (AI)"
+                    : javaObservations ? "Suggested check (AI)" : "Suggested next step (AI)",
                     finding.nextStep());
             if (!javaObservations) {
                 appendText(html, "Evidence references", String.join(", ", finding.evidenceIds()));
@@ -71,6 +76,34 @@ public final class AiReportView {
             html.append("</section>");
         }
         return html.toString();
+    }
+
+    /** Preserve the ratings originally shown in historical v7-v10 reports. */
+    public static String ratingsHtml(AiReport report) {
+        if (report.ratings().isEmpty()) { return ""; }
+        StringBuilder html = new StringBuilder("<h3>Code review — AI estimates</h3>")
+                .append("<p>For the reviewed code only. These ratings do not change course marks.</p>");
+        if (!report.question().isBlank()) {
+            html.append("<p><strong>").append(escapeHtml(report.question()))
+                    .append(" only.</strong> This is not an overall submission rating.</p>");
+        }
+        html
+                .append("<p>1: Serious issues · 2: Needs improvement · 3: Adequate · 4: Good · 5: Strong. ")
+                .append("Not assessed means there is insufficient evidence.</p>")
+                .append("<div style='display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-bottom:20px'>");
+        for (AiReport.Rating rating : report.ratings()) {
+            html.append("<section style='border:1px solid #80808055;border-radius:10px;padding:16px;overflow-wrap:anywhere'>")
+                    .append("<h4 style='font-size:1.1rem;margin:0 0 10px'>")
+                    .append(escapeHtml(rating.categoryLabel())).append("</h4>")
+                    .append("<p style='font-size:1.35rem;font-weight:600;margin:0 0 14px'>")
+                    .append(rating.score() == 0 ? "Not assessed" : rating.score() + " / 5").append("</p>");
+            appendText(html, "Reason and advice (AI)", rating.reason());
+            if (!rating.observations().isBlank()) {
+                appendText(html, "Cited evidence (Java)", rating.observations());
+            }
+            html.append("</section>");
+        }
+        return html.append("</div>").toString();
     }
 
     private static void appendText(StringBuilder html, String heading, String text) {
@@ -81,9 +114,10 @@ public final class AiReportView {
 
     /** The fixed limitations match the original text export for each report version. */
     public static List<String> limitations(AiReport report) {
+        if (AiReport.usesSourceReview(report.promptVersion())) { return report.limitations(); }
         List<String> limitations = new ArrayList<>();
         limitations.add("No student source code or full process logs were supplied.");
-        if ("grading-assistant-v5".equals(report.promptVersion())) {
+        if (AiReport.usesJavaObservations(report.promptVersion())) {
             limitations.add("AI suggestions may be mistaken; evidence references do not validate a diagnosis or requirement.");
             limitations.add("Samples are limited examples. Missing samples do not mean a program produced no output.");
             limitations.add("Counts across tests or diagnostic codes cannot identify the same students or establish causes.");

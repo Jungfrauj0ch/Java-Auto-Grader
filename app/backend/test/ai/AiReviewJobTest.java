@@ -70,7 +70,7 @@ public final class AiReviewJobTest {
     private static void previews(Path config, Path saved, Path context) {
         Result preview = run(config.toString());
         check(preview.code() == 0 && preview.err().isEmpty(), "the default class preview needs no API credentials");
-        check(preview.out().contains("Prompt version: grading-assistant-v5"),
+        check(preview.out().contains("Prompt version: " + AiRequest.PROMPT_VERSION),
                 "the preview identifies the advice instructions it will send");
         check(preview.out().contains("Local preview only.") && preview.out().contains(AiReviewJob.INPUT_HASH_PREFIX),
                 "the default operation explains its local-only boundary");
@@ -79,16 +79,37 @@ public final class AiReviewJobTest {
                         .matches("[0-9a-f]{64}"), "the preview supplies SHA-256 input and preview guards");
         check(lastValue(run(config.toString()).out(), AiReviewJob.PREVIEW_HASH_PREFIX).equals(hash),
                 "the same saved evidence and settings give the same preview hash");
-        check(run(config.toString(), "--mode", "tests", "--context-file", context.toString()).code() == 0,
-                "a test idea preview accepts assessment context");
-        check(run(config.toString(), "--mode", "student", "--student", "amy.student", "--run", saved.toString())
+        check(run(config.toString(), "--mode", "tests", "--context-file", context.toString()).code() == 2,
+                "removed test ideas are rejected before provider use");
+        check(run(config.toString(), "--mode", "class", "--context-file", context.toString()).code() == 0,
+                "class review still accepts assessment context");
+        check(run(config.toString(), "--mode", "student", "--student", "amy.student", "--question", "Q1", "--run", saved.toString())
                 .code() == 0, "a student preview accepts an exact username and a saved run folder");
-        check(run(config.toString(), "--mode", "student", "--student", "amy.student", "--run", "20261020-120000")
+        check(run(config.toString(), "--mode", "student", "--student", "amy.student", "--question", "Q1", "--run", "20261020-120000")
                 .code() == 0, "a saved run id is resolved inside the results folder");
-        check(run(config.toString(), "--mode", "student", "--student=-amy").code() == 0,
+        check(run(config.toString(), "--mode", "student", "--student=-amy", "--question=Q1").code() == 0,
                 "a username starting with '-' is not read as another option");
-        check(run(config.toString(), "--mode", "student", "--student", "unknown").code() == 1,
+        check(run(config.toString(), "--mode", "student", "--student", "unknown", "--question", "Q1").code() == 1,
                 "an unknown student is an operational failure");
+        check(run(config.toString(), "--mode", "student", "--student", "amy.student", "--question", "Q99").code() == 1,
+                "an unknown question is rejected rather than reviewing the whole student");
+        Result firstQuestion = run(config.toString(), "--mode", "student", "--student", "amy.student", "--question=Q1");
+        Result secondQuestion = run(config.toString(), "--mode", "student", "--student", "amy.student", "--question", "Q2");
+        check(firstQuestion.code() == 0 && secondQuestion.code() == 0
+                        && firstQuestion.out().contains("Q1a") && !firstQuestion.out().contains("Q2a")
+                        && secondQuestion.out().contains("Q2a") && !secondQuestion.out().contains("Q1a"),
+                "each preview includes only the selected question's recorded parts");
+        String firstHash = lastValue(firstQuestion.out(), AiReviewJob.PREVIEW_HASH_PREFIX);
+        check(!firstHash.equals(lastValue(secondQuestion.out(), AiReviewJob.PREVIEW_HASH_PREFIX)),
+                "changing the question changes the preview hash");
+        Result stale = run(config.toString(), "--mode", "student", "--student", "amy.student", "--question", "Q2",
+                "--generate", "--preview-hash", firstHash);
+        check(stale.code() == 1 && stale.err().contains("changed after the preview") && !stale.err().contains(MISSING_KEY),
+                "a hash from another question is rejected before credentials or provider use");
+        Result fresh = run(config.toString(), "--mode", "student", "--student", "amy.student", "--question", "Q2",
+                "--generate", "--preview-hash", lastValue(secondQuestion.out(), AiReviewJob.PREVIEW_HASH_PREFIX));
+        check(fresh.code() == 1 && fresh.err().contains(MISSING_KEY),
+                "the matching question preview reaches credential checks without a live request");
         check(run(config.toString(), "--run", "missing-run").code() == 1, "an unknown run is an operational failure");
     }
 
@@ -139,6 +160,11 @@ public final class AiReviewJobTest {
                 new String[]{"--mode", "invalid"},
                 new String[]{"--mode", "student"},
                 new String[]{"--mode", "student", "--student="},
+                new String[]{"--mode", "student", "--student", "amy.student"},
+                new String[]{"--mode", "student", "--student", "amy.student", "--question="},
+                new String[]{"--mode", "student", "--student", "amy.student", "--question"},
+                new String[]{"--mode", "student", "--student", "amy.student", "--question", " "},
+                new String[]{"--question", "Q1"},
                 new String[]{"--student", "amy.student"},
                 new String[]{"--section", "G1"},
                 new String[]{"--preview-hash", hash},
@@ -166,7 +192,10 @@ public final class AiReviewJobTest {
     private static StudentResult student(String name) {
         PartResult part = new PartResult("Q1a", "Q1", "Q1aTester", 10, 5, GradeStatus.PARTIAL,
                 List.of(), List.of(), "");
-        return new StudentResult(name, "G1", List.of(new QuestionResult("Q1", 1, List.of(part))),
+        PartResult second = new PartResult("Q2a", "Q2", "Q2aTester", 5, 0, GradeStatus.ZERO,
+                List.of(), List.of(), "");
+        return new StudentResult(name, "G1", List.of(new QuestionResult("Q1", 1, List.of(part)),
+                new QuestionResult("Q2", 1, List.of(second))),
                 0, List.of(), List.of());
     }
 

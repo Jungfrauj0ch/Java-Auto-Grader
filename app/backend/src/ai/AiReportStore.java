@@ -115,7 +115,7 @@ final class AiReportStore {
                     metadata.getProperty("provider", ""));
             AiReport restored = new AiReport(task, parsed.runId(), parsed.student(), parsed.model(), parsed.provider(),
                     Instant.parse(metadata.getProperty("generated.at")), hash, parsed.summary(),
-                    parsed.findings(), parsed.limitations(), parsed.promptVersion(), parsed.observedFacts());
+                    parsed.findings(), parsed.limitations(), parsed.promptVersion(), parsed.observedFacts(), parsed.ratings(), parsed.question());
             if (!restored.text().equals(contents.get("report.txt"))) { throw new IllegalArgumentException(); }
             return restored;
         } catch (RuntimeException e) {

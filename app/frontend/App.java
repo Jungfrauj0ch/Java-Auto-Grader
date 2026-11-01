@@ -1,6 +1,7 @@
 //DEPS io.javelit:javelit:0.86.0
 
 import ai.AiReport;
+import ai.AiTask;
 import analytics.Statistics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javelit.components.layout.ColumnsComponent;
@@ -39,6 +40,7 @@ public final class App {
     private static final CourseScoresheetExporter SCORESHEETS = new CourseScoresheetExporter(
             BACKEND, SETTINGS.scoresheetDirectory(), SETTINGS.commandTimeoutSeconds());
     private static final ReportDownloads DOWNLOADS = new ReportDownloads();
+    private static final String AI_SAVED_REPORT_ERROR = "The AI report was saved, but could not be opened.";
 
     private App() {
     }
@@ -589,8 +591,7 @@ public final class App {
             }
             String runKey = "saved-run-" + latest;
             String selected = statefulSelectbox("Saved grading run", runs, runKey)
-                    .formatFunction(App::runLabel)
-                    .key(runKey).use();
+                    .formatFunction(App::runLabel).use();
             if (selected == null) {
                 return;
             }
@@ -647,7 +648,7 @@ public final class App {
                 : "Code similarity (" + (flaggedPairs.getAsInt() == 0 ? "none flagged" : flaggedPairs.getAsInt() + " flagged") + ")";
         var tabs = Jt.tabs(List.of("Performance dashboard", "Score Report", similarityTab, "AI review"))
                 .key(tabsKey).use();
-        showPerformanceDashboard(folder, tabsKey, tabs.tab(0));
+        GradingRun run = showPerformanceDashboard(folder, tabsKey, tabs.tab(0));
         JtContainer marks = tabs.tab(1);
         try {
             Report scores = ReportFiles.scores(folder);
@@ -677,7 +678,7 @@ public final class App {
                 Jt.code(backendOutput).language("text").wrapLines(true).use(details);
             }
             if (scores.previewAvailable()) {
-                showAiReview(folder, scores.content(), tabs.tab(3));
+                showAiReview(folder, scores.content(), run, tabs.tab(3));
             } else {
                 Jt.info("AI review needs an available scores preview. "
                         + "Open Score Report to check the scores report.").use(tabs.tab(3));
@@ -701,7 +702,7 @@ public final class App {
                 .collect(java.util.stream.Collectors.joining("\n"));
     }
 
-    private static void showPerformanceDashboard(Path folder, String runKey, JtContainer parent) {
+    private static GradingRun showPerformanceDashboard(Path folder, String runKey, JtContainer parent) {
         Jt.subheader("Performance dashboard").use(parent);
         try {
             GradingRun run = new ResultStore(folder.getParent()).load(folder);
@@ -709,7 +710,7 @@ public final class App {
             if (run.students().isEmpty()) {
                 Jt.info("This run contains no students. Grade a batch of student submissions to see performance.")
                         .use(parent);
-                return;
+                return run;
             }
             Jt.html(PerformanceDashboard.styled(PerformanceDashboard.overview(run.students(), benchmark)))
                     .width("stretch").use(parent);
@@ -725,10 +726,12 @@ public final class App {
                             .key("performance-chart-" + runKey + "-" + chart.key()).use(parent);
                 }
             }
+            return run;
         } catch (IOException | IllegalArgumentException | IllegalStateException e) {
             showError("The performance dashboard could not be loaded.",
                     "Open Score Report for the saved scores, or choose another run in Past gradings.",
                     e.getMessage(), parent);
+            return null;
         }
     }
 
@@ -963,19 +966,19 @@ public final class App {
             state.remove(key);
     }
 
-    private static void showAiReview(Path folder, String csv, JtContainer parent) {
+    private static void showAiReview(Path folder, String csv, GradingRun run, JtContainer parent) {
         Jt.header("AI Review Assistant").use(parent);
         Jt.text("Review recorded results and suggested next steps. AI advice needs instructor review and does not change marks.")
                 .use(parent);
         var setup = Jt.columns(2).key("ai-setup").use(parent);
-        List<String> reviewTypes = List.of("Class review", "Student feedback", "Test ideas");
+        List<String> reviewTypes = AiTask.available().stream().map(AiTask::label).toList();
         String taskLabel = statefulSelectbox("Review type", reviewTypes, "ai-task").use(setup.col(0));
         String mode = switch (taskLabel == null ? "Class review" : taskLabel) {
             case "Student feedback" -> "student";
-            case "Test ideas" -> "tests";
             default -> "class";
         };
         String student = "";
+        String question = "";
         if (mode.equals("student")) {
             List<String> students = studentNames(csv);
             if (students.isEmpty()) {
@@ -987,17 +990,43 @@ public final class App {
             if (student == null) {
                 return;
             }
+            try {
+                // The dashboard already loaded and validated this run during the same page render.
+                if (run == null) {
+                    throw new IllegalArgumentException("Saved results could not be loaded. Check the performance dashboard for details.");
+                }
+                List<String> questions = run.student(student)
+                        .orElseThrow(() -> new IllegalArgumentException("Student not found in this run."))
+                        .questions().stream().map(QuestionResult::question).distinct().toList();
+                if (questions.isEmpty()) {
+                    clearState(Jt.sessionState(), "ai-preview", "ai-hash", "ai-error", "ai-report", "ai-active-report");
+                    Jt.info("No recorded questions are available for this student.").use(parent);
+                    return;
+                }
+                question = statefulSelectbox("Question to review", questions, "ai-question-" + folder + "-" + student)
+                        .use(parent);
+                if (question == null) { return; }
+            } catch (IllegalArgumentException e) {
+                clearState(Jt.sessionState(), "ai-preview", "ai-hash", "ai-error", "ai-report", "ai-active-report");
+                showError("The questions could not be loaded.", "Reopen the saved grading run and select a student.",
+                        e.getMessage(), parent);
+                return;
+            }
+            Jt.text("Student feedback reviews complete available Java files and test results for the selected question. "
+                    + "Descriptive feedback covers that question only and does not score the student's ability or change course marks.")
+                    .use(parent);
         }
         var contextPanel = Jt.expander("Assessment context (optional)").key("ai-context-panel").use(parent);
         String context = Jt.textArea("Question requirements and learning goals")
                 .help("Describe expected behaviour and edge cases so the AI does not have to guess the specification. "
+                        + "For student feedback, include only the selected question's requirements to guide the code review. "
                         + "Do not paste credentials or personal data.")
                 .maxChars(6000).key("ai-context").use(contextPanel);
         if (context == null) {
             context = "";
         }
         TypedMap state = Jt.sessionState();
-        String selection = selectionKey(folder, mode, student, context);
+        String selection = selectionKey(folder, mode, student, question, context);
         if (!selection.equals(state.getString("ai-selection", ""))) {
             state.put("ai-selection", selection);
             clearState(state, "ai-preview", "ai-hash", "ai-error", "ai-report", "ai-active-report");
@@ -1008,7 +1037,7 @@ public final class App {
         if (Jt.button("Preview AI input").key("ai-preview-button").use(actions.col(0))) {
             clearState(state, "ai-error", "ai-preview", "ai-hash");
             try {
-                String preview = runAi(folder, mode, student, context, null);
+                String preview = runAi(folder, mode, student, question, context, null);
                 String hash = lineValue(preview, "Preview hash: ");
                 if (!hash.matches("[0-9a-f]{64}")) {
                     throw new IOException(
@@ -1034,9 +1063,8 @@ public final class App {
                 .key("ai-generate-button").use(actions.col(1))) {
             clearState(state, "ai-error", "ai-active-report");
             try {
-                String response = runAi(folder, mode, student, context, state.getString("ai-hash"));
-                // This final CLI control line identifies the saved artifact; report prose is never parsed.
-                openAiReport(folder, lineValue(response, "Saved AI report: "), state);
+                String response = runAi(folder, mode, student, question, context, state.getString("ai-hash"));
+                openGeneratedAiReport(folder, response, state);
             } catch (IOException e) {
                 state.put("ai-error", e.getMessage());
             } catch (InterruptedException e) {
@@ -1054,14 +1082,53 @@ public final class App {
         showAiHistory(folder, parent);
         String error = state.getString("ai-error", "");
         if (!error.isEmpty()) {
-            showError("The AI review could not be completed.",
-                    "Check the review type and student above, then use Preview AI input to try again. "
-                            + "If generation fails, ask the administrator to check the AI connection. Your marks are saved.",
-                    error, parent);
+            showError(aiErrorTitle(error), aiErrorGuidance(error), error, parent);
         }
         String active = state.getString("ai-active-report", "");
         if (!active.isEmpty()) {
             showAiReport(folder, active, parent);
+        }
+    }
+
+    static String aiErrorTitle(String error) {
+        if (error.startsWith(AI_SAVED_REPORT_ERROR)) { return AI_SAVED_REPORT_ERROR; }
+        if (error.contains("json_validate_failed")) { return "Groq could not generate the required report format."; }
+        return "The AI review could not be completed.";
+    }
+
+    static String aiErrorGuidance(String error) {
+        if (error.startsWith(AI_SAVED_REPORT_ERROR)) {
+            return "Restart the application to load the latest code, then open this report from Saved AI reports. "
+                    + "You do not need to generate again or use more Groq quota. If it still cannot open, "
+                    + "share the technical details below. Your marks are saved.";
+        }
+        if (error.contains("json_validate_failed")) {
+            return "Groq rejected its generated response because it did not match the report format. "
+                    + "No report was saved for this attempt. You can click Generate AI report once to try again; "
+                    + "this uses Groq quota. If it repeats, share the technical details below. "
+                    + "No automatic retry was made. Your marks are saved.";
+        }
+        if (error.contains("HTTP 413")) {
+            return "Groq rejected this request because it is too large. Shorten the assessment context to the selected "
+                    + "question and preview again. If it still fails, check the model's request limits. "
+                    + "Waiting or increasing the app's character limit will not make this request smaller. Your marks are saved.";
+        }
+        return "Check the review type, student and question above, then use Preview AI input to try again. "
+                + "If generation fails, ask the administrator to check the AI connection. Your marks are saved.";
+    }
+
+    /** Opening a saved result can fail even though the provider request and save succeeded. */
+    static void openGeneratedAiReport(Path run, String response, TypedMap state) throws IOException {
+        // This final backend control line identifies the saved artifact; report prose is never parsed.
+        String file = lineValue(response, "Saved AI report: ");
+        if (file.isBlank()) {
+            throw new IOException("No saved report was returned. Check Saved AI reports and try opening it there.");
+        }
+        try {
+            openAiReport(run, file, state);
+        } catch (IOException e) {
+            state.remove("ai-active-report");
+            state.put("ai-error", AI_SAVED_REPORT_ERROR + "\n" + e.getMessage());
         }
     }
 
@@ -1114,12 +1181,15 @@ public final class App {
             if (!report.student().isBlank()) {
                 Jt.text("Student: " + report.student()).use(parent);
             }
-            if (!"grading-assistant-v5".equals(report.promptVersion())) {
+            if (!AiReport.usesJavaObservations(report.promptVersion())) {
                 Jt.info("This historical report contains AI-written interpretations. "
                         + "Check them against the recorded results before using its advice.").use(parent);
             }
             Jt.text(report.summary()).use(parent);
             Jt.html(DOWNLOADS.textLink(report.text(), "ai-review.txt", "text/plain")).use(parent);
+            if (!report.ratings().isEmpty()) {
+                Jt.html(AiReportView.ratingsHtml(report)).use(parent);
+            }
             Jt.html(AiReportView.findingsHtml(report)).use(parent);
             if (!report.observedFacts().isBlank()) {
                 var facts = Jt.expander("All recorded results (Java)").key("ai-report-facts").use(parent);
@@ -1142,28 +1212,39 @@ public final class App {
         }
     }
 
-    static String selectionKey(Path run, String mode, String student, String context) {
-        return run.toAbsolutePath().normalize() + "\u0000" + mode + "\u0000" + student + "\u0000" + context;
+    static String selectionKey(Path run, String mode, String student, String question, String context) {
+        return run.toAbsolutePath().normalize() + "\u0000" + mode + "\u0000" + student
+                + "\u0000" + question + "\u0000" + context;
     }
 
-    // Javelit renders the configured index when rebuilding a selectbox,
-    // independently of its saved return value.
+    // Javelit 0.86 hashes the selected index into the widget ID. Keep its identity stable
+    // while updating the displayed index, so a selection does not recreate the widget.
     static io.javelit.components.input.SelectBoxComponent.Builder<String> statefulSelectbox(
             String label, List<String> options, String key) {
-        int index = Math.max(0, options.indexOf(Jt.componentsState().getString(key, "")));
-        // Discard superseded index variants so returning to an earlier option cannot
-        // revive its stale value.
-        return Jt.selectbox(label, options).index(index).key(key).noPersist();
+        String widgetKey = Jt.urlPath() + "/" + key;
+        // Navigation stores the latest value under the bare key after the page finishes.
+        // A plain map reads that value without applying Javelit's page prefix again.
+        Map<String, Object> values = new HashMap<>(Jt.componentsState());
+        Object selected = values.getOrDefault(widgetKey, Jt.componentsState().getString(widgetKey, ""));
+        int index = Math.max(0, options.indexOf(selected));
+        return new io.javelit.components.input.SelectBoxComponent.Builder<String>(label, options) {
+            @Override
+            protected String generateInternalKey() {
+                // Different pages or option lists still get independent selection state.
+                String identity = Jt.urlPath() + "\u0000" + key + "\u0000" + String.join("\u0000", options);
+                return Jt.urlPath() + "/select-" + UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
+            }
+        }.index(index).key(widgetKey).noPersist();
     }
 
-    private static String runAi(Path savedRun, String mode, String student, String context, String hash)
+    private static String runAi(Path savedRun, String mode, String student, String question, String context, String hash)
             throws IOException, InterruptedException {
         Path scratch = Files.createDirectories(SETTINGS.aiDirectory());
         Path contextFile = Files.createTempFile(scratch, "context-", ".txt");
         Path logFile = Files.createTempFile(scratch, "response-", ".txt");
         try {
             Files.writeString(contextFile, context, StandardCharsets.UTF_8);
-            List<String> arguments = aiArguments(savedRun, mode, student, contextFile, hash);
+            List<String> arguments = aiArguments(savedRun, mode, student, question, contextFile, hash);
             return BACKEND.job("ai.AiReviewJob", arguments, logFile, SETTINGS.aiTimeoutSeconds());
         } finally {
             Files.deleteIfExists(contextFile);
@@ -1171,11 +1252,12 @@ public final class App {
         }
     }
 
-    static List<String> aiArguments(Path run, String mode, String student, Path contextFile, String previewHash) {
+    static List<String> aiArguments(Path run, String mode, String student, String question, Path contextFile, String previewHash) {
         List<String> arguments = new ArrayList<>(List.of("--run", run.toString(),
                 "--mode", mode, "--context-file", contextFile.toString()));
         if (mode.equals("student")) {
             arguments.add("--student=" + student);
+            arguments.add("--question=" + question);
         }
         if (previewHash != null) {
             arguments.addAll(List.of("--generate", "--preview-hash", previewHash));

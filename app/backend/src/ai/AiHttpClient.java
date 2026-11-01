@@ -91,9 +91,19 @@ final class AiHttpClient {
         if (status == 429) {
             throw new IOException("AI provider rate or quota limit reached (HTTP 429). No automatic retry was made.");
         }
+        if (status == 413) {
+            throw new IOException("AI request is too large for the provider (HTTP 413). "
+                    + "Use student feedback for one question and shorten its assessment context, "
+                    + "or check the provider's request limits. Raising the local character limit will not fix this. "
+                    + "No automatic retry was made.");
+        }
         if (status < 200 || status >= 300) {
-            throw new IOException("AI provider returned HTTP " + status + rejectionDetails(response.body())
-                    + ". No automatic retry was made.");
+            String details = rejectionDetails(response.body());
+            String guidance = details.contains("code: json_validate_failed")
+                    ? " Groq could not generate the required JSON report format. No report was saved. You can retry manually."
+                    : "";
+            throw new IOException("AI provider returned HTTP " + status + details + "." + guidance
+                    + " No automatic retry was made.");
         }
         return response.body();
     }

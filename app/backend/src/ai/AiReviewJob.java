@@ -15,8 +15,9 @@ import marking.ResultStore;
  * Runs one AI review request in a separate JVM for the Javelit interface.
  * The first argument is the config file; the rest are named options:
  *
- *   preview (local only)  [--run <id or folder>] [--mode class|student|tests]
- *                         [--student <username> | --student=<username>] [--context-file <file>]
+ *   preview (local only)  [--run <id or folder>] [--mode class|student]
+ *                         [--student <username> --question <name>] [--context-file <file>]
+ *                         Student and question also accept --option=value for names starting with '-'.
  *   generate              the preview options plus --generate --preview-hash <Preview hash>
  *
  * A preview prints an Input hash (task data and prompt version) and a Preview hash, which also
@@ -58,13 +59,22 @@ public final class AiReviewJob {
         try {
             task = AiTask.parse(options.mode == null ? "class" : options.mode);
         } catch (IllegalArgumentException e) {
-            throw new UsageException("AI mode must be class, student or tests");
+            throw new UsageException("AI mode must be class or student");
         }
-        if (task == AiTask.STUDENT_FEEDBACK && options.student == null) {
+        if (!AiTask.available().contains(task)) {
+            throw new UsageException("AI mode must be class or student; Test ideas is no longer available");
+        }
+        if (task == AiTask.STUDENT_FEEDBACK && (options.student == null || options.student.isBlank())) {
             throw new UsageException("--mode student needs --student <exact username>");
         }
         if (task != AiTask.STUDENT_FEEDBACK && options.student != null) {
             throw new UsageException("--student requires --mode student");
+        }
+        if (task == AiTask.STUDENT_FEEDBACK && (options.question == null || options.question.isBlank())) {
+            throw new UsageException("--mode student needs --question <name>, e.g. Q1");
+        }
+        if (task != AiTask.STUDENT_FEEDBACK && options.question != null) {
+            throw new UsageException("--question requires --mode student");
         }
         if (options.previewHash != null && (!options.generate || !options.previewHash.matches("[0-9a-fA-F]{64}"))) {
             throw new UsageException("--preview-hash requires --generate and a SHA-256 hash from a preview");
@@ -75,7 +85,7 @@ public final class AiReviewJob {
         ResultStore store = new ResultStore(GraderSettings.from(config).resultsDir());
         Path run = selectRun(store, options.run);
         AiReviewService service = new AiReviewService(config);
-        AiRequest request = service.preview(run, task, options.student, context);
+        AiRequest request = service.preview(run, task, options.student, options.question, context);
         if (options.previewHash != null && !options.previewHash.equalsIgnoreCase(service.previewHash(request))) {
             throw new IOException("AI evidence or provider settings changed after the preview. "
                     + "Preview again before generating.");
@@ -129,6 +139,7 @@ public final class AiReviewJob {
         private String run;
         private String mode;
         private String student;
+        private String question;
         private String contextFile;
         private boolean generate;
         private String previewHash;
@@ -145,10 +156,18 @@ public final class AiReviewJob {
                     case "--run" -> options.run = value(args, ++i, arg);
                     case "--mode" -> options.mode = value(args, ++i, arg);
                     case "--student" -> options.student = value(args, ++i, arg);
+                    case "--question" -> options.question = value(args, ++i, arg);
                     case "--context-file" -> options.contextFile = value(args, ++i, arg);
                     case "--generate" -> options.generate = true;
                     case "--preview-hash" -> options.previewHash = value(args, ++i, arg);
                     default -> {
+                        if (arg.startsWith("--question=")) {
+                            options.question = arg.substring("--question=".length());
+                            if (options.question.isBlank()) {
+                                throw new UsageException("--question needs a nonblank question name");
+                            }
+                            break;
+                        }
                         if (!arg.startsWith("--student=")) {
                             throw new UsageException(arg.startsWith("-") ? "Unknown option " + arg
                                     : "Unexpected argument " + arg);

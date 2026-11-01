@@ -30,9 +30,13 @@ public final class GroqProviderTest {
 
     public static void main(String[] args) throws Exception {
         normalRequest();
+        studentFeedbackRequest();
+        requestSpecificSchema();
         alternativeModels();
         qwenBudgetRejection();
+        gptOssFormatRejection();
         rejectedResponses();
+        oversizedRequest();
         safeErrorDiagnostics();
         reportValidation();
         transportBoundaries();
@@ -72,7 +76,7 @@ public final class GroqProviderTest {
             check(format.get("type").equals("json_schema") && Boolean.TRUE.equals(schema.get("strict")),
                     "strict schema requested");
             check(schema.get("name").equals("grading_assistant"), "stable schema name");
-            check(Json.write(schema.get("schema")).equals(Json.write(AiReport.schema())), "same report schema");
+            check(Json.write(schema.get("schema")).equals(Json.write(AiReport.schema(request()))), "same report schema");
             for (String unwanted : List.of("store", "tools", "tool_choice", "max_output_tokens", "reasoning", "temperature")) {
                 check(!wire.containsKey(unwanted), "omits unsupported or unnecessary " + unwanted);
             }
@@ -85,6 +89,64 @@ public final class GroqProviderTest {
                             && report.observedFacts().equals(AiFacts.summary(request())),
                     "provider works through existing review service with Java-generated observations");
             check(report.model().equals(settings().model()), "selected model retained in report");
+        }
+    }
+
+    private static void requestSpecificSchema() throws Exception {
+        try (Server server = new Server(exchange -> respond(exchange, 200, completed("{\"findings\":[]}")))) {
+            GroqProvider provider = server.provider();
+            String evidence = Json.write(Map.of("records", List.of(
+                    Map.of("id", "E0009", "kind", "diagnostic_code", "code", "MISSING_HEADER", "severity", "INFO"),
+                    Map.of("id", "E0004", "kind", "test_result", "part", "Q1a", "test_number", 1, "outcome", "PASSED"))));
+            AiRequest other = new AiRequest(AiTask.CLASS_REVIEW, "private-run", "", "", evidence,
+                    AiRequest.hash(AiTask.CLASS_REVIEW, "", evidence), Set.of("E0009", "E0004"));
+            for (AiRequest preview : List.of(request(), other)) {
+                provider.review(preview);
+                Map<String, Object> wire = Json.object(Json.read(server.body.get()));
+                Map<String, Object> format = Json.object(wire.get("response_format"));
+                Map<String, Object> schema = Json.object(Json.object(format.get("json_schema")).get("schema"));
+                Map<String, Object> findings = Json.object(Json.object(schema.get("properties")).get("findings"));
+                Map<String, Object> fields = Json.object(Json.object(findings.get("items")).get("properties"));
+                Map<String, Object> ids = Json.object(fields.get("evidence_ids"));
+                List<?> permitted = Json.array(Json.object(ids.get("items")).get("enum"));
+                check(permitted.equals(preview.evidenceIds().stream().sorted().toList()),
+                        "wire schema lists exactly this preview's evidence IDs in stable order");
+                check(!permitted.contains("E9999"), "invented evidence IDs are excluded by the response schema");
+                check(!preview.equals(other) || permitted.equals(List.of("E0004", "E0009")),
+                        "passing results and supporting diagnostics remain permitted citations");
+                check(Json.object(schema.get("properties")).keySet().equals(Set.of("findings"))
+                                && fields.keySet().equals(Set.of("next_step", "evidence_ids")),
+                        "schema leaves Java-owned facts out of model output");
+            }
+            check(server.calls.get() == 2, "each explicit preview uses one request with its own schema");
+        }
+    }
+
+    private static void studentFeedbackRequest() throws Exception {
+        AiRequest base = request();
+        Map<String, Object> scoped = Json.object(Json.read(base.evidenceJson()));
+        scoped.put("scope", "one_question");
+        scoped.put("question", "Q1");
+        String evidence = Json.write(scoped);
+        AiRequest student = new AiRequest(AiTask.STUDENT_FEEDBACK, base.runId(), "private-student", base.context(),
+                evidence, AiRequest.hash(AiTask.STUDENT_FEEDBACK, base.context(), evidence), base.evidenceIds());
+        Map<String, Object> answer = Json.object(Json.read(ANSWER));
+        try (Server server = new Server(exchange -> respond(exchange, 200, completed(Json.write(answer))))) {
+            AiReport report = new AiReviewService(settings(), server.provider()).generate(student);
+            check(report.ratings().isEmpty() && report.findings().size() == 1,
+                    "descriptive student feedback passes through the HTTP provider and report validation");
+            Map<String, Object> wire = Json.object(Json.read(server.body.get()));
+            Map<String, Object> format = Json.object(wire.get("response_format"));
+            Map<String, Object> schema = Json.object(Json.object(format.get("json_schema")).get("schema"));
+            Map<String, Object> properties = Json.object(schema.get("properties"));
+            check(properties.keySet().equals(Set.of("findings")), "student request uses the same simple findings schema");
+            check(Boolean.FALSE.equals(schema.get("additionalProperties"))
+                            && Json.array(schema.get("required")).equals(List.of("findings")),
+                    "wire schema excludes numerical scores and undeclared fields");
+            check(!report.text().contains(" / 5") && report.text().contains("Feedback (AI)"),
+                    "generated student download contains advice without a numeric score scale");
+            check(!server.body.get().contains("private-student"), "student local identity is not sent with feedback");
+            check(server.calls.get() == 1, "feedback uses the same single explicit provider call");
         }
     }
 
@@ -107,7 +169,7 @@ public final class GroqProviderTest {
                 Map<String, Object> schema = Json.object(format.get("json_schema"));
                 check(format.get("type").equals("json_schema") && Boolean.TRUE.equals(schema.get("strict")),
                         "alternative model still requests strict structured output");
-                check(Json.write(schema.get("schema")).equals(Json.write(AiReport.schema())),
+                check(Json.write(schema.get("schema")).equals(Json.write(AiReport.schema(request()))),
                         "alternative model uses the same report schema");
                 if (model.equals("future/model")) {
                     check(!wire.containsKey("reasoning_effort"), "unknown models receive no unsupported reasoning option");
@@ -144,6 +206,40 @@ public final class GroqProviderTest {
             check(wire.get("model").equals(selected.model()) && wire.get("reasoning_effort").equals("none")
                     && ((Number) wire.get("max_completion_tokens")).intValue() == 3000,
                     "failure does not change the selected model, mode or budget");
+        }
+    }
+
+    private static void gptOssFormatRejection() throws Exception {
+        String privateText = "PRIVATE_STUDENT_OUTPUT " + KEY + " untrusted provider detail";
+        String body = Json.write(Map.of("error", Map.of("type", "invalid_request_error",
+                "code", "json_validate_failed", "param", "response_format", "message", privateText,
+                "failed_generation", privateText)));
+        try (Server server = new Server(exchange -> respond(exchange, 400, body))) {
+            AiSettings selected = new AiSettings("openai/gpt-oss-120b", "TEST_GROQ_KEY", 5, 3000, 16000);
+            GroqProvider provider = new GroqProvider(selected, ignored -> KEY, server.uri(), client());
+            IOException failure = reject(() -> new AiReviewService(selected, provider).generate(request()),
+                    "GPT-OSS rejected JSON cannot become a saved report");
+            String message = failure.getMessage();
+            check(message.contains("HTTP 400") && message.contains("code: json_validate_failed")
+                            && message.contains("type: invalid_request_error") && message.contains("parameter: response_format"),
+                    "format failure retains safe HTTP, code, type and parameter details");
+            check(message.contains("Groq could not generate the required JSON report format")
+                            && message.contains("No report was saved") && message.contains("retry manually")
+                            && message.contains("No automatic retry was made"),
+                    "format failure explains what happened and leaves retries to the user");
+            check(!message.contains("PRIVATE_STUDENT_OUTPUT"), "format explanation excludes failed generation and raw provider text");
+            check(server.calls.get() == 1, "GPT-OSS format failure makes exactly one request without fallback");
+            Map<String, Object> wire = Json.object(Json.read(server.body.get()));
+            check(wire.get("model").equals(selected.model()) && wire.get("reasoning_effort").equals("low")
+                            && ((Number) wire.get("max_completion_tokens")).intValue() == 3000,
+                    "format failure does not change the model or completion budget");
+        }
+        String messageOnly = Json.write(Map.of("error", Map.of("message", "json_validate_failed " + privateText)));
+        try (Server server = new Server(exchange -> respond(exchange, 400, messageOnly))) {
+            IOException failure = reject(() -> server.provider().review(request()), "raw error text cannot select format guidance");
+            check(!failure.getMessage().contains("required JSON report format"),
+                    "specific guidance requires an allowlisted error code, not provider prose");
+            check(server.calls.get() == 1, "unclassified rejection is also never retried");
         }
     }
 
@@ -186,14 +282,38 @@ public final class GroqProviderTest {
         }
     }
 
+    private static void oversizedRequest() throws Exception {
+        String privateText = "PRIVATE_STUDENT_CODE " + KEY;
+        String body = Json.write(Map.of("error", Map.of("message", privateText, "param", "model")));
+        try (Server server = new Server(exchange -> respond(exchange, 413, body))) {
+            IOException failure = reject(() -> server.provider().review(request()), "oversized request");
+            check(failure.getMessage().contains("too large") && failure.getMessage().contains("HTTP 413"),
+                    "413 is clearly a request-size rejection");
+            check(failure.getMessage().contains("one question") && failure.getMessage().contains("local character limit"),
+                    "413 explains scope and the separate provider limit");
+            check(!failure.getMessage().contains(privateText) && !failure.getMessage().contains("parameter: model"),
+                    "413 does not leak code or mislabel the model as the problem");
+            check(server.calls.get() == 1, "oversized request is never retried automatically");
+        }
+    }
+
     private static void reportValidation() throws Exception {
         // JSON syntax alone is insufficient: AiReport validates shape and evidence references.
-        for (String answer : List.of("{\"summary\":\"Missing required fields\"}",
-                "{\"findings\":[{\"next_step\":\"Review the case.\",\"evidence_ids\":[\"E9999\"]}]}")) {
+        String privateText = "PRIVATE_STUDENT_OUTPUT " + KEY + " untrusted provider detail";
+        Map<String, String> answers = Map.of(
+                Json.write(Map.of("summary", privateText)), "The report must contain only the findings field.",
+                Json.write(Map.of("findings", List.of(Map.of("next_step", privateText,
+                        "evidence_ids", List.of(privateText))))),
+                "A suggestion cites an evidence ID that was not in the preview.");
+        for (var example : answers.entrySet()) {
+            String answer = example.getKey();
             try (Server server = new Server(exchange -> respond(exchange, 200, completed(answer)))) {
                 IOException failure = reject(() -> new AiReviewService(settings(), server.provider()).generate(request()),
                         "invalid report rejected by existing validation");
+                check(failure.getMessage().contains(example.getValue()), "safe validation reason reaches the caller");
                 check(failure.getMessage().contains("No grades were changed"), "grading remains independent");
+                check(!failure.getMessage().contains("PRIVATE_STUDENT_OUTPUT"), "validation error excludes student text");
+                check(server.calls.get() == 1, "report validation failure does not retry or fall back");
             }
         }
     }
@@ -371,8 +491,8 @@ public final class GroqProviderTest {
         String context = "Explain the observed failure.";
         String evidence = "{\"records\":[{\"id\":\"E0001\",\"kind\":\"test_result\",\"part\":\"Q1a\","
                 + "\"test_number\":1,\"outcome\":\"FAILED\"}]}";
-        return new AiRequest(AiTask.STUDENT_FEEDBACK, "private-run", "private-student", context, evidence,
-                AiRequest.hash(AiTask.STUDENT_FEEDBACK, context, evidence), Set.of("E0001"));
+        return new AiRequest(AiTask.CLASS_REVIEW, "private-run", "", context, evidence,
+                AiRequest.hash(AiTask.CLASS_REVIEW, context, evidence), Set.of("E0001"));
     }
     private static String completed(String answer) {
         return Json.write(Map.of("choices", List.of(Map.of("finish_reason", "stop", "message",

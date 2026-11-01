@@ -6,6 +6,10 @@ into marks, and shows how the class did. Everything happens in one browser app b
 [Javelit](https://javelit.io): upload two folders, run the batch, then review the performance
 dashboard, the score report, code similarity and optional AI feedback.
 
+The optional AI assistant offers class review and descriptive student feedback. Student
+feedback reviews complete retained Java files for one selected question, explaining supported
+strengths and useful improvements without numerical AI ratings. It never changes course marks.
+
 AI generation uses Groq. Grading never needs it; to try the AI review, create a free API key
 in the [Groq Console](https://console.groq.com/keys), set it as the `GROQ_API_KEY` environment
 variable, and start the app again. The free tier allows only a few reviews, so each teammate

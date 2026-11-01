@@ -44,7 +44,7 @@ public final class GroqProvider implements AiProvider {
         body.put("max_completion_tokens", settings.maxOutputTokens());
         body.put("stream", false);
         body.put("response_format", Map.of("type", "json_schema", "json_schema",
-                Map.of("name", "grading_assistant", "strict", true, "schema", AiReport.schema())));
+                Map.of("name", "grading_assistant", "strict", true, "schema", AiReport.schema(request))));
         if (!settings.reasoningEffort().isEmpty()) {
             body.put("reasoning_effort", settings.reasoningEffort());
         }
