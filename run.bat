@@ -1,4 +1,5 @@
 @echo off
+rem Compiles the backend, then opens the Javelit app in the browser (http://localhost:8080).
 setlocal
 cd /d "%~dp0"
 
@@ -20,11 +21,10 @@ if %JAVAC_MAJOR% LSS 21 goto unsupportedJava
 
 set "APP_SOURCE=app/frontend/App.java"
 set "APP_CLASSES=app/backend/classes"
-set "JAVELIT_JAR=javelit.jar"
+set "JAVELIT_JAR=lib/javelit.jar"
 if exist "src\frontend\App.java" (
     set "APP_SOURCE=src/frontend/App.java"
     set "APP_CLASSES=classes"
-    set "JAVELIT_JAR=lib/javelit.jar"
 )
 if not exist "%JAVELIT_JAR%" (
     echo Javelit is missing: %JAVELIT_JAR%. Restore the bundled library before launching.
@@ -33,6 +33,10 @@ if not exist "%JAVELIT_JAR%" (
 
 call "%~dp0compile.bat"
 if errorlevel 1 exit /b %errorlevel%
+
+rem Javelit fails with "wrong name: App" unless it starts from the folder's exact spelling on disk
+rem (a terminal may report c:\ for C:\), so switch to that spelling first.
+for /f "delims=" %%P in ('java -cp "%APP_CLASSES%" ui.javelit.RealPath 2^>nul') do cd /d "%%P"
 
 rem Page-wide CSS (wider column, tighter spacing) kept next to App.java.
 set "HEADERS_OPTION="

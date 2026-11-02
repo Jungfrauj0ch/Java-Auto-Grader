@@ -1,6 +1,6 @@
 Bundled Javelit Maven metadata inventory
 
-Source: javelit.jar
+Source: lib/javelit.jar
 SHA256: f4234d9038c765d8be11097eb33bec07c607009551f9fa0a2a76c040a869ead0
 
 These coordinates are read from embedded META-INF/maven/*/pom.properties.

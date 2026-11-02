@@ -13,7 +13,7 @@ The reproducible authoring source is `docs/presentation/build-deck.mjs`. It uses
 | 0:00-0:40 | Problem and scope | Batch inputs, deterministic grades, saved reports | Confirm with team |
 | 0:40-2:10 | Architecture | Pipeline diagram; explain each boundary in plain language | Confirm with team |
 | 2:10-3:40 | OOP and one submission | TestExecutor interface, ExecutionResult, StudentResult | Confirm with team |
-| 3:40-7:40 | Live Javelit demonstration | One batch, marks, anomaly details, downloads, reopen run | Confirm with team |
+| 3:40-7:40 | Live Javelit demonstration | One batch, performance dashboard, marks, anomaly details, downloads, reopen run | Confirm with team |
 | 7:40-9:10 | Algorithms and tradeoffs | Marking rules and similarity review | Confirm with team |
 | 9:10-10:10 | Libraries and optional AI | Direct dependencies; AI does not award grades | Confirm with team |
 | 10:10-12:00 | Reliability and limitations | Test evidence, clean extraction, honest limitations | Confirm with team |
@@ -38,6 +38,7 @@ Use one laptop and one browser. Keep a previously completed run ready as a clear
 | Saved results | `marking.ResultStore` | Writes a complete run into a staging folder, then publishes it; reloads without regrading. |
 | Diagnostics | `report.diagnostics` | Retains failures, anomalies and relevant evidence, including failed attempts. |
 | Analytics | `analytics.ClassAnalytics` | Computes statistics from marks already awarded. |
+| Performance dashboard | `App.PerformanceDashboard` (nested in `App.java`) | Summarises a saved run into score cards and three class-level charts; it never regrades. |
 | Similarity review | `plagiarism.SimilarityChecker`, `Fingerprinter` | Compares student-authored token fingerprints; requires human review. |
 | Optional AI | `ai.AiReviewService`, `ai.AiProvider` | Sends previewed evidence after an explicit action, validates advice and stores it separately. |
 
@@ -51,7 +52,7 @@ The Javelit layout remains in `App.java`: the upload columns, grading action, sa
 
 Keep process launching in `BackendRunner`, report discovery/preview rules in `ReportFiles`, and local download serving in `ReportDownloads`. The relevant App fields are `BACKEND` and `DOWNLOADS`; `generatedCsvReports` delegates to `ReportFiles.list`. Use a report's `available()` to decide whether it can be downloaded and `previewAvailable()` to decide whether it can be displayed. A large report can be available for download even when its preview is omitted.
 
-Start with `run.bat` or `run.sh`. These compile the backend/helpers and supply Javelit's additional classpath through `-cp`, plus `-Dautograder.classes` for subprocesses. Running the Java source directly without that classpath will not find the extracted helpers. The launchers use `app/backend/classes` in the working repository and `classes` in the release layout. Restart through the launcher after editing helper source so the compiled helper classes are refreshed. Keep `Main` and the CLI backend entry points: AI and optional template export still call them internally.
+Start with `run.bat` or `run.sh`. These compile the backend/helpers and supply Javelit's additional classpath through `-cp`, plus `-Dautograder.classes` for subprocesses. Running the Java source directly without that classpath will not find the extracted helpers. The launchers use `app/backend/classes` in the working repository and `classes` in the release layout. Restart through the launcher after editing helper source so the compiled helper classes are refreshed. Each backend task runs as its own job through `BackendRunner`: `grader.UploadedGradingJob` for grading, `plagiarism.PlagiarismJob` for similarity, `ai.AiReviewJob` for AI review and `report.scoresheet.ScoresheetJob` for the optional template export. The command-line interface and the separate web dashboard were removed so that this app is the only interface.
 
 The long-batch and clean-release checks are separate from the layout handoff. Record their final results when they finish; do not mark the manual rehearsal items complete from a source review.
 
@@ -83,7 +84,7 @@ These are implementation tradeoffs, not claims that the team benchmarked every a
 
 | Item | Version or boundary | Use and reason |
 | --- | --- | --- |
-| Javelit | 0.86.0 in the bundled `javelit.jar` | Java-authored browser UI; avoids maintaining a separate JavaScript framework for the main presentation flow |
+| Javelit | 0.86.0 in the bundled `lib/javelit.jar` | Java-authored browser UI; avoids maintaining a separate JavaScript framework for the main presentation flow |
 | Tablesaw Core | 0.44.4, bundled inside Javelit | Native table objects for the similarity report display; reused rather than adding another table library |
 | Java standard library | Backend targets Java 17; Javelit launcher requires JDK 21+ | File/ZIP I/O, collections, processes, concurrency, local HTTP and remote HTTP requests |
 | Groq API | Optional external service, not an imported SDK | Provides advisory review of previewed grading evidence; deterministic grading works without it |

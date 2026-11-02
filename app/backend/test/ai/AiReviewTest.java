@@ -46,10 +46,12 @@ public final class AiReviewTest {
         previewsAndModes();
         boundedEvidence();
         rejectedResponsesAndProviderFailure();
+        safeValidationDiagnostics();
         separateReportPersistence();
         providerProvenance();
         observedFactsAndPromptVersions();
         javaOwnsReportObservations();
+        feedbackFocus();
         previousPromptCompatibility();
         preparedContextPersistence();
         jsonBoundaryChecks();
@@ -70,10 +72,10 @@ public final class AiReviewTest {
             });
             String context = "Explain boundary cases for " + FIRST + " and " + SECOND + "; contact " + EMAIL
                     + "; files " + WINDOWS_PATH + " and " + UNIX_PATH;
-            for (AiTask task : AiTask.values()) {
+            for (AiTask task : AiTask.available()) {
                 int before = calls.get();
                 AiRequest request = service.preview(fixture.saved, task,
-                        task == AiTask.STUDENT_FEEDBACK ? FIRST : "", context);
+                        task == AiTask.STUDENT_FEEDBACK ? FIRST : "", task == AiTask.STUDENT_FEEDBACK ? "Q1" : "", context);
                 check(calls.get() == before, "preview never calls provider: " + task);
                 check(request.task() == task && request.runId().equals(fixture.run.runId()), "local request identity");
                 check(!request.evidenceIds().isEmpty(), "preview contains citable evidence");
@@ -96,16 +98,16 @@ public final class AiReviewTest {
                 check(AiReviewService.loadReport(savedReport).equals(report.text()),
                         "checks and local observations save and reopen for " + task);
             }
-            rejects(() -> service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, "alpha.fixture", ""),
+            rejects(() -> service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, "alpha.fixture", "Q1", ""),
                     "partial student identity cannot select a different student");
-            rejects(() -> service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, "missing.fixture", ""),
+            rejects(() -> service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, "missing.fixture", "Q1", ""),
                     "unknown student rejected");
-            rejects(() -> service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, "", ""), "student mode requires selection");
-            AiRequest selected = service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, FIRST, "");
+            rejects(() -> service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, "", "Q1", ""), "student mode requires selection");
+            AiRequest selected = service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, FIRST, "Q1", "");
             check(selected.student().equals(FIRST), "selected identity retained locally");
             check(!selected.payload().contains("SECOND_STUDENT_TEST"), "student mode excludes other students' test evidence");
             check(selected.payload().contains("FIRST_STUDENT_TEST"), "student mode keeps selected test evidence");
-            check(service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, FIRST.toUpperCase(java.util.Locale.ROOT), "")
+            check(service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, FIRST.toUpperCase(java.util.Locale.ROOT), "Q1", "")
                     .equals(selected), "case-insensitive exact selection resolves to canonical identity");
             for (String sensitive : List.of(FIRST, SECOND, EMAIL, WINDOWS_PATH, UNIX_PATH)) {
                 AiRequest redacted = service.preview(fixture.saved, AiTask.CLASS_REVIEW, "", sensitive);
@@ -127,9 +129,9 @@ public final class AiReviewTest {
         try (Fixture fixture = new Fixture(1, 120, 500)) {
             AiSettings bounded = new AiSettings("fake-model", "AI_REVIEW_TEST_NO_KEY", 5, 1000, 4000);
             AiReviewService service = new AiReviewService(bounded, request -> { throw new AssertionError("preview called provider"); });
-            for (AiTask task : AiTask.values()) {
+            for (AiTask task : AiTask.available()) {
                 String student = task == AiTask.STUDENT_FEEDBACK ? FIRST : "";
-                AiRequest request = service.preview(fixture.saved, task, student, "");
+                AiRequest request = service.preview(fixture.saved, task, student, task == AiTask.STUDENT_FEEDBACK ? "Q1" : "", "");
                 Map<String, Object> evidence = Json.object(Json.read(request.evidenceJson()));
                 List<?> records = Json.array(evidence.get("records"));
                 int omitted = ((Number) evidence.get("omitted_records")).intValue();
@@ -140,7 +142,9 @@ public final class AiReviewTest {
                 var retainedIds = records.stream().map(row -> Json.string(Json.object(row).get("id")))
                         .collect(java.util.stream.Collectors.toSet());
                 check(retainedIds.equals(request.evidenceIds()), "only retained records can be cited");
-                check(service.preview(fixture.saved, task, student, "").equals(request), "bounded selection and hash are deterministic");
+                check(schemaEvidenceIds(request).equals(request.evidenceIds().stream().sorted().toList()),
+                        "response schema permits only retained evidence, excluding omitted records");
+                check(service.preview(fixture.saved, task, student, task == AiTask.STUDENT_FEEDBACK ? "Q1" : "", "").equals(request), "bounded selection and hash are deterministic");
                 check(Json.array(evidence.get("limitations")).size() > 0, "payload discloses evidence limits");
             }
             rejects(() -> service.preview(fixture.saved, AiTask.CLASS_REVIEW, "", "x".repeat(6001)),
@@ -193,10 +197,91 @@ public final class AiReviewTest {
         }
     }
 
+    private static void safeValidationDiagnostics() throws Exception {
+        try (Fixture fixture = new Fixture(2, 2)) {
+            AiReviewService previewer = new AiReviewService(SETTINGS, AiReviewTest::response);
+            AiRequest request = previewer.preview(fixture.saved, AiTask.CLASS_REVIEW, "", "");
+            Map<String, String> originalFiles = hashes(fixture.root);
+            String id = firstId(request);
+            String privateText = "PRIVATE_PROVIDER_CONTENT " + WINDOWS_PATH;
+            Map<String, Object> finding = Map.of("next_step", privateText, "evidence_ids", List.of(id));
+            Map<String, String> cases = new LinkedHashMap<>();
+            cases.put(Json.write(Map.of("findings", List.of(), privateText, true)),
+                    "The report must contain only the findings field.");
+            cases.put(Json.write(Map.of("findings", privateText)), "The findings field must be a list.");
+            cases.put(Json.write(Map.of("findings", java.util.Collections.nCopies(5, finding))),
+                    "The report contains more than four suggestions.");
+            cases.put(Json.write(Map.of("findings", List.of(privateText))), "Each suggestion must be an object.");
+            cases.put(Json.write(Map.of("findings", List.of(Map.of("next_step", privateText)))),
+                    "Each suggestion must contain only next_step and evidence_ids.");
+            cases.put(reportFields(privateText, privateText), "Evidence references must be a list.");
+            cases.put(reportFields(privateText, List.of()), "Each suggestion must cite at least one evidence record.");
+            cases.put(reportFields(privateText, java.util.Collections.nCopies(13, id)),
+                    "A suggestion cites more than twelve evidence records.");
+            cases.put(reportFields(privateText, List.of(42)), "Evidence IDs must be text.");
+            cases.put(reportFields(privateText, List.of(privateText)),
+                    "A suggestion cites an evidence ID that was not in the preview.");
+            cases.put(reportFields(privateText, List.of(id, id)), "A suggestion repeats an evidence ID.");
+            cases.put(reportFields(42, List.of(id)), "Report text must be a string.");
+            cases.put(reportFields(" \t\n", List.of(id)), "Report text must not be blank.");
+            cases.put(reportFields(privateText + "x".repeat(2001), List.of(id)),
+                    "Report text exceeds the 2000-character limit.");
+            cases.put(reportFields(privateText + "\0", List.of(id)), "Report text contains a null character.");
+            for (var example : cases.entrySet()) {
+                AtomicInteger calls = new AtomicInteger();
+                AiReviewService service = new AiReviewService(SETTINGS, ignored -> {
+                    calls.incrementAndGet(); return example.getKey();
+                });
+                try {
+                    service.generate(request);
+                    throw new AssertionError("Invalid report accepted: " + example.getValue());
+                } catch (IOException expected) {
+                    check(expected.getMessage().equals("AI report validation failed: " + example.getValue()
+                                    + " No grades were changed."),
+                            "validation reports the failed rule: " + example.getValue());
+                    java.io.StringWriter trace = new java.io.StringWriter();
+                    expected.printStackTrace(new java.io.PrintWriter(trace));
+                    check(!trace.toString().contains("PRIVATE_PROVIDER_CONTENT")
+                                    && !trace.toString().contains(WINDOWS_PATH),
+                            "validation diagnostics never expose model content or local paths");
+                }
+                check(calls.get() == 1, "validation failure does not automatically retry");
+            }
+            for (String malformed : List.of("not JSON " + privateText, Json.write(List.of(privateText)))) {
+                AiReviewService service = new AiReviewService(SETTINGS, ignored -> malformed);
+                try {
+                    service.generate(request);
+                    throw new AssertionError("Malformed report accepted");
+                } catch (IOException expected) {
+                    check(expected.getMessage().equals("The AI response was not a valid evidence-linked report. No grades were changed."),
+                            "unexpected parsing failures retain a safe generic message");
+                    java.io.StringWriter trace = new java.io.StringWriter();
+                    expected.printStackTrace(new java.io.PrintWriter(trace));
+                    check(!trace.toString().contains("PRIVATE_PROVIDER_CONTENT")
+                                    && !trace.toString().contains(WINDOWS_PATH),
+                            "generic parsing errors do not expose malformed content through their cause");
+                }
+            }
+            check(hashes(fixture.root).equals(originalFiles),
+                    "validation failures preserve grades and do not save rejected reports");
+        }
+    }
+
+    private static String reportFields(Object nextStep, Object evidenceIds) {
+        return Json.write(Map.of("findings", List.of(Map.of("next_step", nextStep, "evidence_ids", evidenceIds))));
+    }
+
+    private static List<?> schemaEvidenceIds(AiRequest request) {
+        Map<String, Object> properties = Json.object(AiReport.schema(request).get("properties"));
+        Map<String, Object> findings = Json.object(properties.get("findings"));
+        Map<String, Object> fields = Json.object(Json.object(findings.get("items")).get("properties"));
+        return Json.array(Json.object(Json.object(fields.get("evidence_ids")).get("items")).get("enum"));
+    }
+
     private static void separateReportPersistence() throws Exception {
         try (Fixture fixture = new Fixture(2, 2)) {
             AiReviewService service = new AiReviewService(SETTINGS, AiReviewTest::response);
-            AiRequest request = service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, FIRST, "Review boundary cases");
+            AiRequest request = service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, FIRST, "Q1", "Review boundary cases");
             AiReport report = service.generate(request);
             Map<String, String> originalFiles = hashes(fixture.saved);
             Path first = service.save(fixture.saved, request, report);
@@ -227,7 +312,7 @@ public final class AiReviewTest {
             check(service.loadReport(second).equals(firstText), "reopening preserves report text");
             check(fixture.store.listRuns().equals(List.of(fixture.saved)), "AI reports do not enter grading history");
             check(hashes(fixture.saved).equals(originalFiles), "save and reopen preserve every saved grading artifact");
-            AiRequest other = service.preview(fixture.saved, AiTask.TEST_IDEAS, "", "Different review");
+            AiRequest other = service.preview(fixture.saved, AiTask.CLASS_REVIEW, "", "Different review");
             rejects(() -> service.save(fixture.saved, other, report), "report cannot be attached to another request");
             check(hashes(fixture.saved).equals(originalFiles), "mismatched report does not alter grading artifacts");
             for (String name : List.of("report.txt", "request.json", "response.json")) {
@@ -380,7 +465,7 @@ public final class AiReviewTest {
                             && report.summary().equals(alternative.summary())
                             && report.observedFacts().equals(alternative.observedFacts()),
                     "changing AI advice cannot change the summary or recorded observations");
-            check(report.text().contains(step) && report.limitations().isEmpty(),
+            check(report.text().contains(step) && !report.data().containsKey("limitations"),
                     "useful AI checks remain visible without AI-written limitations");
             check(report.data().keySet().equals(java.util.Set.of("findings"))
                             && Json.object(Json.array(report.data().get("findings")).get(0)).keySet()
@@ -423,7 +508,123 @@ public final class AiReviewTest {
     private static AiReport content(AiReport original, String summary, List<AiReport.Finding> findings,
                                     List<String> limitations, String observedFacts) {
         return new AiReport(original.task(), original.runId(), original.student(), original.model(), original.provider(),
-                original.generatedAt(), original.inputHash(), summary, findings, limitations, original.promptVersion(), observedFacts);
+                original.generatedAt(), original.inputHash(), summary, findings, limitations, original.promptVersion(), observedFacts,
+                original.ratings(), original.question());
+    }
+
+    private static void feedbackFocus() throws Exception {
+        try (Fixture fixture = new Fixture(1, 1)) {
+            Path run = saveFocusRun(fixture.root, false);
+            Map<String, String> gradesBefore = hashes(run);
+            AiReviewService service = new AiReviewService(SETTINGS, AiReviewTest::response);
+            // Mixed-question suggestions belong to class review; student isolation has its own suite.
+            for (AiTask task : List.of(AiTask.CLASS_REVIEW)) {
+                AiRequest request = service.preview(run, task, task == AiTask.STUDENT_FEEDBACK ? FIRST : "", "");
+                String partKind = task == AiTask.STUDENT_FEEDBACK ? "part_result" : "part_summary";
+                String totals = evidenceId(request, task == AiTask.STUDENT_FEEDBACK ? "student_totals" : "class_totals", null);
+                String passed = evidenceId(request, partKind, "Q1a");
+                String failed = evidenceId(request, partKind, "Q2b");
+                String missing = evidenceId(request, partKind, "Q3");
+                String info = evidenceId(request, "diagnostic_count", null);
+                String response = Json.write(Map.of("findings", List.of(
+                        checkData("Check the rubric again for full marks.", totals, passed),
+                        checkData("Compare Q2b's output with the supplied expected student and GPA.", failed),
+                        checkData("Correct the already reported header warning.", info),
+                        checkData("Locate the required Q3 source before running its tester.", missing))));
+                AiReport report = AiReport.parse(withUnassessedRatings(request, response), request, "fake-model", "Groq");
+                check(report.findings().size() == 2
+                                && report.findings().get(0).evidenceIds().equals(List.of(failed))
+                                && report.findings().get(1).evidenceIds().equals(List.of(missing)),
+                        task + " retains failed and missing parts without generic full-mark or INFO-only advice");
+                check(report.observedFacts().contains("Q1a") && report.observedFacts().contains("FULL_MARKS")
+                                && report.observedFacts().contains("INFO:MISSING_HEADER"),
+                        "filtering advice does not hide successful results or recorded diagnostics");
+                Path saved = service.save(run, request, report);
+                check(AiReviewService.loadReport(saved).equals(report.text())
+                                && AiReviewService.loadReportData(saved).equals(report),
+                        "focused advice survives saving and reopening for " + task);
+                rejects(() -> AiReport.parse(Json.write(Map.of("findings", List.of(
+                        checkData("", passed)))), request, "fake-model"),
+                        "malformed text in a pass-only finding is validated before filtering");
+                rejects(() -> AiReport.parse(Json.write(Map.of("findings", List.of(
+                        checkData("Check the successful part.", passed, "E9999")))), request, "fake-model"),
+                        "unknown references cannot hide in a finding that would be filtered");
+            }
+            check(hashes(run).equals(gradesBefore), "focused reports leave every saved grading file unchanged");
+
+            Path passingRun = saveFocusRun(fixture.root, true);
+            AiRequest passing = service.preview(passingRun, AiTask.STUDENT_FEEDBACK, FIRST, "Q1", "");
+            String passed = evidenceId(passing, "part_result", "Q1a");
+            String generic = response(passed, "Check the rubric again for full marks.");
+            AiReport empty = AiReport.parse(withUnassessedRatings(passing, generic), passing, "fake-model", "Groq");
+            check(empty.findings().isEmpty() && empty.summary().contains("No supported changes suggested")
+                            && empty.summary().contains("not a guarantee") && empty.observedFacts().contains("FULL_MARKS"),
+                    "all-passing feedback does not manufacture problems or claim proven correctness");
+            Path savedEmpty = service.save(passingRun, passing, empty);
+            check(AiReviewService.loadReport(savedEmpty).equals(empty.text()), "an empty focused report can be reopened");
+
+            rejects(() -> service.preview(passingRun, AiTask.TEST_IDEAS, "", ""), "new test-idea previews are disabled");
+            AiRequest ideas = requestForVersion(AiEvidence.build(fixture.store.load(passingRun),
+                    fixture.store.loadDiagnostics(passingRun), AiTask.TEST_IDEAS, "", "Preserve the specified return type.",
+                    SETTINGS.maxInputCharacters()), "grading-assistant-v6");
+            String successfulPart = evidenceId(ideas, "part_summary", "Q1a");
+            check(AiReport.parse(response(successfulPart, "Add an empty-input test using the specified return type."),
+                            ideas, "fake-model").findings().size() == 1,
+                    "historical test ideas retain their original successful-case advice");
+            AiReport oldIdeas = AiReport.parse(response(successfulPart, "Keep the historical idea."), ideas, "fake-model");
+            Path oldIdeasFile = AiReportStore.save(passingRun, ideas, oldIdeas);
+            check(AiReviewService.loadReport(oldIdeasFile).equals(oldIdeas.text()), "saved test ideas still reopen unchanged");
+            rejects(() -> service.generate(ideas), "old test ideas cannot trigger another provider request");
+
+            AiRequest previous = requestForVersion(passing, "grading-assistant-v5");
+            AiReport historical = AiReport.parse(generic, previous, "fake-model", "Groq");
+            check(historical.findings().size() == 1 && historical.text().contains("Check the rubric again"),
+                    "historical v5 advice is preserved rather than filtered by newer rules");
+            Path oldFile = AiReportStore.save(passingRun, previous, historical);
+            check(AiReviewService.loadReport(oldFile).equals(historical.text()),
+                    "v5 report reopens with its original advice and text");
+            AtomicInteger calls = new AtomicInteger();
+            AiReviewService guarded = new AiReviewService(SETTINGS, request -> {
+                calls.incrementAndGet(); return generic;
+            });
+            check(!service.previewHash(passing).equals(service.previewHash(previous)), "v5 approval cannot authorize current feedback");
+            rejects(() -> guarded.generate(previous), "v5 previews cannot request current generation");
+            check(calls.get() == 0, "stale v5 requests fail before contacting the provider");
+        }
+    }
+
+    private static Map<String, Object> checkData(String step, String... ids) {
+        return Map.of("next_step", step, "evidence_ids", List.of(ids));
+    }
+
+    private static String evidenceId(AiRequest request, String kind, String part) {
+        return Json.array(Json.object(Json.read(request.evidenceJson())).get("records")).stream().map(Json::object)
+                .filter(row -> kind.equals(row.get("kind")) && (part == null || part.equals(row.get("part"))))
+                .map(row -> Json.string(row.get("id"))).findFirst().orElseThrow();
+    }
+
+    private static Path saveFocusRun(Path root, boolean passingOnly) throws Exception {
+        PartResult full = new PartResult("Q1a", "Q1", "Q1aTester", 1, 1, GradeStatus.FULL_MARKS,
+                List.of(new TestCaseResult(1, "Known successful input", "ok", "ok", TestOutcome.PASSED, "")), List.of(), "");
+        PartResult partial = new PartResult("Q2b", "Q2", "Q2bTester", 2, 1, GradeStatus.PARTIAL,
+                List.of(new TestCaseResult(1, "First student", "A,4.0", "A,4.0", TestOutcome.PASSED, ""),
+                        new TestCaseResult(2, "Top student", "B,4.1", "A,4.0", TestOutcome.FAILED, "")), List.of(), "");
+        PartResult missing = new PartResult("Q3", "Q3", "Q3Tester", 1, 0, GradeStatus.MISSING,
+                List.of(new TestCaseResult(1, "Sort shapes", "", "", TestOutcome.NOT_RUN, "Source missing")), List.of(), "");
+        List<QuestionResult> questions = new ArrayList<>();
+        questions.add(new QuestionResult("Q1", 1, List.of(full)));
+        if (!passingOnly) {
+            questions.add(new QuestionResult("Q2", 1, List.of(partial)));
+            questions.add(new QuestionResult("Q3", 1, List.of(missing)));
+        }
+        String runId = passingOnly ? "20261030-000002" : "20261030-000001";
+        GradingRun run = new GradingRun(runId, LocalDateTime.of(2026, 10, 30, 0, 0), "focus fixture",
+                List.of(new StudentResult(FIRST, "", questions, 0, List.of(), List.of())));
+        RunDiagnostics diagnostics = new RunDiagnostics("focus-attempt", runId, RunDiagnostics.Outcome.COMPLETED,
+                RunDiagnostics.Coverage.COMPLETE, Instant.EPOCH, Instant.EPOCH.plusSeconds(1), "focus fixture",
+                List.of(DiagnosticEntry.builder("ARRANGEMENT", "MISSING_HEADER", DiagnosticEntry.Severity.INFO)
+                        .student(FIRST).build()));
+        return new ResultStore(root.resolve("focus-results")).save(run, null, diagnostics);
     }
 
     private static void previousPromptCompatibility() throws Exception {
@@ -481,9 +682,9 @@ public final class AiReviewTest {
             String expandingContext = " student".repeat(750);
             check(expandingContext.length() == 6000, "expansion fixture starts at the permitted context limit");
             for (String context : List.of("student", expandingContext)) {
-                for (AiTask task : AiTask.values()) {
+                for (AiTask task : AiTask.available()) {
                     AiRequest request = service.preview(fixture.saved, task,
-                            task == AiTask.STUDENT_FEEDBACK ? "student" : "", context);
+                            task == AiTask.STUDENT_FEEDBACK ? "student" : "", task == AiTask.STUDENT_FEEDBACK ? "Q1" : "", context);
                     if (context.equals("student")) {
                         check(request.context().equals("[student]"),
                                 "username matching the redaction placeholder is replaced exactly once");
@@ -496,7 +697,7 @@ public final class AiReviewTest {
                     Map<String, Object> evidence = Json.object(Json.read(request.evidenceJson()));
                     check(((Number) evidence.get("text_fields_shortened")).intValue() == 0,
                             "context shortening does not change the evidence-field shortening count");
-                    check(service.preview(fixture.saved, task, request.student(), context).equals(request),
+                    check(service.preview(fixture.saved, task, request.student(), request.question(), context).equals(request),
                             "unchanged source context produces a stable preview and hash");
                     AiReport report = service.generate(request);
                     int callsBeforeSave = calls.get();
@@ -508,7 +709,7 @@ public final class AiReviewTest {
                             "report with prepared context saves and reopens without a false stale-evidence error");
                 }
             }
-            check(calls.get() == 6, "each requested report invokes only its fake provider once");
+            check(calls.get() == 4, "each requested report invokes only its fake provider once");
             check(hashes(fixture.saved).equals(originalFiles), "prepared-context saves leave all grading artifacts unchanged");
         }
     }
@@ -572,7 +773,7 @@ public final class AiReviewTest {
         String description = "x".repeat(prefixLimit - 1) + emoji + " boundary detail".repeat(10);
         try (Fixture fixture = new Fixture(1, 1, 0, FIRST, description)) {
             AiReviewService service = new AiReviewService(SETTINGS, AiReviewTest::response);
-            AiRequest request = service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, FIRST, "");
+            AiRequest request = service.preview(fixture.saved, AiTask.STUDENT_FEEDBACK, FIRST, "Q1", "");
             Map<String, Object> evidence = Json.object(Json.read(request.evidenceJson()));
             String clipped = Json.array(evidence.get("records")).stream().map(Json::object)
                     .filter(record -> record.get("kind").equals("test_result"))
@@ -623,10 +824,25 @@ public final class AiReviewTest {
     }
 
     private static String response(AiRequest request) {
-        return AiRequest.PROMPT_VERSION.equals(request.promptVersion())
-                ? response(firstId(request), "Review the supplied test case.") : legacyResponse(firstId(request));
+        return AiReport.usesJavaObservations(request.promptVersion())
+                ? withUnassessedRatings(request, response(firstId(request), "Review the supplied test case."))
+                : legacyResponse(firstId(request));
     }
-    private static String firstId(AiRequest request) { return request.evidenceIds().stream().sorted().findFirst().orElseThrow(); }
+
+    private static String withUnassessedRatings(AiRequest request, String response) {
+        if (!AiReport.usesRatings(request.promptVersion()) || request.task() != AiTask.STUDENT_FEEDBACK) {
+            return response;
+        }
+        Map<String, Object> data = Json.object(Json.read(response));
+        Map<String, Object> unassessed = Map.of("score", 0, "reason", "No student code was supplied.", "evidence_ids", List.of());
+        data.put("ratings", Map.of("code_quality", unassessed, "problem_solving", unassessed, "java_usage", unassessed));
+        return Json.write(data);
+    }
+    private static String firstId(AiRequest request) {
+        // Fake useful advice must cite a problem, rather than the totals record.
+        return AiFacts.reviewEvidenceIds(request).stream().sorted().findFirst()
+                .orElseGet(() -> request.evidenceIds().stream().sorted().findFirst().orElseThrow());
+    }
     private static String response(String evidence, String nextStep) {
         return Json.write(Map.of("findings", List.of(Map.of("next_step", nextStep, "evidence_ids", List.of(evidence)))));
     }

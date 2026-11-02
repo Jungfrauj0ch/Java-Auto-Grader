@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start the Javelit web interface.
+# Compiles the backend, then opens the Javelit app in the browser (http://localhost:8080).
 cd "$(dirname "$0")" || exit 1
 
 java_major=$(java -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -n 1)
@@ -11,11 +11,10 @@ fi
 
 app_source=app/frontend/App.java
 app_classes=app/backend/classes
-javelit_jar=javelit.jar
+javelit_jar=lib/javelit.jar
 if [ -f src/frontend/App.java ]; then
     app_source=src/frontend/App.java
     app_classes=classes
-    javelit_jar=lib/javelit.jar
 fi
 if [ ! -f "$javelit_jar" ]; then
     echo "Javelit is missing: $javelit_jar. Restore the bundled library before launching." >&2
@@ -28,5 +27,9 @@ headers_option=""
 [ -f "$head_file" ] && headers_option="--headers-file=$head_file"
 
 sh compile.sh >/dev/null || { echo "Compilation failed. Run ./compile.sh to see the errors."; exit 1; }
+
+# Javelit fails with "wrong name: App" unless it starts from the folder's exact spelling on disk
+# (a symlinked or differently cased path, for example), so switch to that spelling first.
+real_dir=$(java -cp "$app_classes" ui.javelit.RealPath 2>/dev/null) && cd "$real_dir" || exit 1
 exec java "-Dautograder.classes=$app_classes" -jar "$javelit_jar" run "-cp=$app_classes" \
     ${headers_option:+"$headers_option"} "$app_source" "$@"

@@ -12,9 +12,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = [f"{name}.{suffix}" for name in ("compile", "run")
-           for suffix in ("bat", "sh")]
-CONFIG_FILES = ("app.properties", "dummy.properties", "sections.csv", "users.csv")
+SCRIPTS = [f"{name}.{suffix}" for name in ("compile", "run") for suffix in ("bat", "sh")]
+CONFIG_FILES = ("app.properties",)
 
 
 def project_files():
@@ -23,15 +22,16 @@ def project_files():
     for source in sorted((ROOT / "app/backend/src").rglob("*.java")):
         files["src/backend/" + source.relative_to(ROOT / "app/backend/src").as_posix()] = source
     files["src/frontend/App.java"] = ROOT / "app/frontend/App.java"
-    files["lib/javelit.jar"] = ROOT / "javelit.jar"
+    # run.bat / run.sh pass this page-wide CSS to Javelit when it sits next to App.java.
+    files["src/frontend/compact-head.html"] = ROOT / "app/frontend/compact-head.html"
+    files["lib/javelit.jar"] = ROOT / "lib/javelit.jar"
     for name in SCRIPTS + ["README.md"]:
         files[name] = ROOT / name
     for name in CONFIG_FILES:
         files["app/backend/config/" + name] = ROOT / "app/backend/config" / name
     # These are supplied assessment resources, including required exercise .class files.
-    # Keep the native dashboard's static assets because its backend/CLI remains available.
     for folder in ("data/student-submission", "data/Tester-Files", "data/RenameToYourUsername",
-                   "data/dummy", "app/web"):
+                   "data/dummy"):
         for source in sorted((ROOT / folder).rglob("*")):
             if source.is_file() and source.name != ".DS_Store" and "__MACOSX" not in source.parts:
                 files[source.relative_to(ROOT).as_posix()] = source
@@ -60,7 +60,7 @@ macOS/Linux (use sh even if executable permissions were not preserved):
     sh compile.sh
     sh run.sh
 
-run compiles before opening the application.
+run compiles before opening the application at http://localhost:8080.
 Upload data/student-submission and data/Tester-Files, then Run Batch Grading.
 Results and CSV reports are saved under output/. No API key is needed for grading.
 Optional AI generation reads its key from the environment; no credential is bundled.
@@ -73,15 +73,10 @@ Release layout:
     media/             empty; this UI needs no separate media assets
     app/backend/config external configuration, with no assumed student sections
     data/              assessment resources and synthetic robustness fixtures
-    app/web/           retained legacy dashboard assets
 
 All release Java sources, including the frontend, compile into classes/.
 Javelit also compiles/reloads its source while running. The launch script supplies
 classes/ as its backend classpath. No precompiled application classes are needed.
-
-Optional command line after compilation: java -cp classes ui.cli.GraderCli run
-Optional legacy dashboard after compilation: java -cp classes ui.cli.ServeLauncher
-These are compatibility tools; the presentation's primary application is Javelit.
 
 Presentation: {slides or 'NOT INCLUDED - this is a development package'}
 Team identifier: {team}
@@ -89,9 +84,9 @@ If GX-TY is shown, replace it with the actual group/team ID before submission.
 The deck remains a team-review draft until rehearsed and its AI-use appendix checked.
 README.md describes the development repository; use this file for release paths.
 
-Excluded: obsolete root src/grader, app/dashboard, backup data, application .class
-files, output runs, local credentials, and test build output. Required exercise
-.class resources under data/ are intentionally retained.
+Excluded: automated tests, developer tools, application .class files, output runs,
+local credentials, and test build output. Required exercise .class resources under
+data/ are intentionally retained.
 """
 
 

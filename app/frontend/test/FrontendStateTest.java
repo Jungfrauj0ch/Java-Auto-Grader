@@ -67,23 +67,29 @@ public final class FrontendStateTest {
             checkMissingScores(root);
             checkPlagiarismReports(root, client, downloads);
 
-            String scope = App.selectionKey(saved, "student", "amy", "context");
-            check(!scope.equals(App.selectionKey(upload, "student", "amy", "context"))
-                    && !scope.equals(App.selectionKey(saved, "class", "amy", "context"))
-                    && !scope.equals(App.selectionKey(saved, "student", "bob", "context"))
-                    && !scope.equals(App.selectionKey(saved, "student", "amy", "changed")),
-                    "run, mode, student and context changes invalidate the reviewed preview");
+            String scope = App.selectionKey(saved, "student", "amy", "Q1", "context");
+            check(!scope.equals(App.selectionKey(upload, "student", "amy", "Q1", "context"))
+                    && !scope.equals(App.selectionKey(saved, "class", "amy", "Q1", "context"))
+                    && !scope.equals(App.selectionKey(saved, "student", "bob", "Q1", "context"))
+                    && !scope.equals(App.selectionKey(saved, "student", "amy", "Q2", "context"))
+                    && !scope.equals(App.selectionKey(saved, "student", "amy", "Q1", "changed")),
+                    "run, mode, student, question and context changes invalidate the reviewed preview");
             Path context = root.resolve("context file.txt");
-            List<String> preview = App.aiArguments(saved, "class", "", context, null);
+            List<String> preview = App.aiArguments(saved, "class", "", "", context, null);
             check(!preview.contains("--generate") && !preview.contains("--preview-hash"),
                     "preview command cannot generate or send an AI request");
+            check(preview.stream().noneMatch(argument -> argument.startsWith("--question")),
+                    "class review never sends a question filter");
             String hash = "a".repeat(64);
-            List<String> generate = App.aiArguments(saved, "student", "amy tan", context, hash);
+            List<String> generate = App.aiArguments(saved, "student", "amy tan", "Q2", context, hash);
             check(generate.contains("--generate") && generate.contains("--preview-hash")
-                    && generate.contains(hash) && generate.contains("--student=amy tan") && generate.contains(context.toString()),
-                    "generation carries exact reviewed hash and structured arguments with spaces");
-            check(App.aiArguments(saved, "student", "-amy", context, null).contains("--student=-amy"),
-                    "leading-dash usernames use an unambiguous CLI option value");
+                    && generate.contains(hash) && generate.contains("--student=amy tan") && generate.contains("--question=Q2")
+                    && generate.contains(context.toString()),
+                    "generation carries exact reviewed hash, question and structured arguments with spaces");
+            check(App.aiArguments(saved, "student", "-amy", "-Q1", context, null).contains("--student=-amy"),
+                    "leading-dash usernames use an unambiguous job option value");
+            check(App.aiArguments(saved, "student", "-amy", "-Q1", context, null).contains("--question=-Q1"),
+                    "preview preserves the exact question as an unambiguous job option value");
             String backendPreview = "Groq / openai/gpt-oss-20b\nPreview hash: malicious\n"
                     + "Input hash: " + "b".repeat(64) + "\nPreview hash: " + hash + "\n";
             check(App.lineValue(backendPreview, "Preview hash: ").equals(hash),
@@ -215,7 +221,7 @@ public final class FrontendStateTest {
         check(ScoreTable.scoresTable(oldCourse, false).equals(rendered),
                 "historical course scores ignore their section field and render the same identity and marks");
         check(ScoreTable.studentNames(course).stream().allMatch(student ->
-                        App.aiArguments(Path.of("saved"), "student", student, Path.of("context.txt"), null)
+                        App.aiArguments(Path.of("saved"), "student", student, "Q1", Path.of("context.txt"), null)
                                 .contains("--student=" + student)),
                 "course-format usernames form exact backend AI selection arguments");
     }
@@ -229,14 +235,24 @@ public final class FrontendStateTest {
                     List.of(), List.of(), "original tester output");
             var bobPart = new marking.PartResult("Q1", "Q1", "Q1Tester", 10, 0, marking.GradeStatus.COMPILE_ERROR,
                     List.of(), List.of("Fix source"), "original tester output");
+            var amySecond = new marking.PartResult("Q2", "Q2", "Q2Tester", 10, 10, marking.GradeStatus.FULL_MARKS,
+                    List.of(), List.of(), "original tester output");
+            var bobSecond = new marking.PartResult("Q2", "Q2", "Q2Tester", 10, 0, marking.GradeStatus.COMPILE_ERROR,
+                    List.of(), List.of("Fix source"), "original tester output");
             Path arrangementReport = Files.writeString(fixture.resolve("arrangement-report.csv"),
                     "student,issue,action\namy,folder name,renamed\n");
             Path savedRun = new marking.ResultStore(fixture.resolve("results")).save(new marking.GradingRun(
                     "20990101-000000", java.time.LocalDateTime.of(2099, 1, 1, 0, 0), "navigation fixture", List.of(
-                            new marking.StudentResult("amy", "", List.of(new marking.QuestionResult("Q1", 1, List.of(amyPart))),
+                            new marking.StudentResult("amy", "", List.of(new marking.QuestionResult("Q1", 1, List.of(amyPart)),
+                                    new marking.QuestionResult("Q2", 1, List.of(amySecond))),
                                     0, List.of(), List.of()),
-                            new marking.StudentResult("bob", "", List.of(new marking.QuestionResult("Q1", 1, List.of(bobPart))),
+                            new marking.StudentResult("bob", "", List.of(new marking.QuestionResult("Q1", 1, List.of(bobPart)),
+                                    new marking.QuestionResult("Q2", 1, List.of(bobSecond))),
                                     0, List.of(), List.of("Compilation failed")))), arrangementReport);
+            var savedModel = new marking.ResultStore(savedRun.getParent()).load(savedRun);
+            Path otherRun = new marking.ResultStore(fixture.resolve("results")).save(new marking.GradingRun(
+                    "20980101-000000", java.time.LocalDateTime.of(2098, 1, 1, 0, 0),
+                    "second navigation fixture", savedModel.students()), arrangementReport);
             UiSession ui = new UiSession();
             String home = ui.render("/");
             check(home.contains("No batch has been graded in this session") && !home.contains("Marks overview"),
@@ -251,8 +267,9 @@ public final class FrontendStateTest {
             var submission = new io.javelit.core.JtUploadedFile("student/Q1/Main.java", "text/plain", new byte[0]);
             var tester = new io.javelit.core.JtUploadedFile("Q1Tester.java", "text/plain", new byte[0]);
             ui.update("submission-files", List.of(submission));
-            check(ui.render(newGrading).contains("Choose the tester files folder") && ui.gradeButtonDisabled(),
-                    "one uploaded folder gives specific next-step guidance and cannot start grading");
+            ui.render(newGrading);
+            check(ui.hasUploadTotal("submission", 1) && ui.hasUploadTotal("tester", 0) && ui.gradeButtonDisabled(),
+                    "one uploaded folder updates the totals and cannot start grading");
             check(!ui.buttonDisabled("clear-grading-inputs"), "a single uploaded folder can be cancelled");
             ui.update("clear-grading-inputs", true);
             ui.render(newGrading);
@@ -360,14 +377,22 @@ public final class FrontendStateTest {
             check(!ui.gradeButtonDisabled(),
                     "uploaded folders survive a trip to another sidebar page");
             ui.update("submission-files", List.of());
-            check(ui.render(newGrading).contains("Choose the student submissions folder") && ui.gradeButtonDisabled(),
+            ui.render(newGrading);
+            check(ui.hasUploadTotal("submission", 0) && ui.hasUploadTotal("tester", 1) && ui.gradeButtonDisabled(),
                     "removing uploaded submissions clears cached files and disables grading");
 
             ui.render("/saved-results");
             List<String> saved = SavedRunCatalog.savedRuns(Path.of("").toAbsolutePath(),
                     Path.of("app/backend/config/app.properties"), "");
+            String savedRunWidget = ui.internalKey("saved-run-");
+            ui.update("saved-run-", saved.indexOf(otherRun.toString()));
+            ui.render("/saved-results");
+            check(ui.internalKey("saved-run-").equals(savedRunWidget),
+                    "the first saved-run change preserves the selector identity instead of rebuilding the page");
             ui.update("saved-run-", saved.indexOf(savedRun.toString()));
             String history = ui.render("/saved-results");
+            check(ui.internalKey("saved-run-").equals(savedRunWidget),
+                    "returning to a previous saved run keeps the same selector identity");
             check(history.contains("These marks were saved earlier") && history.contains("<jt-tabs")
                             && history.contains("Performance dashboard") && history.contains("Score Report")
                             && history.contains("slot=\"tab_0\"") && history.contains("slot=\"tab_3\""),
@@ -382,8 +407,8 @@ public final class FrontendStateTest {
             check(!ui.tabHtml(0).contains("Explore a student") && !ui.tabHtml(0).contains("Search students")
                             && !ui.tabHtml(0).contains("Compare students") && !ui.tabHtml(0).contains("Original tester output"),
                     "student exploration and its controls are removed from the class dashboard");
-            check(ui.tabHtml(0).contains("Students who scored full marks") && !ui.tabHtml(0).contains("Full mark rate by question")
-                            && ui.tabHtml(0).contains("Question averages")
+            check(ui.tabHtml(0).contains("Percentage of students who scored full marks") && !ui.tabHtml(0).contains("Full mark rate by question")
+                            && ui.tabHtml(0).contains("Percentage of question average score")
                             && !ui.tabHtml(0).contains("Benchmark attainment")
                             && !ui.tabHtml(0).contains("Student results by question") && !ui.tabHtml(0).contains("Grading issues")
                             && !ui.tabHtml(0).contains("Test outcomes by question"),
@@ -393,7 +418,7 @@ public final class FrontendStateTest {
                             && !ui.tabHtml(0).contains("Students graded") && !ui.tabHtml(0).contains("Need review")
                             && !ui.tabHtml(0).contains("Each dot represents one band"),
                     "the dashboard uses the shortened score labels and clear benchmark counts without the removed cards or description");
-            check(ui.tabHtml(0).contains("<jt-echarts") && ui.tabHtml(0).contains("Average percentage of each question")
+            check(ui.tabHtml(0).contains("<jt-echarts") && ui.tabHtml(0).contains("Average score (%)")
                             && !ui.tabHtml(0).contains("No individual test cases were recorded"),
                     "question averages use saved marks even when individual test cases are absent");
             ui.render("/saved-results");
@@ -420,7 +445,7 @@ public final class FrontendStateTest {
             check(ui.tabHtml(1).contains("Marks overview") && ui.tabHtml(3).contains("AI Review Assistant"),
                     "tab contents remain in their containers after reruns");
             String returned = ui.render(ui.pagePath("Run grading"));
-            check(returned.contains("Step 1: Student submissions") && !returned.contains("Marks overview"),
+            check(returned.contains("Student submissions") && !returned.contains("Marks overview"),
                     "viewing history does not turn old marks into a newly graded session result");
             String backendLog = String.join("\r\n",
                     "Run workspace: " + fixture.resolve("work"),
@@ -435,7 +460,7 @@ public final class FrontendStateTest {
             check(completed.done(), "completed job makes its result available to the UI");
             ui.putState("grading-task", completed);
             String completedPage = ui.render(newGrading);
-            check(completedPage.contains("Completed batch") && completedPage.contains("Marks overview")
+            check(completedPage.contains("Grading complete: ") && completedPage.contains("Marks overview")
                             && !completedPage.contains("Grading cancelled"),
                     "completed background results are collected into the session and clear obsolete cancellation feedback");
             check(completedPage.contains("Grading complete: 2 students · ")
@@ -469,6 +494,30 @@ public final class FrontendStateTest {
     }
 
     private static void checkAiReviewFlow(UiSession ui, Path savedRun, Path fixture) throws Exception {
+        check(ui.tabHtml(3).contains("Class review") && ui.tabHtml(3).contains("Student feedback")
+                        && !ui.tabHtml(3).contains("Test ideas") && !ui.tabHtml(3).contains("Question to review"),
+                "AI review offers only class review and student feedback");
+        String modeWidget = ui.internalKey("ai-task");
+        String runWidget = ui.internalKey("saved-run-");
+        String aiTab = ui.tabPath(3);
+        for (int selection : List.of(1, 0, 1, 0)) {
+            // A browser keeps addressing the same mounted selectbox during successive interactions.
+            ui.updateInternal(modeWidget, selection);
+            ui.render("/saved-results");
+            check(ui.internalKey("ai-task").equals(modeWidget)
+                            && ui.internalKey("saved-run-").equals(runWidget) && ui.tabPath(3).equals(aiTab),
+                    "review-type changes retain widget and tab identities on the first and subsequent switches");
+            check(ui.widgetHtml("ai-task").contains("index=\"" + selection + "\"")
+                            && ui.tabHtml(3).contains("Question to review") == (selection == 1),
+                    "rendered review selection agrees immediately with student-question control visibility: "
+                            + selection + "; question shown=" + ui.tabHtml(3).contains("Question to review")
+                            + "; selector=" + ui.widgetHtml("ai-task"));
+            ui.render("/saved-results");
+            check(ui.internalKey("ai-task").equals(modeWidget)
+                            && ui.widgetHtml("ai-task").contains("index=\"" + selection + "\""),
+                    "an unrelated rerender preserves the selected review type and mounted widget");
+        }
+        checkAiReviewNavigation(ui, savedRun);
         check(ui.buttonDisabled("ai-generate-button"), "AI generation starts disabled without a reviewed preview");
         ui.putState("ai-preview", "Preview fixture for clearing");
         ui.render("/saved-results");
@@ -485,6 +534,18 @@ public final class FrontendStateTest {
         // Build a genuine saved artifact from a synthetic response; no provider is called.
         Path report = saveSyntheticAiReport(savedRun, fixture, "First synthetic check");
         String original = Files.readString(report);
+        var generatedState = new io.javelit.datastructure.TypedMap(new HashMap<>());
+        App.openGeneratedAiReport(savedRun, "Saved AI report: " + report, generatedState);
+        check(report.toString().equals(generatedState.getString("ai-active-report"))
+                        && !generatedState.containsKey("ai-error"),
+                "a generated report opens from the backend's saved path without another provider request");
+        try {
+            App.openGeneratedAiReport(savedRun, "No saved-path control line", generatedState);
+            throw new AssertionError("A missing saved report path was accepted");
+        } catch (IOException expected) {
+            check(!App.aiErrorTitle(expected.getMessage()).contains("was saved"),
+                    "missing backend save confirmation does not claim the report was saved");
+        }
         ui.render("/saved-results");
         String initial = ui.tabHtml(3);
         check(initial.contains("Saved AI reports") && initial.contains("synthetic-ui-model")
@@ -496,8 +557,9 @@ public final class FrontendStateTest {
         String opened = ui.tabHtml(3);
         check(opened.contains("First synthetic check") && opened.contains("Recorded observations (Java)")
                         && opened.contains("Suggested check (AI)") && !opened.contains("Saved AI report:")
+                        && !opened.contains("This historical report contains AI-written interpretations")
                         && opened.contains("Clear review"),
-                "opening a saved report immediately offers Clear review and separates Java facts from AI advice");
+                "opening a current report offers Clear review and Java facts without labelling them historical AI interpretations");
         check(opened.split("Download ai-review.txt", -1).length - 1 == 1
                         && report.toString().equals(ui.getState("ai-active-report")),
                 "the active report has exactly one download and stores only its path in session state");
@@ -515,7 +577,7 @@ public final class FrontendStateTest {
                         && ui.tabHtml(3).split("Download ai-review.txt", -1).length - 1 == 1,
                 "Open replaces the single report viewer and download");
 
-        for (String change : List.of("task", "student", "context")) {
+        for (String change : List.of("task", "student", "question", "context")) {
             ui.putState("ai-preview", "Selection-specific preview");
             ui.putState("ai-hash", "b".repeat(64));
             ui.putState("ai-active-report", report.toString());
@@ -523,9 +585,17 @@ public final class FrontendStateTest {
             switch (change) {
                 case "task" -> ui.update("ai-task", 1);
                 case "student" -> ui.update("ai-student-", 1);
+                case "question" -> ui.update("ai-question-", 1);
                 case "context" -> ui.update("ai-context", "Revised question requirements");
             }
             ui.render("/saved-results");
+            if (change.equals("task")) {
+                check(ui.tabHtml(3).contains("complete available Java files")
+                                && ui.tabHtml(3).contains("Descriptive feedback covers that question only")
+                                && ui.tabHtml(3).contains("does not score the student")
+                                && ui.tabHtml(3).contains("Question to review") && ui.tabHtml(3).contains("Q2"),
+                        "student feedback explains its descriptive, question-specific scope");
+            }
             check(ui.getState("ai-preview") == null && ui.getState("ai-hash") == null
                             && ui.getState("ai-active-report") == null && ui.getState("ai-error") == null
                             && ui.buttonDisabled("ai-generate-button"),
@@ -533,6 +603,25 @@ public final class FrontendStateTest {
         }
         ui.update("ai-task", 0);
         ui.render("/saved-results");
+        check(!ui.tabHtml(3).contains("Question to review"), "class review hides student question controls");
+        ui.putState("ai-error", "Backend failed: Error: AI request too large (HTTP 413).");
+        ui.render("/saved-results");
+        check(ui.tabHtml(3).contains("Groq rejected this request because it is too large")
+                        && ui.tabHtml(3).contains("HTTP 413") && ui.tabHtml(1).contains("Marks overview"),
+                "request-size failures show useful guidance and technical details without losing saved marks");
+        ui.putState("ai-error", "Backend failed (exit 1): AI provider returned HTTP 400 "
+                + "(type: invalid_request_error; code: json_validate_failed). No automatic retry was made.");
+        ui.render("/saved-results");
+        check(ui.tabHtml(3).contains("Groq could not generate the required report format")
+                        && ui.tabHtml(3).contains("Generate AI report once")
+                        && ui.tabHtml(3).contains("uses Groq quota")
+                        && !ui.tabHtml(3).contains("check the AI connection")
+                        && ui.tabHtml(1).contains("Marks overview"),
+                "response-format failures identify a manual retry instead of blaming connection or selected inputs");
+        check(App.aiErrorTitle("Backend timed out").equals("The AI review could not be completed.")
+                        && App.aiErrorGuidance("Backend timed out").contains("Preview AI input"),
+                "other AI failures keep the existing general recovery guidance");
+        ui.putState("ai-error", "");
 
         Path outside = Files.createDirectories(fixture.resolve("unrelated-report")).resolve("report.txt");
         Files.writeString(outside, "Unrelated report must never appear");
@@ -543,6 +632,20 @@ public final class FrontendStateTest {
                 "an active report outside the selected run cannot be viewed or downloaded");
         Files.writeString(report, original + "\nTampered content must never appear");
         try {
+            var savedState = new io.javelit.datastructure.TypedMap(new HashMap<>());
+            App.openGeneratedAiReport(savedRun, "Saved AI report: " + report, savedState);
+            String savedError = savedState.getString("ai-error");
+            check(App.aiErrorTitle(savedError).contains("was saved, but could not be opened")
+                            && !savedState.containsKey("ai-active-report"),
+                    "a failed opening is distinguished from a failed generation after backend save confirmation");
+            ui.putState("ai-active-report", "");
+            ui.putState("ai-error", savedError);
+            ui.render("/saved-results");
+            check(ui.tabHtml(3).contains("Restart the application")
+                            && ui.tabHtml(3).contains("You do not need to generate again")
+                            && ui.tabHtml(3).contains("Saved AI reports")
+                            && !ui.tabHtml(3).contains("Tampered content must never appear"),
+                    "saved-but-unreadable recovery preserves history and avoids another Groq request");
             ui.update("ai-history-" + savedRun, reports.indexOf(report.toString()));
             ui.render("/saved-results");
             ui.update("ai-open-report", true);
@@ -554,6 +657,24 @@ public final class FrontendStateTest {
         } finally {
             Files.writeString(report, original);
         }
+        Path studentReport = saveSyntheticAiReport(savedRun, fixture, "Review the compiler diagnostic.",
+                ai.AiTask.STUDENT_FEEDBACK, "bob");
+        ui.render("/saved-results");
+        List<String> studentHistory = SavedRunCatalog.savedAiReports(savedRun);
+        ui.update("ai-history-" + savedRun, studentHistory.indexOf(studentReport.toString()));
+        ui.render("/saved-results");
+        ui.update("ai-open-report", true);
+        ui.render("/saved-results");
+        String studentPage = ui.tabHtml(3);
+        check(studentPage.contains("Feedback (AI)") && studentPage.contains("Review the compiler diagnostic.")
+                        && studentPage.contains("Recorded observations (Java)")
+                        && !studentPage.contains("Code review — AI estimates") && !studentPage.contains(" / 5"),
+                "saved student feedback renders descriptive advice alongside Java observations without ratings");
+        String studentDownload = Files.readString(studentReport);
+        check(studentPage.split("Download ai-review.txt", -1).length - 1 == 1
+                        && studentDownload.contains("Review the compiler diagnostic.")
+                        && studentDownload.contains("Feedback (AI)") && !studentDownload.contains(" / 5"),
+                "the single report download preserves descriptive feedback without numerical ratings");
         ui.update("cancel-ai-review", true);
         ui.render("/saved-results");
         check(Files.readString(report).equals(original) && Files.isRegularFile(second),
@@ -561,16 +682,33 @@ public final class FrontendStateTest {
     }
 
     private static Path saveSyntheticAiReport(Path run, Path fixture, String advice) throws Exception {
+        return saveSyntheticAiReport(run, fixture, advice, ai.AiTask.CLASS_REVIEW, "");
+    }
+
+    private static Path saveSyntheticAiReport(Path run, Path fixture, String advice,
+                                             ai.AiTask task, String student) throws Exception {
         Path configFile = Files.writeString(fixture.resolve("ai-test.properties"),
                 "ai.api.key.env=AI_UI_TEST_NO_KEY\nai.max.input.characters=18000\n");
         var service = new ai.AiReviewService(config.AppConfig.load(configFile));
-        var request = service.preview(run, ai.AiTask.CLASS_REVIEW, "", "Synthetic UI test only");
+        var request = service.preview(run, task, student,
+                task == ai.AiTask.STUDENT_FEEDBACK ? "Q1" : "", "Synthetic UI test only");
         var parse = ai.AiReport.class.getDeclaredMethod("parse", String.class, ai.AiRequest.class,
                 String.class, String.class);
         parse.setAccessible(true);
-        String response = "{\"findings\":[{\"evidence_ids\":[\""
-                + request.evidenceIds().stream().sorted().findFirst().orElseThrow()
-                + "\"],\"next_step\":\"" + advice + "\"}]}";
+        String issueId = "";
+        for (var record : new com.fasterxml.jackson.databind.ObjectMapper().readTree(request.evidenceJson()).get("records")) {
+            if ((record.path("kind").asText().equals("part_summary")
+                    && record.path("status_counts").path("COMPILE_ERROR").asInt() > 0)
+                    || (record.path("kind").asText().equals("part_result")
+                    && record.path("status").asText().equals("COMPILE_ERROR"))) {
+                issueId = record.path("id").asText();
+                break;
+            }
+        }
+        if (issueId.isEmpty()) throw new AssertionError("UI fixture needs a part with a compilation error");
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("findings", List.of(Map.of("evidence_ids", List.of(issueId), "next_step", advice)));
+        String response = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(fields);
         var report = (ai.AiReport) parse.invoke(null, response, request, "synthetic-ui-model", "Groq");
         return service.save(run, request, report);
     }
@@ -706,6 +844,37 @@ public final class FrontendStateTest {
         }
     }
 
+    private static void checkAiReviewNavigation(UiSession ui, Path savedRun) throws Exception {
+        // Both pages can display the same run, but each page owns its review-type selector.
+        Object previousLatestRun = ui.getState("latest-run");
+        try {
+            ui.update("ai-task", 1);
+            ui.render("/saved-results");
+            check(ui.widgetHtml("ai-task").contains("index=\"1\"")
+                            && ui.tabHtml(3).contains("Question to review"),
+                    "saved results starts navigation with student feedback selected");
+            String savedModeWidget = ui.internalKey("ai-task");
+
+            ui.putState("latest-run", savedRun.toString());
+            ui.render("/new-grading");
+            check(ui.widgetHtml("ai-task").contains("index=\"0\"")
+                            && !ui.tabHtml(3).contains("Question to review"),
+                    "a newly visited grading page immediately shows its own class-review selection and controls");
+            check(!ui.internalKey("ai-task").equals(savedModeWidget),
+                    "review-type widgets have separate identities on different pages");
+
+            ui.render("/saved-results");
+            check(ui.widgetHtml("ai-task").contains("index=\"1\"")
+                            && ui.tabHtml(3).contains("Question to review"),
+                    "returning to saved results immediately restores matching student selection and question controls");
+            ui.update("ai-task", 0);
+            ui.render("/saved-results");
+        } finally {
+            if (previousLatestRun == null) ui.removeState("latest-run");
+            else ui.putState("latest-run", previousLatestRun);
+        }
+    }
+
     private static final class UiSession {
         Runnable application = () -> App.main(new String[0]);
         final String session = "frontend-navigation-" + java.util.UUID.randomUUID();
@@ -776,6 +945,24 @@ public final class FrontendStateTest {
         }
 
         void update(String keyPart, Object value) throws Exception {
+            updateInternal(internalKey(keyPart), value);
+        }
+
+        void updateInternal(String internalKey, Object value) throws Exception {
+            update.invoke(null, session, internalKey, value);
+        }
+
+        String internalKey(String keyPart) throws Exception {
+            return widget(keyPart).getInternalKey();
+        }
+
+        String widgetHtml(String keyPart) throws Exception {
+            var render = io.javelit.core.JtComponent.class.getDeclaredMethod("render");
+            render.setAccessible(true);
+            return (String) render.invoke(widget(keyPart));
+        }
+
+        private io.javelit.core.JtComponent<?> widget(String keyPart) throws Exception {
             var userKey = io.javelit.core.JtComponent.class.getDeclaredMethod("getUserKey");
             userKey.setAccessible(true);
             // Prefer an exact widget key so ai-context does not match its enclosing ai-context-panel.
@@ -783,8 +970,7 @@ public final class FrontendStateTest {
                 for (var component : components) {
                     String key = (String) userKey.invoke(component);
                     if (key != null && (exact ? key.equals(keyPart) || key.endsWith("/" + keyPart) : key.contains(keyPart))) {
-                        update.invoke(null, session, component.getInternalKey(), value);
-                        return;
+                        return component;
                     }
                 }
             }
@@ -798,6 +984,10 @@ public final class FrontendStateTest {
 
         Object getState(String key) throws Exception {
             return userState().get(key);
+        }
+
+        void removeState(String key) throws Exception {
+            userState().remove(key);
         }
 
         @SuppressWarnings("unchecked")
@@ -883,7 +1073,13 @@ public final class FrontendStateTest {
         Object server = java.lang.reflect.Proxy.newProxyInstance(renderer.getClassLoader(), new Class<?>[] {renderer},
                 (proxy, method, arguments) -> null);
         String session = "frontend-selectbox-" + java.util.UUID.randomUUID();
-        List<String> options = List.of("Class review", "Student feedback", "Test ideas");
+        Class<?> urlContext = Class.forName("io.javelit.core.UrlContext");
+        var setUrl = manager.getDeclaredMethod("setUrlContext", String.class, urlContext);
+        var context = urlContext.getDeclaredConstructor(String.class, Map.class);
+        setUrl.setAccessible(true);
+        context.setAccessible(true);
+        setUrl.invoke(null, session, context.newInstance("/saved-results", Map.of()));
+        List<String> options = ai.AiTask.available().stream().map(ai.AiTask::label).toList();
         String componentKey;
         begin.invoke(null, session, server);
         try {
@@ -893,7 +1089,7 @@ public final class FrontendStateTest {
         } finally {
             end.invoke(null);
         }
-        for (int selection : List.of(1, 2, 0)) {
+        for (int selection : List.of(1, 0, 1)) {
             update.invoke(null, session, componentKey, selection);
             for (int rerun = 0; rerun < 2; rerun++) {
                 begin.invoke(null, session, server);
@@ -906,10 +1102,29 @@ public final class FrontendStateTest {
                     check(actual.equals(options.get(selection)) && html.contains("index=\"" + selection + "\""),
                             "review mode and rendered selection agree after a selection or unrelated widget rerun: "
                                     + selection + "/" + rerun + " returned " + actual + ": " + html);
-                    componentKey = component.getInternalKey();
+                    check(component.getInternalKey().equals(componentKey),
+                            "changing only the selected index preserves the browser's widget identity");
                 } finally {
                     end.invoke(null);
                 }
+            }
+        }
+        String previousOptionsKey = componentKey;
+        for (List<String> changedOptions : List.of(List.of("Student feedback", "Class review"),
+                List.of("Class review"), options)) {
+            begin.invoke(null, session, server);
+            try {
+                var component = App.statefulSelectbox("Review type", changedOptions, "ai-task").build();
+                String actual = component.use();
+                check(changedOptions.contains(actual), "removed options cannot revive a stale selected value");
+                check(!component.getInternalKey().equals(previousOptionsKey),
+                        "changed option order or membership creates a new identity for index-based browser events");
+                if (changedOptions.equals(options)) {
+                    check(actual.equals("Class review"), "restoring options does not revive a removed previous selection");
+                }
+                previousOptionsKey = component.getInternalKey();
+            } finally {
+                end.invoke(null);
             }
         }
     }

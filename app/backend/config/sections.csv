@@ -1,6 +1,0 @@
-# Demo access-control catalogue for the legacy web dashboard, not supplied student data.
-# New grading runs do not assign students to sections.
-section,course,title
-G1,IS442,G1 - Monday 08:15
-G2,IS442,G2 - Wednesday 12:00
-G3,IS442,G3 - Friday 15:30

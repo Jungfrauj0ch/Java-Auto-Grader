@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 
-/** Exports a course template through the backend while preserving inputs and cleaning temporary files. */
+/** Exports a course template through the backend scoresheet job, preserving inputs and cleaning temporary files. */
 public final class CourseScoresheetExporter {
     private final BackendRunner backend;
     private final Path scratchDirectory;
@@ -40,11 +40,11 @@ public final class CourseScoresheetExporter {
         }
     }
 
-    /** Builds structured CLI arguments without shell interpolation. */
+    /** Builds the scoresheet job's run, template and destination arguments without shell interpolation. */
     public static List<String> scoresheetArguments(Path run, Path template, Path destination) {
-        return List.of("export-scoresheet", destination.toAbsolutePath().normalize().toString(),
-                "--run", run.toAbsolutePath().normalize().toString(),
-                "--template", template.toAbsolutePath().normalize().toString());
+        return List.of(run.toAbsolutePath().normalize().toString(),
+                template.toAbsolutePath().normalize().toString(),
+                destination.toAbsolutePath().normalize().toString());
     }
 
     /** Exports a snapshot of the upload; temporary files are removed even when execution fails. */
@@ -60,7 +60,8 @@ public final class CourseScoresheetExporter {
         Throwable failure = null;
         try {
             Files.write(template, snapshot);
-            String log = backend.cli(scoresheetArguments(savedRun, template, destination), logFile, timeoutSeconds);
+            String log = backend.job("report.scoresheet.ScoresheetJob",
+                    scoresheetArguments(savedRun, template, destination), logFile, timeoutSeconds);
             return new CourseScoresheet(ReportFiles.readBounded(destination), log);
         } catch (IOException | InterruptedException | RuntimeException | Error e) {
             failure = e;

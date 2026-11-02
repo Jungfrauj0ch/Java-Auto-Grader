@@ -26,7 +26,9 @@ public final class AiFactsTest {
         diagnosticCounts(fixture);
         limitedEvidence(fixture);
         studentFacts(fixture);
+        questionFacts();
         observationsBesideChecks(fixture);
+        reviewTargets(fixture);
         System.out.println("AiFactsTest: " + checks + " checks passed.");
     }
 
@@ -100,6 +102,26 @@ public final class AiFactsTest {
         check(!summary.contains("private.student.0"), "factual text omits student identity");
     }
 
+    private static void questionFacts() {
+        Map<String, Object> total = Map.of("id", "E0001", "kind", "question_result", "question", "Q1",
+                "awarded", 6, "maximum", 12, "question_weight", 2);
+        Map<String, Object> source = Map.of("id", "E0002", "kind", "source_file", "file", "Q1/Main.java",
+                "start_line", 1, "end_line", 1, "code", "class Main {}\n");
+        String json = Json.write(Map.of("scope", "one_question", "question", "Q1", "records", List.of(total, source)));
+        AiRequest request = new AiRequest(AiTask.STUDENT_FEEDBACK, "run", "student", "", json,
+                AiRequest.hash(AiTask.STUDENT_FEEDBACK, "", json), java.util.Set.of("E0001", "E0002"));
+        String summary = AiFacts.summary(request);
+        check(summary.startsWith("Review scope: Q1 only.\n")
+                        && summary.contains("[E0001] Q1 total: 6/12; question weight 2."),
+                "question facts label the selected scope and preserve its recorded weighted total");
+        check(!summary.contains("Student total:") && !summary.contains("penalty"),
+                "question facts do not imply a whole-student total or penalty allocation");
+        check(AiFacts.sourceEvidenceIds(request).equals(java.util.Set.of("E0002")),
+                "question review ratings recognize complete source files");
+        check(AiFacts.observations(request, List.of("E0001")).equals("[E0001] Q1 total: 6/12; question weight 2."),
+                "cited question facts use Java formatting rather than model prose");
+    }
+
     private static void observationsBesideChecks(Fixture fixture) {
         AiRequest request = preview(fixture, 16000);
         String testId = (String) find(request, "test_summary", "part", "Q1b").get("id");
@@ -127,6 +149,36 @@ public final class AiFactsTest {
                 json, AiRequest.hash(request.task(), request.context(), json), request.evidenceIds());
         check(AiFacts.observations(changed, ids).equals(observations),
                 "check facts come from counts, not cached prose or the presence of output samples");
+    }
+
+    private static void reviewTargets(Fixture fixture) {
+        AiRequest classReview = preview(fixture, 16000);
+        var ids = AiFacts.reviewEvidenceIds(classReview);
+        check(ids.contains(find(classReview, "part_summary", "part", "Q1b").get("id"))
+                        && ids.contains(find(classReview, "test_summary", "part", "Q3").get("id")),
+                "class feedback can target parts and tests with mixed successful and unsuccessful outcomes");
+        check(!ids.contains(find(classReview, "diagnostic_count", "severity_and_code", "INFO:BATCH_NOTICE").get("id"))
+                        && !ids.contains(find(classReview, "diagnostic_count", "severity_and_code", "ERROR:COMPILATION_FAILED").get("id")),
+                "diagnostic records remain context rather than standalone feedback targets");
+
+        AiRequest passing = AiEvidence.build(fixture.run, fixture.diagnostics, AiTask.STUDENT_FEEDBACK,
+                "private.student.0", "", 16000);
+        check(AiFacts.reviewEvidenceIds(passing).isEmpty(), "all-passing evidence does not create feedback targets");
+        AiRequest interrupted = AiEvidence.build(fixture.run, fixture.diagnostics, AiTask.STUDENT_FEEDBACK,
+                "private.student.6", "", 16000);
+        check(AiFacts.reviewEvidenceIds(interrupted).contains(find(interrupted, "test_result", "part", "Q1b").get("id"))
+                        && AiFacts.reviewEvidenceIds(interrupted).contains(find(interrupted, "part_result", "part", "Q3").get("id")),
+                "tests not run and missing parts remain actionable without labelling them failed comparisons");
+        for (GradeStatus status : List.of(GradeStatus.PARTIAL, GradeStatus.ZERO, GradeStatus.TIMEOUT,
+                GradeStatus.RUNTIME_ERROR, GradeStatus.COMPILE_ERROR, GradeStatus.MISSING, GradeStatus.NOT_GRADED)) {
+            check(AiFacts.needsReview(Map.of("kind", "part_result", "status", status.name())),
+                    status + " is a feedback target, including partial marks without an error status");
+        }
+        check(AiFacts.needsReview(Map.of("kind", "test_result", "outcome", "EXCEPTION")),
+                "exception outcomes can support a focused check");
+        check(!AiFacts.needsReview(Map.of("kind", "test_summary", "outcome_counts", Map.of("PASSED", 3, "FAILED", 0)))
+                        && !AiFacts.needsReview(Map.of("kind", "part_summary", "status_counts", Map.of("FULL_MARKS", 3, "ZERO", 0))),
+                "zero-count failure categories do not create an issue in an otherwise successful class");
     }
 
     private static AiRequest preview(Fixture fixture, int budget) {

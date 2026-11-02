@@ -11,7 +11,8 @@ import filesystem.FileTree;
 
 /**
  * Self-checking tests for the plagiarism check. No external libraries:
- * run this class's main method from the IDE with the backend classes on the classpath.
+ * run with tools/test.bat / tools/test.sh from the project root, or run this class's main method
+ * from an IDE with the backend classes on the classpath.
  */
 public final class PlagiarismSelfTest {
 
