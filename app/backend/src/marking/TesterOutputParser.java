@@ -24,11 +24,13 @@ import java.util.regex.*;
  */
 public final class TesterOutputParser {
 
-    private static final Pattern TEST_HEADER = Pattern.compile("^Test\\s+(\\d+)\\s*:\\s?(.*)$");
+    private static final Pattern TEST_HEADER = Pattern.compile("^Test\\s+(\\d+)\\s*:\\s?(.*)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern SCORED_TEST = Pattern.compile("^TC\\s+(\\d+)\\s*:\\s*(-?\\d+(?:\\.\\d+)?)$");
     private static final Pattern TOTAL_SCORE = Pattern.compile("^Total:\\s*(-?\\d+(?:\\.\\d+)?)\\s*/\\s*-?\\d+(?:\\.\\d+)?$");
     private static final Pattern EXPECTED = Pattern.compile("^Expected\\s*:\\|(.*)$");
     private static final Pattern ACTUAL = Pattern.compile("^Actual\\s*:\\|(.*)$");
+    private static final Pattern PLAIN_EXPECTED = Pattern.compile("^Expected\\s*:\\s?(.*)$");
+    private static final Pattern PLAIN_ACTUAL = Pattern.compile("^Actual\\s*:\\s?(.*)$");
     private static final Pattern FAILED = Pattern.compile("^Failed\\b(.*)$");
     private static final Pattern NUMBER = Pattern.compile("^-?\\d+(\\.\\d+)?([eE][-+]?\\d+)?$");
 
@@ -37,12 +39,16 @@ public final class TesterOutputParser {
         int end = lastNonBlank(lines);
 
         OptionalDouble reported = OptionalDouble.empty();
+        boolean componentScores = false;
         if (end >= 0 && NUMBER.matcher(lines[end].trim()).matches()) {
             reported = OptionalDouble.of(Double.parseDouble(lines[end].trim()));
         } else if (end >= 0) {
             Matcher total = TOTAL_SCORE.matcher(lines[end].trim());
             if (total.matches()) {
                 reported = OptionalDouble.of(Double.parseDouble(total.group(1)));
+            } else {
+                reported = csvScore(lines[end].trim());
+                componentScores = reported.isPresent();
             }
         }
         if (reported.isEmpty()) {
@@ -76,6 +82,8 @@ public final class TesterOutputParser {
 
             Matcher expected = EXPECTED.matcher(line);
             Matcher actual = ACTUAL.matcher(line);
+            Matcher plainExpected = PLAIN_EXPECTED.matcher(line);
+            Matcher plainActual = PLAIN_ACTUAL.matcher(line);
 
             if (expected.matches()) {
                 Piped value = readPiped(lines, i, end, expected.group(1));
@@ -85,7 +93,15 @@ public final class TesterOutputParser {
                 Piped value = readPiped(lines, i, end, actual.group(1));
                 current.actual = value.text;
                 i = value.lastLine;
-            } else if (line.equals("Passed")) {
+            } else if (plainExpected.matches()) {
+                Piped value = readPlain(lines, i, end, plainExpected.group(1));
+                current.expected = value.text;
+                i = value.lastLine;
+            } else if (plainActual.matches()) {
+                Piped value = readPlain(lines, i, end, plainActual.group(1));
+                current.actual = value.text;
+                i = value.lastLine;
+            } else if (line.equals("Passed") || line.equals("PASS")) {
                 current.outcome = TestOutcome.PASSED;
             } else {
                 String reason = failureReason(line);
@@ -100,7 +116,41 @@ public final class TesterOutputParser {
         if (current != null) {
             cases.add(current.build());
         }
-        return new TesterOutput(cases, reported);
+        return new TesterOutput(cases, reported, componentScores);
+    }
+
+    /** CSV summaries have an empty identity cell, component marks and their total. */
+    private static OptionalDouble csvScore(String line) {
+        if (!line.startsWith(",")) { return OptionalDouble.empty(); }
+        String[] cells = line.substring(1).split(",", -1);
+        if (cells.length < 2) { return OptionalDouble.empty(); }
+        double sum = 0;
+        for (int i = 0; i < cells.length; i++) {
+            String cell = cells[i].trim();
+            if (!NUMBER.matcher(cell).matches()) { return OptionalDouble.empty(); }
+            double value = Double.parseDouble(cell);
+            if (!Double.isFinite(value)) { return OptionalDouble.empty(); }
+            if (i == cells.length - 1) {
+                return Math.abs(sum - value) <= 0.000001 ? OptionalDouble.of(value) : OptionalDouble.empty();
+            }
+            sum += value;
+        }
+        return OptionalDouble.empty();
+    }
+
+    private static Piped readPlain(String[] lines, int start, int end, String first) {
+        StringBuilder value = new StringBuilder(first);
+        int last = start;
+        for (int i = start + 1; i < end; i++) {
+            String next = lines[i].trim();
+            if (TEST_HEADER.matcher(next).matches() || PLAIN_EXPECTED.matcher(next).matches()
+                    || PLAIN_ACTUAL.matcher(next).matches() || next.equals("Passed") || next.equals("PASS")
+                    || failureReason(next) != null) { break; }
+            if (!value.isEmpty()) { value.append('\n'); }
+            value.append(lines[i]);
+            last = i;
+        }
+        return new Piped(value.toString().stripTrailing(), last);
     }
 
     /*
@@ -128,6 +178,7 @@ public final class TesterOutputParser {
     }
 
     private static String failureReason(String line) {
+        if (line.equals("FAIL")) { return ""; }
         Matcher failed = FAILED.matcher(line);
         if (!failed.matches()) {
             return null;
@@ -177,7 +228,7 @@ public final class TesterOutputParser {
     }
 }
 
-record TesterOutput(List<TestCaseResult> testCases, OptionalDouble reportedScore) {
+record TesterOutput(List<TestCaseResult> testCases, OptionalDouble reportedScore, boolean componentScores) {
 
     TesterOutput {
         testCases = List.copyOf(testCases);

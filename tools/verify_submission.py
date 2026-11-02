@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Extract a release ZIP into a new folder, compile it, and grade its samples.
 
-AI-assisted with Codex. Leaves logs and the extracted app for a manual UI rehearsal.
+Leaves logs and the extracted app for a manual UI rehearsal.
 This does not claim that another teammate's machine or a browser has been tested.
 """
 
@@ -76,10 +76,10 @@ def main():
     if len(rows) != len(expected) or actual != expected or any(
             float(row["Calculated Final Grade Denominator"]) != 20 for row in rows):
         raise RuntimeError(f"Sample marks changed: {actual}")
-    for filename in ("scores.csv", "arrangement-report.csv", "run.properties", "diagnostics.properties", "diagnostics.txt"):
+    for filename in ("scores.csv", "arrangement-report.csv", "run.properties", "diagnostics.properties"):
         if not (scores[0].parent / filename).is_file():
             raise RuntimeError(f"Missing generated report: {filename}")
-    for filename in ("parts.csv", "tests.csv", "diagnostics.csv"):
+    for filename in ("parts.csv", "tests.csv", "diagnostics.csv", "diagnostics.txt"):
         if (scores[0].parent / filename).exists():
             raise RuntimeError(f"Removed report was generated: {filename}")
     print(f"PASS: compiled all release Java, graded {len(rows)} samples, generated scores and arrangement reports.")

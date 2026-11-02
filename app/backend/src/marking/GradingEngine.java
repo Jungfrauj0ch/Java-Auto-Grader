@@ -143,7 +143,7 @@ public final class GradingEngine {
         if (execution.status() == ExecutionStatus.COMPLETED && output.finished()) {
             double reported = output.reportedScore().getAsDouble();
             double awarded = MarkMath.round(MarkMath.clamp(reported, 0, max));
-            if (Math.abs(reported - passed * perTest) > MarkMath.EPSILON) {
+            if (!output.componentScores() && Math.abs(reported - passed * perTest) > MarkMath.EPSILON) {
                 remarks.add(REVIEW_PREFIX + "tester reported " + MarkMath.format(reported) + " but "
                         + passed + " test(s) printed Passed");
             }

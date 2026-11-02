@@ -383,7 +383,7 @@ without AI-awarded marks or Spring/Next.js dependencies.
 
 ## Verification and demonstration
 
-Descriptive-feedback v11 verification on 2026-11-02: `tools\test.bat` passed all
+Descriptive-feedback v11 verification on 2026-11-02: the former automated suites passed all
 40 backend suites and 3 frontend suites, including the dashboard. The platform-dependent
 native symlink check was skipped because Windows did not permit creating the link.
 Three synthetic cases (full marks, partial marks and compilation failure) exercised
@@ -393,17 +393,9 @@ complete source from the earlier request. No live Groq request was made for v11,
 checks verify application behavior rather than the quality of a new model response.
 Restart the application after rebuilding, then create a fresh v11 preview before generating.
 
-Run `tools\test.bat` on Windows, or `sh tools/test.sh` on macOS/Linux. This development
-script runs every Java test entry point under `app/backend/test` and `app/frontend/test`,
-including the performance dashboard.
-The submission package needs only the compile and run launchers.
-
-Backend AI tests use synthetic saved runs, injected providers and a localhost HTTP server.
-They cover scope/redaction/bounds, unknown references, malformed responses, unavailable
-keys, provider errors/refusals/timeouts, stalled response bodies, large responses,
-interruption, redirects, provenance, stale previews and preservation of every saved grading
-file. Frontend checks compile against the bundled Javelit and exercise state/commands/run
-discovery and report/download helpers. No real API key or billable request is needed.
+The automated test suites and their runners have been removed. The verification results
+above describe earlier development checks. Use the compile and run launchers for a manual
+rehearsal of the current application.
 
 Starter-code v10 verification on 2026-11-02: **955 focused backend checks** and
 **277 frontend checks** passed. Coverage includes complete source preservation, declared

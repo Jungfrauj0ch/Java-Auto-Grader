@@ -21,7 +21,7 @@ import report.diagnostics.*;
  *     run.properties   run id, time, source and per-part results
  *     scores.csv       student details, final grade, sub-question and question marks, flags
  *     arrangement-report.csv  submission anomalies, when supplied by the controller
- *     diagnostics.txt / diagnostics.properties  complete run diagnostics, when supplied
+ *     diagnostics.properties / evidence/  structured run diagnostics, when supplied
  *     raw/<user>/<part>.txt   tester output kept for review
  *
  */
@@ -224,7 +224,6 @@ public final class ResultStore {
                     RunDiagnostics allocated = diagnostics.withRunId(destination.getFileName().toString());
                     DiagnosticsIO.write(allocated, stage, observer::fileWritten);
                     meta.setProperty("diagnostics.schema", DiagnosticsIO.SCHEMA_VERSION);
-                    meta.setProperty("diagnostics.text", DiagnosticsIO.TEXT_FILE);
                     meta.setProperty("diagnostics.metadata", DiagnosticsIO.METADATA_FILE);
                     readDiagnostics(stage, meta);
                 }
@@ -547,9 +546,11 @@ public final class ResultStore {
     // handling.
     private static RunDiagnostics readDiagnostics(Path dir, Properties metadata) throws IOException {
         String schema = metadata.getProperty("diagnostics.schema", "");
-        if (!Set.of("1", DiagnosticsIO.SCHEMA_VERSION).contains(schema)
+        boolean legacyText = schema.equals("1") || schema.equals("2");
+        if (!Set.of("1", "2", DiagnosticsIO.SCHEMA_VERSION).contains(schema)
                 || (schema.equals("1") && !DiagnosticsIO.CSV_FILE.equals(metadata.getProperty("diagnostics.csv")))
-                || !DiagnosticsIO.TEXT_FILE.equals(metadata.getProperty("diagnostics.text"))
+                || (legacyText && !DiagnosticsIO.TEXT_FILE.equals(metadata.getProperty("diagnostics.text")))
+                || (!legacyText && metadata.containsKey("diagnostics.text"))
                 || !DiagnosticsIO.METADATA_FILE.equals(metadata.getProperty("diagnostics.metadata"))) {
             throw new IOException("Missing or unsupported diagnostic manifest in " + dir.resolve("run.properties"));
         }

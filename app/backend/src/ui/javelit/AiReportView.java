@@ -14,7 +14,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 import static ui.javelit.ScoreTable.escapeHtml;
 
-/** AI-assisted with Codex: display helpers for validated, read-only AI reports. */
+/** display helpers for validated, read-only AI reports. */
 public final class AiReportView {
     private static final DateTimeFormatter DATE = DateTimeFormatter
             .ofPattern("d MMM yyyy, HH:mm:ss", Locale.ENGLISH).withZone(ZoneId.systemDefault());

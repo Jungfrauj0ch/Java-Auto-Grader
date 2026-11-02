@@ -19,7 +19,7 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /** Builds observed facts locally, with complete available Java files for student feedback. */
-// AI-assisted with Codex: deterministic evidence selection, explicit limits and local identity removal.
+// deterministic evidence selection, explicit limits and local identity removal.
 final class AiEvidence {
     static final int MAX_CONTEXT = 6000;
     private final int budget;

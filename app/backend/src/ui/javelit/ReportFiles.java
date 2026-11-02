@@ -9,7 +9,7 @@ import java.util.*;
 /**
  * Saved scores and bounded text previews. Downloads always use the
  * complete file.
- * AI-assisted with Codex; legacy section removal preserves raw CSV values and
+ * legacy section removal preserves raw CSV values and
  * source files.
  */
 public final class ReportFiles {

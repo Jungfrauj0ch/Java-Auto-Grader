@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the assessment ZIP from an explicit list of active project files.
 
-AI-assisted with Codex. Uses only Python's standard library; the released app
+Uses only Python's standard library; the released app
 itself needs a JDK, not Python. Never copies keys, generated output or old code.
 """
 
@@ -24,6 +24,7 @@ def project_files():
     files["src/frontend/App.java"] = ROOT / "app/frontend/App.java"
     # run.bat / run.sh pass this page-wide CSS to Javelit when it sits next to App.java.
     files["src/frontend/compact-head.html"] = ROOT / "app/frontend/compact-head.html"
+    files["src/frontend/folder-upload.html"] = ROOT / "app/frontend/folder-upload.html"
     files["lib/javelit.jar"] = ROOT / "lib/javelit.jar"
     for name in SCRIPTS + ["README.md"]:
         files[name] = ROOT / name

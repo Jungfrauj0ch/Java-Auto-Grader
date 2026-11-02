@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /** Starts the compiled backend for the Javelit frontend and keeps its full log on disk. */
-// AI-assisted with Codex: extracted from App so process handling can be tested independently of the UI.
+// extracted from App so process handling can be tested independently of the UI.
 public final class BackendRunner {
     public static final int MAX_LOG_BYTES = 2 * 1024 * 1024;
     /** System property naming the file a backend job overwrites with its latest progress line. */
@@ -30,14 +30,9 @@ public final class BackendRunner {
         this.config = this.root.resolve(config).normalize();
     }
 
-    /** A class-size-dependent grading run has no fixed whole-batch deadline. */
-    public String grade(Path submissions, Path testers, Path results, Path log)
-            throws IOException, InterruptedException {
-        return grade(submissions, testers, results, log, null);
-    }
-
     /**
-     * As above, passing each new progress line ("done total message") to onProgress while the job runs.
+     * Grades a batch without a whole-batch deadline, reporting each progress line
+     * ("done total message") while the job runs.
      * The job writes them to a progress.txt next to the log.
      */
     public String grade(Path submissions, Path testers, Path results, Path log, Consumer<String> onProgress)

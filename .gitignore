@@ -1,9 +1,8 @@
 # Compiled classes - rebuilt by compile.bat / compile.sh, must be empty in the submission zip
 app/backend/classes/
 sources.txt
-test-sources.txt
 
-# Everything the app and tests write while running (uploads, saved runs, reports, test classes)
+# Generated uploads, saved runs and reports
 output/
 *.class
 

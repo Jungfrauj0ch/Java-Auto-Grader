@@ -1,5 +1,6 @@
 package marking;
 
+import compile.TesterFiles;
 import java.util.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +16,7 @@ import java.util.regex.*;
  * testerFile: tester source file
  * testCount: number of test cases found in the source (0 if unknown)
  * maxMarks: marks available, from the source or a config override (NaN if unknown)
+ * answerFiles: student source files needed by this tester, separate from official helpers
  */
 public record TesterInfo(
         String testerName,
@@ -22,7 +24,14 @@ public record TesterInfo(
         String question,
         Path testerFile,
         int testCount,
-        double maxMarks) {
+        double maxMarks,
+        List<String> answerFiles) {
+
+    public TesterInfo { answerFiles = List.copyOf(answerFiles); }
+
+    public TesterInfo(String testerName, String part, String question, Path testerFile, int testCount, double maxMarks) {
+        this(testerName, part, question, testerFile, testCount, maxMarks, List.of(part + ".java"));
+    }
 
     /* Marks one passed test case is worth, assuming every test carries equal weight. */
     public double marksPerTest() {
@@ -30,7 +39,7 @@ public record TesterInfo(
     }
 
     TesterInfo withMaxMarks(double marks) {
-        return new TesterInfo(testerName, part, question, testerFile, testCount, marks);
+        return new TesterInfo(testerName, part, question, testerFile, testCount, marks, answerFiles);
     }
 }
 
@@ -42,6 +51,8 @@ final class TesterInfoReader {
     private static final Pattern SCORE_INCREMENT = Pattern.compile("\\bscore\\s*\\+=\\s*([^;]+);");
     private static final Pattern TEST_PRINT = Pattern.compile("\"Test\\s+%d");
     private static final Pattern TOTAL_PRINT = Pattern.compile("\\\"Total:%d\\s*/\\s*(\\d+(?:\\.\\d+)?)");
+    private static final Pattern CSV_MAXIMUM = Pattern.compile("\\bTotal\\((\\d+(?:\\.\\d+)?)\\)");
+    private static final Pattern TEST_COUNTER = Pattern.compile("\\bnumTests\\s*\\+\\+");
     private static final Pattern NUMBER = Pattern.compile("\\d+(\\.\\d+)?");
     private static final Pattern QUESTION_PREFIX = Pattern.compile("^([A-Za-z]+\\d+)");
 
@@ -52,11 +63,25 @@ final class TesterInfoReader {
     }
 
     TesterInfo inspect(Path testerFile, Collection<String> knownQuestions) throws IOException {
+        return inspect(testerFile, knownQuestions, Map.of());
+    }
+
+    TesterInfo inspect(Path testerFile, Map<String, List<String>> expectedFiles) throws IOException {
+        return inspect(testerFile, expectedFiles.keySet(), expectedFiles);
+    }
+
+    private TesterInfo inspect(Path testerFile, Collection<String> knownQuestions,
+            Map<String, List<String>> expectedFiles) throws IOException {
         String fileName = testerFile.getFileName().toString();
         String testerName = fileName.replaceFirst("\\.java$", "");
-        String part = fileName.endsWith(testerSuffix)
-                ? fileName.substring(0, fileName.length() - testerSuffix.length())
-                : testerName;
+        List<String> configuredFiles = expectedFiles.values().stream().flatMap(Collection::stream).distinct().toList();
+        List<String> answers = TesterFiles.answerFiles(testerFile, configuredFiles);
+        String part = testerName;
+        // Keep existing report column names for suites using a configured suffix.
+        if (!testerSuffix.isBlank() && fileName.length() > testerSuffix.length() && fileName.endsWith(testerSuffix)) {
+            part = fileName.substring(0, fileName.length() - testerSuffix.length());
+            if (answers.isEmpty()) { answers = List.of(part + ".java"); }
+        }
 
         String source = stripComments(Files.readString(testerFile, StandardCharsets.UTF_8));
         ScoreSummary score = summarizeScoreIncrements(source);
@@ -64,15 +89,41 @@ final class TesterInfoReader {
             Matcher total = TOTAL_PRINT.matcher(source);
             if (total.find()) {
                 score = new ScoreSummary(score.incrementCount(), Double.parseDouble(total.group(1)));
+            } else {
+                Matcher csv = CSV_MAXIMUM.matcher(source);
+                if (csv.find()) {
+                    score = new ScoreSummary(score.incrementCount(), Double.parseDouble(csv.group(1)));
+                }
             }
         }
 
         int testCount = count(TEST_PRINT, source);
+        if (testCount == 0) { testCount = count(TEST_COUNTER, source); }
         if (testCount == 0) {
             testCount = score.incrementCount();
         }
-        return new TesterInfo(testerName, part, questionFor(part, knownQuestions), testerFile,
-                testCount, score.maximumMarks());
+        String question = questionFor(part, knownQuestions);
+        for (var entry : expectedFiles.entrySet()) {
+            if (entry.getValue().containsAll(answers) && !answers.isEmpty()) { question = entry.getKey(); break; }
+        }
+        if (testerFile.getParent() != null && testerFile.getParent().getFileName() != null) {
+            String folder = testerFile.getParent().getFileName().toString();
+            String containingQuestion = null;
+            for (String known : knownQuestions) {
+                if (known.equalsIgnoreCase(folder)) { containingQuestion = known; break; }
+            }
+            if (containingQuestion != null) { question = containingQuestion; }
+            else if (folder.matches("(?i)Q\\d+")) { question = folder.toUpperCase(Locale.ROOT); }
+        }
+        if (answers.isEmpty()) {
+            answers = expectedFiles.getOrDefault(question, List.of());
+        }
+        if (answers.isEmpty()) {
+            throw new IOException("Could not infer student answer files for " + fileName
+                    + ". Put the tester in its question folder and configure question." + question + " with the answer filenames.");
+        }
+        return new TesterInfo(testerName, part, question, testerFile,
+                testCount, score.maximumMarks(), answers);
     }
 
     private static ScoreSummary summarizeScoreIncrements(String source) {

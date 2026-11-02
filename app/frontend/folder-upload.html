@@ -1,0 +1,133 @@
+<script>
+(() => {
+  const installed = Symbol.for('autograder.folder-upload.v2');
+  if (globalThis[installed]) return;
+  globalThis[installed] = true;
+
+  const isGradingUpload = element => element?.localName === 'jt-file-uploader'
+    && (element.componentKey || element.getAttribute('component-key') || '').split('/')
+      .some(part => part.startsWith('submission-files_') || part.startsWith('tester-files_'));
+  const uploaderFor = event => event.composedPath().find(isGradingUpload);
+  const decorated = new WeakSet();
+  const uploading = new WeakSet();
+
+  function status(uploader, kind, message) {
+    uploader.uploadStatus = kind;
+    uploader.uploadMessage = message;
+    uploader.requestUpdate();
+  }
+
+  async function readEntry(entry, prefix = '') {
+    if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      return [{file, path: prefix + entry.name}];
+    }
+    if (!entry.isDirectory) return [];
+    const reader = entry.createReader();
+    const files = [];
+    for (;;) {
+      const children = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!children.length) break;
+      for (const child of children) files.push(...await readEntry(child, prefix + entry.name + '/'));
+    }
+    return files;
+  }
+
+  async function readHandle(handle, prefix = '') {
+    if (handle.kind === 'file') return [{file: await handle.getFile(), path: prefix + handle.name}];
+    const files = [];
+    for await (const child of handle.values()) files.push(...await readHandle(child, prefix + handle.name + '/'));
+    return files;
+  }
+
+  function selectedFiles(files) {
+    return Array.from(files, file => ({file, path: file.webkitRelativePath || file.name}));
+  }
+
+  async function sendFiles(uploader, records) {
+    if (!records.length) throw new Error('The selected folder contains no files.');
+    status(uploader, 'uploading', `Uploading ${records.length} files...`);
+    const body = new FormData();
+    records.forEach(({file, path}, index) => body.append(`file${index}`, file, path));
+    const response = await fetch((window.javelit.baseUrlPath || '') + '/_/upload', {
+      method: 'PUT',
+      headers: {
+        'X-XSRF-TOKEN': window.javelit.xsrfToken,
+        'X-Session-ID': window.javelit.sessionId,
+        'X-Component-Key': uploader.componentKey || uploader.getAttribute('component-key')
+      },
+      body
+    });
+    if (!response.ok) throw new Error(await response.text());
+    status(uploader, 'success', `Uploaded ${records.length} files.`);
+  }
+
+  async function upload(uploader, collect) {
+    if (uploader.disabled || uploading.has(uploader)) return;
+    uploading.add(uploader);
+    status(uploader, 'uploading', 'Reading the selected files and folders...');
+    try {
+      await sendFiles(uploader, await collect());
+    } catch (error) {
+      status(uploader, 'error', `Upload failed: ${error.message}`);
+    } finally {
+      uploading.delete(uploader);
+    }
+  }
+
+  // Capture drops before the framework's already-bound, file-only drop listener.
+  document.addEventListener('dragover', event => {
+    const uploader = uploaderFor(event);
+    if (uploader && !uploader.disabled) event.preventDefault();
+  }, true);
+  document.addEventListener('drop', event => {
+    const uploader = uploaderFor(event);
+    if (!uploader) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    uploader.shadowRoot?.querySelector('.upload-area')?.classList.remove('dragover');
+    // Entries and handle promises must be acquired while the drop is accessible.
+    const items = Array.from(event.dataTransfer.items || []).filter(item => item.kind === 'file')
+      .map(item => {
+        const entry = item.webkitGetAsEntry?.() || item.getAsEntry?.();
+        return {entry, handle: !entry && item.getAsFileSystemHandle?.(), file: item.getAsFile()};
+      });
+    const fallback = selectedFiles(event.dataTransfer.files || []);
+    upload(uploader, async () => items.length
+      ? (await Promise.all(items.map(async item => {
+          if (item.entry) return readEntry(item.entry);
+          const handle = await item.handle;
+          if (handle) return readHandle(handle);
+          return item.file ? selectedFiles([item.file]) : [];
+        }))).flat()
+      : fallback);
+  }, true);
+
+  async function decorate(uploader) {
+    if (!isGradingUpload(uploader) || decorated.has(uploader)) return;
+    decorated.add(uploader);
+    await uploader.updateComplete;
+    const root = uploader.shadowRoot;
+    if (!root) { decorated.delete(uploader); return; }
+    const text = root.querySelector('.upload-text > span');
+    if (text) text.textContent = 'Drag and drop ZIP files or folders here';
+    // Handle folder selection before Javelit's native file-selection listener.
+    root.addEventListener('change', event => {
+      if (event.target.type !== 'file') return;
+      event.stopImmediatePropagation();
+      const records = selectedFiles(event.target.files || []);
+      event.target.value = '';
+      if (records.length) upload(uploader, () => records);
+    }, true);
+    const button = root.querySelector('.browse-button');
+    if (button) button.textContent = 'Browse folders';
+  }
+
+  // This registration is sent with the app, rather than read only at server startup.
+  customElements.whenDefined('jt-file-uploader').then(() => {
+    const scan = () => document.querySelectorAll('jt-file-uploader').forEach(decorate);
+    new MutationObserver(scan).observe(document, {childList: true, subtree: true});
+    scan();
+  });
+})();
+</script>

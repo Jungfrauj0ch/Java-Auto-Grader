@@ -54,13 +54,16 @@ public final class MarkingScheme {
      * appended in name order.
      */
     public static MarkingScheme build(List<Path> testerFiles, AppConfig config) throws IOException {
-        Collection<String> configured = config.expectedFiles().keySet();
         List<String> questionOrder = config.questions();
         TesterInfoReader inspector = new TesterInfoReader(config.testerSuffix());
 
         List<TesterInfo> specs = new ArrayList<>();
+        Set<String> partNames = new HashSet<>();
         for (Path file : testerFiles) {
-            TesterInfo spec = inspector.inspect(file, configured);
+            TesterInfo spec = inspector.inspect(file, config.expectedFiles());
+            if (!partNames.add(spec.part())) {
+                throw new IOException("Multiple tester classes map to the same report part: " + spec.part());
+            }
             String override = config.optional("grading.max." + spec.part(), null);
             if (override != null) {
                 spec = spec.withMaxMarks(parseNonNegative("grading.max." + spec.part(), override));

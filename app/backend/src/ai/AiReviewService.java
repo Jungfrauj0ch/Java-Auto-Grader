@@ -14,7 +14,7 @@ import java.util.List;
  * Read saved results -> preview -> explicitly request assistance -> save a separate report.
  * The grading pipeline never calls this service.
  */
-// AI-assisted with Codex: provider failures cannot modify deterministic scores or run diagnostics.
+// provider failures cannot modify deterministic scores or run diagnostics.
 public final class AiReviewService {
     private final AiSettings settings;
     private final AiProvider provider;

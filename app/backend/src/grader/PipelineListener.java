@@ -1,21 +1,18 @@
 package grader;
 
 import marking.StudentResult;
-import java.nio.file.Path;
 import java.util.concurrent.CancellationException;
 
-/*
- * Progress updates from GradingPipeline. Callbacks are delivered one at a time.
+/**
+ * Receives grading progress, messages and completed-student counts.
+ * UploadedGradingJob uses these callbacks to update the browser's progress file.
+ * Callbacks run one at a time; failures are recorded without discarding saved marks.
+ * Default methods do nothing so callers can implement only the updates they need.
  */
 public interface PipelineListener {
 
     /* A new stage started, such as arranging submissions. */
     default void stage(PipelineStage stage) {
-        stage(stage.displayName());
-    }
-
-    /* Existing CLI listeners receive the readable stage name. */
-    default void stage(String name) {
     }
 
     /* done of total steps in the current stage are finished. */
@@ -28,14 +25,9 @@ public interface PipelineListener {
     default void warn(String message) {
     }
 
-    /* A stable diagnostic code; old UI listeners still receive the readable message. */
+    /* Diagnostic reports keep the code; a UI may display just the message. */
     default void warn(String code, String message) {
         warn(message);
-    }
-
-    /* A completed report folder, including diagnostic-only failed/cancelled attempts. */
-    default void diagnosticsSaved(Path folder) {
-        log("Diagnostics saved to " + folder.toAbsolutePath());
     }
 
     /* A student finished grading. */

@@ -2,15 +2,15 @@ package execution;
 
 import java.util.*;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.concurrent.CancellationException;
 import java.util.function.Consumer;
-import java.util.regex.*;
 
 import filesystem.FileTree;
+import compile.TesterFiles;
 import model.*;
+import marking.TesterInfo;
 
 /*
  * Adapts the execution module to the grading engine's result contract. Each
@@ -19,7 +19,6 @@ import model.*;
  * javac pulls in only the student classes referenced by that tester.
  */
 public class ProcessTestExecutor implements TestExecutor {
-    private static final Pattern SUPERCLASS = Pattern.compile("class\\s+\\w+\\s+extends\\s+(\\w+)");
     private final ProcessRunner compileRunner;
     private final ProcessRunner testRunner;
     private final Duration compileTimeout;
@@ -39,6 +38,18 @@ public class ProcessTestExecutor implements TestExecutor {
     @Override
     public model.ExecutionResult execute(String username, Path questionDir, Path testerFile,
             Consumer<ProcessEvidence> observer) {
+        return executeWithAnswers(username, questionDir, testerFile, null, null, observer);
+    }
+
+    @Override
+    public model.ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
+            Collection<String> questionAnswers,
+            Consumer<ProcessEvidence> observer) {
+        return executeWithAnswers(username, questionDir, tester.testerFile(), tester.answerFiles(), questionAnswers, observer);
+    }
+
+    private model.ExecutionResult executeWithAnswers(String username, Path questionDir, Path testerFile,
+            List<String> expectedAnswers, Collection<String> questionAnswers, Consumer<ProcessEvidence> observer) {
         Objects.requireNonNull(observer, "observer");
         checkCancellation();
         String testerName = testerFile.getFileName().toString().replaceFirst("\\.java$", "");
@@ -51,13 +62,18 @@ public class ProcessTestExecutor implements TestExecutor {
         Path workingDirectory = null;
         List<ProcessEvidence> evidence = new ArrayList<>();
         try {
-            String required = requiredSource(testerFile);
-            if (required != null && !Files.isRegularFile(questionDir.resolve(required + ".java"))) {
-                return model.ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
-                        required + ".java not found in " + questionDir.getFileName());
+            List<String> answers = expectedAnswers != null ? expectedAnswers : TesterFiles.answerFiles(testerFile, List.of());
+            for (String required : answers) {
+                Path binary = questionDir.resolve(required.replaceFirst("\\.java$", ".class"));
+                boolean hasLegacyBinary = expectedAnswers == null && Files.isRegularFile(binary);
+                if (!Files.isRegularFile(questionDir.resolve(required)) && !hasLegacyBinary) {
+                    return model.ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
+                            required + " not found in " + questionDir.getFileName());
+                }
             }
             workingDirectory = Files.createTempDirectory("autograder-");
-            prepareWorkingDirectory(questionDir, testerFile, workingDirectory);
+            prepareWorkingDirectory(questionDir, testerFile,
+                    questionAnswers != null ? questionAnswers : answers, workingDirectory);
             checkCancellation();
             execution.ExecutionResult compilation = compile(workingDirectory,
                     workingDirectory.resolve(testerFile.getFileName()), evidence, observer);
@@ -87,13 +103,8 @@ public class ProcessTestExecutor implements TestExecutor {
                 compilation.outputTruncated(), evidence);
     }
 
-    /* The student class the tester extends, e.g. Q1a for Q1aTester extends Q1a. */
-    private static String requiredSource(Path testerFile) throws IOException {
-        Matcher m = SUPERCLASS.matcher(Files.readString(testerFile, StandardCharsets.UTF_8));
-        return m.find() ? m.group(1) : null;
-    }
-
-    private static void prepareWorkingDirectory(Path questionDir, Path testerFile, Path workingDirectory)
+    private static void prepareWorkingDirectory(Path questionDir, Path testerFile,
+            Collection<String> answerFiles, Path workingDirectory)
             throws IOException {
         for (Path file : FileTree.list(questionDir)) {
             if (!Files.isRegularFile(file)) {
@@ -114,6 +125,28 @@ public class ProcessTestExecutor implements TestExecutor {
             }
         }
         Files.copy(testerFile, workingDirectory.resolve(testerFile.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        // Compile official helpers with the tester. Answer files in the grading folder
+        // must never replace the student's implementation.
+        List<Path> siblings = FileTree.list(testerFile.toAbsolutePath().getParent());
+        Set<String> answers = new HashSet<>();
+        answerFiles.forEach(answer -> answers.add(answer.toLowerCase(Locale.ROOT)));
+        for (Path sibling : siblings) {
+            checkCancellation();
+            String name = sibling.getFileName().toString();
+            if (Files.isRegularFile(sibling) && name.endsWith(".java")
+                    && !answers.contains(name.toLowerCase(Locale.ROOT)) && !TesterFiles.inspect(sibling).runnable()) {
+                Files.copy(sibling, workingDirectory.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                // An official helper must not be shadowed by a submitted binary.
+                String stem = name.substring(0, name.length() - ".java".length());
+                for (Path compiled : FileTree.list(workingDirectory)) {
+                    String compiledName = compiled.getFileName().toString();
+                    if (compiledName.equals(stem + ".class")
+                            || (compiledName.startsWith(stem + "$") && compiledName.endsWith(".class"))) {
+                        Files.delete(compiled);
+                    }
+                }
+            }
+        }
     }
 
     private execution.ExecutionResult compile(Path workingDirectory, Path tester,

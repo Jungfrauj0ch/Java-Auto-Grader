@@ -9,8 +9,6 @@ public record FrontendSettings(
         Path runsDirectory,
         Path scoresheetDirectory,
         Path aiDirectory,
-        String testerFolder,
-        String testerSuffix,
         int commandTimeoutSeconds,
         int aiTimeoutSeconds,
         int similarityTimeoutSeconds,
@@ -29,8 +27,6 @@ public record FrontendSettings(
                     root.resolve(config.optional("ui.scoresheets.dir", "output/ui-scoresheets"))
                             .toAbsolutePath().normalize(),
                     root.resolve(config.optional("ui.ai.dir", "output/ui-ai")).toAbsolutePath().normalize(),
-                    config.optional("tester.folder", "Tester-Files"),
-                    config.optional("tester.suffix", "Tester.java"),
                     config.positiveInt("ui.command.timeout.seconds", 30),
                     config.positiveInt("ui.ai.timeout.seconds", 200),
                     config.positiveInt("ui.similarity.timeout.seconds", 120),

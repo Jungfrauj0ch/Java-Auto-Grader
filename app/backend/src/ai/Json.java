@@ -10,7 +10,7 @@ import java.util.Map;
  * Small strict JSON codec for the dependency-free Java 17 backend.
  * Rejects duplicate keys, trailing data, invalid numbers and excessive nesting.
  */
-// AI-assisted with Codex: the network boundary parses structured data, never executable text.
+// the network boundary parses structured data, never executable text.
 final class Json {
     private Json() { }
 

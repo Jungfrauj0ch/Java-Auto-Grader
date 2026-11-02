@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.function.Consumer;
 
 import model.*;
+import marking.TesterInfo;
 
 /*
  * Compiles one tester against one student's question folder and runs it.
@@ -36,5 +37,12 @@ public interface TestExecutor {
             observer.accept(evidence);
         }
         return result;
+    }
+
+    /** Carries the discovered answer dependencies to executors that need them. */
+    default model.ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
+            Collection<String> questionAnswers,
+            Consumer<ProcessEvidence> observer) {
+        return execute(username, questionDir, tester.testerFile(), observer);
     }
 }

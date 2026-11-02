@@ -3,8 +3,8 @@
 Grades a batch of student Java submissions against the course tester files. It unzips and
 tidies each submission, compiles and runs every tester with a time limit, turns the results
 into marks, and shows how the class did. Everything happens in one browser app built with
-[Javelit](https://javelit.io): upload two folders, run the batch, then review the performance
-dashboard, the score report, code similarity and optional AI feedback.
+[Javelit](https://javelit.io): upload student ZIPs and a tester ZIP (or folders), run the batch,
+then review the performance dashboard, the score report, code similarity and optional AI feedback.
 
 The optional AI assistant offers class review and descriptive student feedback. Student
 feedback reviews complete retained Java files for one selected question, explaining supported
@@ -45,12 +45,14 @@ spelling (`ui.javelit.RealPath`).
 
 The sidebar has two pages:
 
-- **Run grading** (home): choose the folders under **Step 1: Student submissions** and
-  **Step 2: Tester files**, leave **Check plagiarism** on or off, then click
-  **Run Batch Grading**. The button becomes available once both folders are chosen, and each
-  step folds away once its folder is selected. If the selected folder holds more than one copy
-  of the same student's submission, the page says so (suggesting the original ZIP subfolder when
-  that is the likely fix) and grading stays disabled until the selection is corrected. Grading runs in the background with a progress
+- **Run grading** (home): drop ZIP files or folders under **Student submissions** and **Tester files**,
+  or use the single **Browse folders** button to select a normal folder. ZIP files can be dropped
+  directly into the same upload area. Files, folders and ZIPs inside folders are detected
+  automatically, with no upload mode to select. Tester ZIPs can contain question folders or question ZIPs;
+  keep helper files beside their tester classes. Leave **Check plagiarism** on or off, then click **Run Batch Grading**.
+  The button becomes available once both inputs are chosen, and each
+  step folds away once its files are selected. Duplicate student submissions are rejected when
+  grading starts. Grading runs in the background with a progress
   bar that counts the students as they are graded; **Cancel grading** stops the batch. When it
   finishes, the batch's results appear below.
 - **Past gradings**: reopen any earlier run. Its banner says the marks are historical;
@@ -65,7 +67,7 @@ A run's results have four tabs:
 | **Code similarity** | Pairs of students whose code reached the similarity threshold, with a side-by-side HTML report |
 | **AI review** | Optional AI feedback for one student, a class review or extra test ideas; see [docs/AI_ASSISTANCE.md](docs/AI_ASSISTANCE.md) |
 
-Uploads stay selected when you switch pages; removing one disables grading until both folders
+Uploads stay selected when you switch pages; removing one disables grading until both inputs
 are chosen again. There is no deadline for the whole batch, but every compile and every tester
 run has its own time limit. A batch is not recovered after a crash.
 
@@ -74,7 +76,8 @@ run has its own time limit. A batch is not recovered after a crash.
 The first results tab reads the complete saved run without running student code again. The
 summary cards show the class average (with the median), the **Minimum score**, the
 **Maximum score**, and how many students **Meet benchmark** as "x out of y". Three class-level
-charts show the **score distribution** as a line graph, the **students who scored full marks**
+charts show the **score distribution** as bars at actual scores on a continuous percentage axis,
+the **students who scored full marks**
 on each question, and the **question averages**; hover over a chart to inspect its values.
 Missing question data is explained instead of showing misleading empty charts.
 
@@ -157,7 +160,9 @@ The frontend starts each backend task as a separate Java process: `grader.Upload
 The page layout and browser session state stay in `app/frontend/App.java`, together with its
 nested `PerformanceDashboard`, which builds the dashboard's summaries and charts so Javelit
 reloads them with the page. `app/frontend/compact-head.html` holds page-wide CSS (a wider column
-and tighter spacing) that the launchers pass to Javelit. Classes under
+and tighter spacing) that the launchers pass to Javelit. `app/frontend/folder-upload.html` is registered
+by the app itself and reads folder drops before the framework's native file uploader. It uploads
+all files together while preserving their relative paths. Classes under
 `app/backend/src/ui/javelit` hold the rest, with no Javelit dependency, and are tested directly:
 
 - `BackendRunner`: start a backend job, follow its progress, stop it on cancellation and preview its log.
@@ -166,16 +171,35 @@ and tighter spacing) that the launchers pass to Javelit. Classes under
 - `ReportFiles`: read the saved scores report and prepare bounded previews.
 - `ReportDownloads`: serve complete CSV files and similarity reports through local download links.
 - `SavedRunCatalog`: find completed runs and their saved AI reports.
-- `SubmissionUploads`: spot duplicate student submissions in an upload before grading starts.
 - `ScoreTable`: interpret score CSV schemas and render escaped marks tables.
 - `CourseScoresheetExporter`: validate an uploaded template, run the export job and clean up.
 - `FrontendSettings`: load the frontend's `ui.*` options from the shared properties file.
 
 ## Grading rules
 
-Each tester (`Q1aTester.java`) grades one sub-question (`Q1a`), and sub-questions add up to their
-question (`Q1`). The maximum for a tester is read from its source (the sum of `score += n`), so
-it is known even when a student's code does not compile.
+Upload a tester ZIP or the whole tester folder, including question subfolders and helper Java files.
+ZIPs are inspected for runnable Java classes, including nested question ZIPs, and extracted with
+their folder structure intact. ZIPs inside an uploaded tester folder are also expanded automatically.
+Tester names are unrestricted:
+the app finds classes declaring `public static void main(String[] args)` (including varargs).
+Files without that entry point are helpers, rather than separate grading jobs. The current
+runner uses classes in the default package.
+
+Each runnable tester produces one report part. Student answer files are found from the
+classes it references, including references through helpers. Keep question subfolders such
+as `q2` when uploading: a tester there that calls `Part1` grades `Q2/Part1.java`, regardless
+of whether the tester is named `GradePart1.java`, `BoardChecks.java`, or something else.
+Configured question files disambiguate supplied reference answers from helpers. Helpers
+are compiled with each tester; official answer copies never replace the mapped student files.
+
+Maximum marks are read from literal `score += n` increments, a `Total:n/max` source format,
+or a CSV header such as `Total(5.0)`. Use `grading.max.<report-part>` when the source does not
+declare a readable maximum. Existing suffix-based report names such as `Q1a` are preserved;
+other testers use their class name as the report part. `tester.suffix` no longer filters uploads.
+
+Output supports the existing `Test` / `Passed` / `Failed` format and uppercase `TEST` /
+`PASS` / `FAIL`. A final numeric total or a CSV row such as `,2.0,2.0,1.0,5.0` supplies the mark;
+CSV component marks must add up to the final total. Unknown output formats still need an adapter.
 
 | What happened                                     | Marks                                                       | Status                      |
 | ------------------------------------------------- | ----------------------------------------------------------- | --------------------------- |
@@ -193,18 +217,19 @@ arrangement step found a problem it could not fix.
 
 ## Analytics
 
-The `analytics` package computes these measures; the summary printed when a batch finishes and
-the AI review's locally calculated facts use them.
+`analytics.Statistics` provides the small set of summaries used by the performance dashboard
+and the backend completion log:
 
-| Measure                                | Meaning                                                                                   |
-| -------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Mean, median, std dev, quartiles, mode | of total marks; std dev is the population form                                            |
-| Skewness                               | negative: a tail of low scores; positive: a tail of high scores                           |
-| Facility                               | mean mark / max mark (0-1, higher is easier): Easy >= 0.85, Moderate >= 0.6, Hard >= 0.35 |
-| Discrimination                         | facility in the top 27% of the class minus the bottom 27% (>= 0.4 good, < 0 suspicious)   |
-| Test-case pass rate                    | share of students whose code reached a test and passed it                                 |
-| Rank, percentile, z-score              | per student; tied totals share a rank                                                     |
-| Pass rate / at risk                    | at or above / below `analytics.pass.percent`                                              |
+| Measure | Meaning |
+| --- | --- |
+| Count | Students with an assessable maximum |
+| Class average and median | Summary of final percentages, after penalties |
+| Minimum and maximum score | Lowest and highest final marks, after penalties |
+| Meet benchmark | Students at or above `analytics.pass.percent` |
+
+The dashboard builds its score distribution, full-mark percentages and question averages
+directly from saved results in `App.PerformanceDashboard`. AI review calculates its own
+factual counts from retained grading evidence.
 
 ## Configuration
 
@@ -267,7 +292,7 @@ runs in `results.dir` are listed too.
 - `scores.csv`: the marks sheet, one row per student
 - `raw/<user>/<part>.txt`: tester output kept for review
 - `arrangement-report.csv`: arrangement diagnostics for that batch
-- `diagnostics.txt` / `diagnostics.properties`: readable and structured anomaly and error records
+- `diagnostics.properties`: structured anomaly and error records used by AI review
 - `evidence/<record>-<channel>.txt`: captured compiler/tester output and exception traces
 - `run.properties`: run identity, storage version, per-part results and every test outcome
 
@@ -276,15 +301,15 @@ so an incomplete run is never listed. Concurrent saves get distinct IDs. Text th
 a spreadsheet formula is prefixed with `'` so opening a CSV in Excel cannot run anything a
 student printed. New runs use storage versions 6 and 7, which keep part and test results in
 `run.properties` instead of separate CSV files. Saved history accepts complete runs in those
-versions; the older CSV-based versions 1–5 are no longer supported. If a run's stored totals
+versions and older CSV-based formats. If a run's stored totals
 disagree with totals rebuilt from its inputs, loading reports the discrepancy instead of
 showing changed marks.
 
-Every grading attempt also records arrangement anomalies and fixes, batch warnings, compiler
+Every saved grading run also records arrangement anomalies and fixes, batch warnings, compiler
 and tester outcomes with exit codes, durations and captured output, statuses, review flags and
 penalty reasons. **COMPLETE** diagnostics include all evidence the attempt captured, each
-stream bounded with explicit truncation; failed or cancelled attempts keep **PARTIAL**
-diagnostics in a `.attempts/` folder beside the saved runs, outside the run history.
+stream bounded with explicit truncation. New runs do not generate the unused text diagnostics
+or separate failed-attempt reports. Older saved diagnostics remain readable.
 
 ## Course scoresheet export
 
@@ -314,24 +339,6 @@ The export always covers the entire selected run. It never writes into the resul
 selected run or the template. `data/student-submission` also contains `T2.zip`; for a six-student
 template demonstration, grade a folder containing only the six term-prefixed student ZIPs, since
 an extra unmatched result correctly blocks the export.
-
-## Tests
-
-```powershell
-.\tools\test.bat
-```
-
-On macOS/Linux use `sh tools/test.sh`. It compiles `app/backend/src` with `app/backend/test`, runs
-every `*Test` class in its own JVM, then compiles the frontend and runs its checks, stopping at the
-first failure. The suites cover tester parsing, marking rules and analytics; real JVM execution
-(compile errors, infinite loops, `System.exit`); the controller's
-preflight, workspaces, lifecycle, cancellation and atomic publication; diagnostics; the course
-export; the similarity checker; the AI review against a fake Groq server; the backend jobs; and
-the rendered Javelit pages, including the performance dashboard and duplicate-upload checks.
-Tests use synthetic identities and temporary files.
-
-Verified on Windows on 31 October 2026: all 36 backend suites and the 3 frontend suites
-(237 checks) passed, and the merged app was checked in a browser against saved sample runs.
 
 ## Submission package
 
@@ -363,7 +370,7 @@ app/
     compile/          tester discovery
     execution/        TestExecutor + ProcessTestExecutor
     marking/          mark calculations and result storage
-    analytics/        class statistics, question difficulty and rankings
+    analytics/        summary statistics for the dashboard
     grader/           GradingPipeline controller and the upload grading job
     report/           arrangement report, run diagnostics and course scoresheet export
     plagiarism/       token similarity and side-by-side HTML reports
@@ -371,14 +378,13 @@ app/
     csv/              raw CSV syntax
     filesystem/       file listing helpers
     ui/javelit/       frontend services (no Javelit dependency)
-  backend/test/       automated tests, one *Test class per suite
   backend/config/     app.properties
-  frontend/           App.java (the Javelit pages), compact-head.html (page CSS) and tests
+  frontend/           App.java (the Javelit pages), compact-head.html and folder-upload.html
 lib/javelit.jar       Javelit 0.86.0 with its bundled dependencies
 data/                 sample submissions and testers, starter code, robustness fixtures
 docs/                 AI review guide, Groq evaluation, presentation guide, dependency
                       inventory, and the 22 October readiness review (a historical snapshot)
-tools/                test runner and submission packaging
+tools/                submission packaging and release verification
 output/               created while running (git-ignored)
 ```
 
@@ -408,8 +414,8 @@ and remaining manual acceptance to the presentation's AI Use appendix.
 
 OpenAI Codex assisted with the approved nine-commit plan, implementation, tests and documentation
 for "Save a complete anomaly/error report with every run". The design uses immutable structured
-records, bounded compiler/tester evidence, atomic publication with grades and separate
-failed/cancelled attempt reports. Existing scoring and course-template rules remain unchanged.
+records, bounded compiler/tester evidence and atomic publication with grades.
+Existing scoring and course-template rules remain unchanged.
 Review found and corrected attempt-directory aliases, listener polling failures and damaged
 bundles being mistaken for legacy runs. Team members should review the commits and include the
 prompts, adopted design choices, test evidence and remaining manual checks in the presentation's

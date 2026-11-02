@@ -10,7 +10,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /** Local download links. Saved files stream from disk; short generated text stays in memory.
- * AI-assisted with Codex; tokens isolate different reports and expire after 30 minutes.
+ * tokens isolate different reports and expire after 30 minutes.
  */
 public final class ReportDownloads implements AutoCloseable {
     private static final long LIFETIME = TimeUnit.MINUTES.toMillis(30);

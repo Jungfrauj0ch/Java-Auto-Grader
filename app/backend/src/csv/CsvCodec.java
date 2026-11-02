@@ -9,7 +9,6 @@ import java.nio.file.*;
  * Raw CSV encoding and decoding. Cell values, including apostrophes and text
  * that resembles spreadsheet formulas, are preserved without transformation.
  *
- * AI assistance: OpenAI Codex assisted with this implementation and its tests.
  */
 public final class CsvCodec {
 

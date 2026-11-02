@@ -37,12 +37,12 @@ Use one laptop and one browser. Keep a previously completed run ready as a clear
 | Marking | `marking.GradingEngine`, `marking.MarkingScheme` | Turns execution evidence into part/question/student marks and review flags. |
 | Saved results | `marking.ResultStore` | Writes a complete run into a staging folder, then publishes it; reloads without regrading. |
 | Diagnostics | `report.diagnostics` | Retains failures, anomalies and relevant evidence, including failed attempts. |
-| Analytics | `analytics.ClassAnalytics` | Computes statistics from marks already awarded. |
+| Analytics | `analytics.Statistics`, `App.PerformanceDashboard` | Computes the displayed summary and charts from marks already awarded. |
 | Performance dashboard | `App.PerformanceDashboard` (nested in `App.java`) | Summarises a saved run into score cards and three class-level charts; it never regrades. |
 | Similarity review | `plagiarism.SimilarityChecker`, `Fingerprinter` | Compares student-authored token fingerprints; requires human review. |
 | Optional AI | `ai.AiReviewService`, `ai.AiProvider` | Sends previewed evidence after an explicit action, validates advice and stores it separately. |
 
-The existing `RunPersistence` boundary lets tests simulate storage failures. `AiProvider` lets tests use a local fake provider. These are examples of abstraction and polymorphism with a concrete purpose. Avoid saying that every interface is needed just to demonstrate OOP.
+`GradingPipeline` saves results through `ResultStore`. Its small internal `ResultSaver` callback lets tests simulate storage failures without an extra public persistence layer. `AiProvider` lets tests use a local fake provider. These are examples of abstraction and polymorphism with a concrete purpose. Avoid saying that every interface is needed just to demonstrate OOP.
 
 Encapsulation: execution details belong to the executor, marking rules to the engine, and persistence to the store. Composition: the controller collaborates with these objects. Polymorphism: the same `TestExecutor`/`AiProvider` calls can invoke different implementations. The project primarily uses composition and interfaces; do not invent an inheritance hierarchy for the presentation.
 

@@ -57,8 +57,6 @@ public final class GradingTask {
         }
     }
 
-    public String message() { return status().message(); }
-
     /** The latest progress; while cancelling, a message saying so without a count. */
     public Status status() {
         return cancellationRequested && !done ? new Status("Cancelling grading. Please wait...", 0, 0) : status;

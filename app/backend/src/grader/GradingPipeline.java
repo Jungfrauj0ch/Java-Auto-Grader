@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import config.AppConfig;
@@ -30,7 +29,14 @@ public final class GradingPipeline {
     private GraderSettings settings;
     private final Path testersOverride;
     private TestExecutor executor;
-    private final RunPersistence persistence;
+    private final ResultSaver resultSaver;
+
+    /** Tests replace this one operation to reproduce disk failures and save warnings. */
+    @FunctionalInterface
+    interface ResultSaver {
+        Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics,
+                Consumer<IOException> warning) throws IOException;
+    }
 
     /**
      * @param config          loaded config
@@ -41,28 +47,12 @@ public final class GradingPipeline {
         this(config, testersOverride, null, null);
     }
 
-    public GradingPipeline(AppConfig config, Path testersOverride,
-            TestExecutor executor, RunPersistence persistence) {
+    GradingPipeline(AppConfig config, Path testersOverride,
+            TestExecutor executor, ResultSaver resultSaver) {
         this.config = Objects.requireNonNull(config);
         this.testersOverride = testersOverride;
         this.executor = executor;
-        this.persistence = persistence == null ? resultStorePersistence() : persistence;
-    }
-
-    private RunPersistence resultStorePersistence() {
-        ResultStore store = new ResultStore(settings().resultsDir());
-        return new RunPersistence() {
-            @Override
-            public Path save(GradingRun run, Path report) throws IOException {
-                return store.save(run, report);
-            }
-
-            @Override
-            public Path save(GradingRun run, Path report, RunDiagnostics diagnostics,
-                    Consumer<IOException> postCommitWarning) throws IOException {
-                return store.save(run, report, diagnostics, postCommitWarning);
-            }
-        };
+        this.resultSaver = resultSaver == null ? new ResultStore(settings().resultsDir())::save : resultSaver;
     }
 
     public synchronized GraderSettings settings() {
@@ -121,7 +111,6 @@ public final class GradingPipeline {
         GraderSettings runSettings = settings();
         state.prepared = PreparedInputs.prepare(config, runSettings, testersOverride, events);
         state.scheme = state.prepared.scheme;
-        state.resultsDirectory = PreparedInputs.resolveRealPath(runSettings.resultsDir());
         state.workspace = RunWorkspace.create(state.prepared.config, state.prepared.submissions, events);
         logMarkingScheme(state.prepared, events);
 
@@ -165,20 +154,13 @@ public final class GradingPipeline {
             DiagnosticCollector diagnostics, RunState state) throws IOException {
         events.stage(PipelineStage.SAVING);
         GradingRun run = GradingRun.create(config.submissionsDir().toAbsolutePath().toString(), results);
-        RunDiagnostics publishedDiagnostics = diagnostics.snapshot(run.runId(), RunDiagnostics.Outcome.COMPLETED);
-        state.publishedCallbackFailures = events.callbackFailures();
-
-        Consumer<IOException> warningHandler = new Consumer<IOException>() {
-            @Override
-            public void accept(IOException warning) {
-                state.publicationWarning.set(true);
-                events.warn("PUBLICATION_CLEANUP_WARNING",
-                        "Grading results were published, but publication cleanup failed: " + warning);
-            }
+        RunDiagnostics publishedDiagnostics = diagnostics.snapshot(run.runId());
+        Consumer<IOException> warningHandler = warning -> {
+            events.warn("PUBLICATION_CLEANUP_WARNING",
+                    "Grading results were published, but publication cleanup failed: " + warning);
         };
-        Path saved = persistence.save(run, state.workspace.config.reportFile(), publishedDiagnostics, warningHandler);
+        Path saved = resultSaver.save(run, state.workspace.config.reportFile(), publishedDiagnostics, warningHandler);
 
-        state.savedFolder = saved;
         state.outcome = PipelineStage.COMPLETED;
         state.workspace.retain();
         GradingRun savedRun = new GradingRun(saved.getFileName().toString(), run.createdAt(), run.source(),
@@ -214,63 +196,11 @@ public final class GradingPipeline {
 
     private void finishRun(RunState state, PipelineEvents events, RunControl control,
             DiagnosticCollector diagnostics) {
-        boolean cleanupFailed = !close(state.workspace, events, state.failure);
-        cleanupFailed |= !close(state.prepared, events, state.failure);
+        close(state.workspace, events, state.failure);
+        close(state.prepared, events, state.failure);
         control.finish();
-        recordFailure(state, events, diagnostics);
         events.stage(state.outcome);
-
-        boolean needsAttemptReport = state.outcome != PipelineStage.COMPLETED || cleanupFailed
-                || state.publicationWarning.get() || events.callbackFailures() > state.publishedCallbackFailures;
-        if (!needsAttemptReport && state.savedFolder != null) {
-            events.diagnosticsSaved(state.savedFolder);
-            needsAttemptReport = events.callbackFailures() > state.publishedCallbackFailures;
-        }
-        if (needsAttemptReport) {
-            saveAttemptReport(state, events, diagnostics);
-        }
         diagnostics.seal();
-    }
-
-    private void recordFailure(RunState state, PipelineEvents events, DiagnosticCollector diagnostics) {
-        if (state.failure == null) {
-            return;
-        }
-        if (state.outcome == PipelineStage.CANCELLED) {
-            diagnostics.message(events.currentStage().name(), "ATTEMPT_CANCELLED",
-                    report.diagnostics.DiagnosticEntry.Severity.INFO, state.failure.toString());
-            Throwable[] additionalErrors = state.failure.getSuppressed();
-            if (additionalErrors.length > 0) {
-                diagnostics.failure("CLEANUP", "", "", state.failure);
-            }
-            return;
-        }
-        diagnostics.failure(events.currentStage().name(), "", "", state.failure);
-    }
-
-    private void saveAttemptReport(RunState state, PipelineEvents events, DiagnosticCollector diagnostics) {
-        String runId = state.savedFolder == null ? "" : state.savedFolder.getFileName().toString();
-        RunDiagnostics report = diagnostics.snapshot(runId, RunDiagnostics.Outcome.valueOf(state.outcome.name()));
-        diagnostics.seal();
-
-        boolean interrupted = Thread.interrupted();
-        try {
-            Path reportFolder = AttemptReports.save(report, state.resultsDirectory);
-            int beforeNotification = events.callbackFailures();
-            events.diagnosticsSaved(reportFolder);
-            if (events.callbackFailures() != beforeNotification) {
-                System.err.println("Diagnostics saved to " + reportFolder.toAbsolutePath());
-            }
-        } catch (IOException | RuntimeException reportFailure) {
-            if (state.failure != null) {
-                state.failure.addSuppressed(reportFailure);
-            }
-            System.err.println("Could not save attempt diagnostics: " + reportFailure);
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
     }
 
     private static final class RunState {
@@ -279,25 +209,19 @@ public final class GradingPipeline {
         private MarkingScheme scheme;
         private PipelineStage outcome = PipelineStage.FAILED;
         private Throwable failure;
-        private Path resultsDirectory;
-        private Path savedFolder;
-        private int publishedCallbackFailures;
-        private final AtomicBoolean publicationWarning = new AtomicBoolean();
     }
 
-    private static boolean close(AutoCloseable resource, PipelineListener listener, Throwable failure) {
+    private static void close(AutoCloseable resource, PipelineListener listener, Throwable failure) {
         if (resource == null) {
-            return true;
+            return;
         }
         try {
             resource.close();
-            return true;
         } catch (Exception cleanup) {
             if (failure != null) {
                 failure.addSuppressed(cleanup);
             }
             listener.warn("CLEANUP_FAILURE", "Could not remove run scratch files: " + cleanup);
-            return false;
         }
     }
 
@@ -346,15 +270,7 @@ public final class GradingPipeline {
                     List<model.ExecutionResult> runs = new ArrayList<>();
                     for (TesterInfo spec : specs) {
                         listener.checkCancelled();
-                        model.ExecutionResult execution;
-                        try {
-                            execution = runOne(submission, spec, diagnostics);
-                        } catch (RuntimeException | Error problem) {
-                            if (!(problem instanceof CancellationException)) {
-                                diagnostics.failure("TESTING", submission.getUsername(), spec.testerName(), problem);
-                            }
-                            throw problem;
-                        }
+                        model.ExecutionResult execution = runOne(submission, spec, scheme, diagnostics);
                         diagnostics.executed(execution, spec);
                         runs.add(execution);
                         listener.checkCancelled();
@@ -464,7 +380,8 @@ public final class GradingPipeline {
         }
     }
 
-    private model.ExecutionResult runOne(Submission submission, TesterInfo spec, DiagnosticCollector diagnostics) {
+    private model.ExecutionResult runOne(Submission submission, TesterInfo spec, MarkingScheme scheme,
+            DiagnosticCollector diagnostics) {
         String user = submission.getUsername();
         if (submission.getArrangedDir() == null) {
             String reason = submission.getAnomalies().stream()
@@ -475,7 +392,9 @@ public final class GradingPipeline {
                     .orElse("Submission could not be arranged");
             return model.ExecutionResult.notRun(user, spec.testerName(), ExecutionStatus.MISSING_SOURCE, reason);
         }
-        return executor().execute(user, submission.getArrangedDir().resolve(spec.question()), spec.testerFile(),
+        List<String> questionAnswers = scheme.partsOf(spec.question()).stream()
+                .flatMap(part -> part.answerFiles().stream()).distinct().toList();
+        return executor().executeTester(user, submission.getArrangedDir().resolve(spec.question()), spec, questionAnswers,
                 evidence -> diagnostics.phase(user, spec, evidence));
     }
 

@@ -2,6 +2,7 @@ package grader;
 
 import java.util.*;
 import compile.FileChecker;
+import compile.TesterFiles;
 import config.AppConfig;
 import filesystem.FileTree;
 import marking.*;
@@ -57,7 +58,8 @@ final class PreparedInputs implements AutoCloseable {
                 new ZipExtractor().extract(testers, unpacked);
                 testers = unpacked;
             }
-            List<Path> testerFiles = findTesters(testers, config.testerSuffix(), listener);
+            testers = expandTesterArchives(testers, scratch, listener);
+            List<Path> testerFiles = findTesters(testers, listener);
             listener.checkCancelled();
             MarkingScheme scheme = MarkingScheme.build(testerFiles, config);
             Map<String, List<String>> filesByQuestion = new LinkedHashMap<>();
@@ -67,7 +69,9 @@ final class PreparedInputs implements AutoCloseable {
                     files = new ArrayList<>();
                     filesByQuestion.put(part.question(), files);
                 }
-                files.add(part.part() + ".java");
+                for (String answer : part.answerFiles()) {
+                    if (!files.contains(answer)) { files.add(answer); }
+                }
             }
             AppConfig runConfig = config.withExpectedFiles(filesByQuestion);
 
@@ -171,15 +175,57 @@ final class PreparedInputs implements AutoCloseable {
         if (studentContainer) { RunWorkspace.validateIdentities(submissions); }
     }
 
-    private static List<Path> findTesters(Path root, String suffix, PipelineListener listener) throws IOException {
+    /** Expand question ZIPs in a private copy, keeping the uploaded folder untouched. */
+    private static Path expandTesterArchives(Path source, Path scratch, PipelineListener listener) throws IOException {
+        List<Path> paths = FileTree.walk(source);
+        List<Path> archives = paths.stream().filter(PreparedInputs::isTesterZip).toList();
+        if (archives.isEmpty()) return source;
+        Path expanded = scratch.resolve("expanded-testers");
+        for (Path path : paths) {
+            listener.checkCancelled();
+            Path target = expanded.resolve(source.relativize(path));
+            if (Files.isDirectory(path)) Files.createDirectories(target);
+            else Files.copy(path, target);
+        }
+        for (Path archive : archives) {
+            expandTesterArchive(expanded.resolve(source.relativize(archive)), listener, 0);
+        }
+        return expanded;
+    }
+
+    private static void expandTesterArchive(Path archive, PipelineListener listener, int depth) throws IOException {
+        listener.checkCancelled();
+        if (depth >= 8) throw new IOException("Tester ZIPs are nested too deeply: " + archive);
+        validateZipEntries(archive, false);
+        String name = archive.getFileName().toString();
+        Path target = archive.resolveSibling(name.substring(0, name.length() - 4));
+        if (Files.exists(target)) {
+            throw new IOException("Tester ZIP conflicts with an existing file or folder: " + archive);
+        }
+        new ZipExtractor().extract(archive, target);
+        for (Path nested : FileTree.walk(target)) {
+            if (isTesterZip(nested)) expandTesterArchive(nested, listener, depth + 1);
+        }
+    }
+
+    private static boolean isTesterZip(Path file) {
+        return Files.isRegularFile(file) && isZip(file) && !file.getFileName().toString().startsWith(".");
+    }
+
+    private static List<Path> findTesters(Path root, PipelineListener listener) throws IOException {
         Map<String, Path> selected = new LinkedHashMap<>();
         List<Path> candidates = FileTree.walk(root);
         candidates.sort(FileTree.SHALLOWEST_FIRST);
         for (Path file : candidates) {
-            if (!Files.isRegularFile(file) || !file.getFileName().toString().endsWith(suffix)) {
+            if (!Files.isRegularFile(file) || !file.getFileName().toString().endsWith(".java")) {
                 continue;
             }
             listener.checkCancelled();
+            TesterFiles.Source source = TesterFiles.inspect(file);
+            if (!source.runnable()) { continue; }
+            if (!source.packageName().isEmpty()) {
+                throw new IOException("Tester classes must use the default package: " + file);
+            }
             String key = file.getFileName().toString().toLowerCase(Locale.ROOT);
             Path existing = selected.putIfAbsent(key, file);
             if (existing != null) {
@@ -189,7 +235,10 @@ final class PreparedInputs implements AutoCloseable {
                 listener.warn("IDENTICAL_TESTER_COPY", "Ignoring identical duplicate tester: " + file);
             }
         }
-        if (selected.isEmpty()) { throw new IOException("No *" + suffix + " files in " + root); }
+        if (selected.isEmpty()) {
+            throw new IOException("No runnable tester Java files in " + root
+                    + ". Include a class with public static void main(String[] args), together with its helper files.");
+        }
         return List.copyOf(selected.values());
     }
 
