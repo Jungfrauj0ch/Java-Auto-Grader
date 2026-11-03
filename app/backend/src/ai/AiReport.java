@@ -284,11 +284,17 @@ public record AiReport(AiTask task, String runId, String student, String model, 
                 acknowledge its strength without inventing a change. Return findings: [] when nothing
                 useful is supported. Missing source permits test feedback, not claims about code quality.
 
-                Consider readability, naming, structure, duplication and appropriate Java types,
-                collections, control flow and APIs where relevant. Discuss the problem-solving approach
-                against supplied requirements, without inventing missing requirements. Judge at introductory
-                Java course level; do not
-                reward advanced syntax for its own sake or treat required starter code as student design.
+                This is a timed introductory Java coding test. Prioritize correctness against the
+                question, the problem-solving approach, appropriate Java usage and relevant efficiency.
+                Discuss readability only when a specific piece of code makes the solution's logic hard
+                to follow; avoid cosmetic preferences. Do not request comments, Javadoc, documentation,
+                future-maintainer improvements or production hardening unless the assessment explicitly
+                requires them. A clear, appropriate solution can receive a specific strength with no
+                suggested change. Do not turn an optional optimization into a missing requirement.
+                Respect required algorithms and collections as well as signatures, types and behaviour;
+                explain a concrete benefit before suggesting an alternative. Do not invent missing
+                requirements, reward advanced syntax for its own sake or treat required starter code as
+                student design.
                 Source files are complete after identity redaction. When review_start_line/review_end_line
                 and context_only_start_line/context_only_end_line are present, focus code feedback on
                 the review range. An empty review range cannot support code feedback.
@@ -340,7 +346,7 @@ public record AiReport(AiTask task, String runId, String student, String model, 
                 request.evidenceIds().stream().sorted().toList());
         Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("next_step", Map.of("type", "string", "description",
-                "Descriptive feedback in 1-3 sentences: a practical check, or a source-grounded strength or improvement for student feedback. No numerical ratings. Nonblank plain text, at most 2000 characters, with no null characters."));
+                "Descriptive feedback in 1-3 sentences: a practical check, or a source-grounded coding-test strength or useful improvement for student feedback. Avoid generic documentation or maintenance advice. No numerical ratings. Nonblank plain text, at most 2000 characters, with no null characters."));
         fields.put("evidence_ids", Map.of("type", "array", "items", evidenceId, "description",
                 "Cite 1 to 12 distinct evidence IDs from the preview. Do not repeat an ID within a suggestion."));
         Map<String, Object> root = new LinkedHashMap<>();
@@ -416,7 +422,7 @@ public record AiReport(AiTask task, String runId, String student, String model, 
     }
 
     public static boolean usesDescriptiveFeedback(String version) {
-        return "grading-assistant-v11".equals(version);
+        return "grading-assistant-v11".equals(version) || "grading-assistant-v12".equals(version);
     }
 
     /** Only historical student reports contain numerical AI ratings. */

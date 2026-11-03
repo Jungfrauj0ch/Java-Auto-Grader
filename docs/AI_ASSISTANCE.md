@@ -38,7 +38,12 @@ uses the same validated data in the frontend, download and saved history. Free-t
 instructor review: the structure does not prove that every proposed action is appropriate.
 
 New student reports have no numerical AI ratings. They describe visible strengths and
-useful improvements in readability, approach and Java usage where evidence supports them.
+useful improvements for a timed introductory Java coding test: correctness, problem-solving
+approach, Java usage and relevant efficiency. Readability advice must explain a specific
+difficulty in following the solution's logic. The prompt avoids cosmetic preferences,
+requests for comments/documentation and future-maintainer or production advice unless the
+assessment requires them. Required algorithms, collections and starter code are respected;
+optional optimizations are not treated as missing requirements.
 They do not measure the student's overall ability or award partial marks. With no source,
 feedback is limited to recorded results; without question requirements, the model should
 not invent them. Historical v7–v10 reports retain their original ratings and text exports.
@@ -350,7 +355,7 @@ New reports identify Groq and the selected model. Older saved reports, including
 generated through OpenAI or predating the provider field, remain readable. Reopening
 these reports does not make an API call.
 
-New reviews use prompt version `grading-assistant-v11`. Historical v1–v10 reports keep their
+New reviews use prompt version `grading-assistant-v12`. Historical v1–v11 reports keep their
 original text and provenance; reopening them does not rewrite them using the newer format.
 After rebuilding the backend, create a new preview before generating. The old and
 new prompt versions intentionally produce different input hashes.
