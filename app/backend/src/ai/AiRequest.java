@@ -12,7 +12,7 @@ import java.util.Set;
 /** Immutable, bounded preview. Local identity/run metadata is never sent to the provider. */
 public record AiRequest(AiTask task, String runId, String student, String context,
                         String evidenceJson, String inputHash, Set<String> evidenceIds, String promptVersion) {
-    public static final String PROMPT_VERSION = "grading-assistant-v11";
+    public static final String PROMPT_VERSION = "grading-assistant-v12";
     static final String LEGACY_PROMPT_VERSION = "grading-assistant-v1";
 
     public AiRequest(AiTask task, String runId, String student, String context,
@@ -37,7 +37,8 @@ public record AiRequest(AiTask task, String runId, String student, String contex
     static boolean supportsPromptVersion(String version) {
         return version != null && Set.of(LEGACY_PROMPT_VERSION, "grading-assistant-v2",
                 "grading-assistant-v3", "grading-assistant-v4", "grading-assistant-v5", "grading-assistant-v6", "grading-assistant-v7",
-                "grading-assistant-v8", "grading-assistant-v9", "grading-assistant-v10", PROMPT_VERSION).contains(version);
+                "grading-assistant-v8", "grading-assistant-v9", "grading-assistant-v10", "grading-assistant-v11",
+                PROMPT_VERSION).contains(version);
     }
 
     /** The question lives in the hashed evidence, so it cannot drift from a saved preview. */

@@ -1003,10 +1003,21 @@ public final class App {
         }
         String csv = state.getString("scoresheet-csv", "");
         if (!csv.isEmpty()) {
-            Jt.success(
-                    "Course scoresheet prepared for the selected run. Review the export details before importing it.")
-                    .use(container);
-            Jt.code(state.getString("scoresheet-log", "")).language("text").wrapLines(true).height(320).use(container);
+            String log = state.getString("scoresheet-log", "");
+            // Keep unmatched students visible above the download, outside the detailed log.
+            List<String> unmatched = log.lines().filter(line -> line.startsWith("Warning: Unmatched "))
+                    .map(line -> line.substring("Warning: ".length())).toList();
+            if (unmatched.isEmpty()) {
+                Jt.success("Course scoresheet prepared for the selected run. Review the export details before importing it.")
+                        .use(container);
+            } else {
+                Jt.warning("Course scoresheet prepared with unmatched students. Only matching existing rows were filled. "
+                        + "Review the students listed below before importing it.").use(container);
+                for (String warning : unmatched) {
+                    Jt.text(warning).use(container);
+                }
+            }
+            Jt.code(log).language("text").wrapLines(true).height(320).use(container);
             try {
                 Jt.html(DOWNLOADS.textLink(csv, "course-scoresheet.csv", "text/csv")).use(container);
             } catch (IOException e) {
