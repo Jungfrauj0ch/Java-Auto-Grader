@@ -134,6 +134,15 @@ public final class MarkingScheme {
         return partsByQuestion.getOrDefault(question, List.of());
     }
 
+    /** All student answer files for a question, including files used by its other parts. */
+    public List<String> answerFilesFor(String question) {
+        Set<String> files = new LinkedHashSet<>();
+        for (TesterInfo part : partsOf(question)) {
+            files.addAll(part.answerFiles());
+        }
+        return List.copyOf(files);
+    }
+
     public List<TesterInfo> allParts() {
         List<TesterInfo> result = new ArrayList<>();
         for (List<TesterInfo> parts : partsByQuestion.values()) {

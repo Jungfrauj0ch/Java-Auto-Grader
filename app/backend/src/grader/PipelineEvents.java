@@ -10,7 +10,6 @@ final class PipelineEvents implements PipelineListener {
     private PipelineStage stage = PipelineStage.PREPARING;
     private boolean terminal;
     private int progress;
-    private int graded;
     private boolean cancellationPollingFailed;
 
     PipelineEvents(PipelineListener target, RunControl control, DiagnosticCollector diagnostics) {
@@ -43,8 +42,7 @@ final class PipelineEvents implements PipelineListener {
     @Override
     public synchronized void graded(StudentResult result, int done, int total) {
         if (!terminal) {
-            int count = ++graded;
-            deliver(() -> target.graded(result, count, total));
+            deliver(() -> target.graded(result, done, total));
         }
     }
 

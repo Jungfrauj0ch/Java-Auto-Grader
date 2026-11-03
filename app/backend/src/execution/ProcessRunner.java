@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.*;
-import java.util.function.BiConsumer;
 
 import model.ProcessEvidence;
 
@@ -21,6 +20,10 @@ public class ProcessRunner {
             boolean timedOut, long durationMs, boolean outputTruncated) {
         public boolean succeeded() {
             return !timedOut && exitCode == 0;
+        }
+
+        public ProcessEvidence evidence(String phase) {
+            return new ProcessEvidence(phase, exitCode, durationMs, timedOut, outputTruncated, stdout, stderr);
         }
     }
 
@@ -59,16 +62,6 @@ public class ProcessRunner {
     }
 
     public Result run(List<String> command, Path workingDirectory) {
-        return run(command, workingDirectory, null);
-    }
-
-    /*
-     * Runs a command and notifies an optional observer after cleanup, even if the
-     * command fails.
-     * Interruption cancels the run; launch and cleanup errors abort grading.
-     */
-    public Result run(List<String> command, Path workingDirectory,
-            BiConsumer<String, Result> observer) {
         if (command == null || command.isEmpty()) {
             throw new IllegalArgumentException("A subprocess command is required");
         }
@@ -154,28 +147,6 @@ public class ProcessRunner {
         Result result = new Result(exitCode, stdout.text(), stderr.text(), timedOut,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - executionStartNanos),
                 captureIncomplete || stdout.truncated() || stderr.truncated());
-        if (observer != null) {
-            try {
-                String outcome;
-                if (process == null) {
-                    outcome = ProcessEvidence.NOT_STARTED;
-                } else if (failure instanceof CancellationException) {
-                    outcome = ProcessEvidence.CANCELLED;
-                } else if (failure != null) {
-                    outcome = ProcessEvidence.FAILED;
-                } else if (timedOut) {
-                    outcome = ProcessEvidence.TIMEOUT;
-                } else if (exitCode == 0) {
-                    outcome = ProcessEvidence.COMPLETED;
-                } else {
-                    outcome = ProcessEvidence.FAILED;
-                }
-                observer.accept(outcome, result);
-            } catch (RuntimeException | Error observerFailure) {
-                failure = keepOriginalFailure(failure, observerFailure);
-            }
-        }
-
         if (failure instanceof RuntimeException runtime) {
             throw runtime;
         }
@@ -242,7 +213,7 @@ public class ProcessRunner {
         }
     }
 
-    // Keep the original error; cleanup and observer errors remain available as context.
+    // Keep the original error when cleanup also fails.
     private static Throwable keepOriginalFailure(Throwable original, Throwable additional) {
         if (original == null) {
             return additional;

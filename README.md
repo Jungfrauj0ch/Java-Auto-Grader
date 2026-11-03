@@ -246,9 +246,10 @@ grading.partial.credit=true
 # grading.max.Q1a=3
 # grading.weight.Q3=2
 # grading.penalty.MISSING_HEADER=0.5
-# Time limit per tester, compile time limit and students graded in parallel
+# Time limit per tester and compile time limit
 tester.timeout.seconds=3
 compile.timeout.seconds=30
+# Number of students graded simultaneously (testers stay in order per student)
 execution.threads=4
 # Benchmark for the performance dashboard and the pass rate
 analytics.pass.percent=50
@@ -281,7 +282,8 @@ identical duplicate testers are reported and one copy is used.
 The stages are **Preparing → Arranging → Testing → Saving → Completed**, with **Cancelled** or
 **Failed** as the other outcomes. Compile errors, missing sources, timeouts and runtime errors
 do not stop the batch. Each run works on its own copy of the inputs; cancellation or failure
-removes only that run's private files after its workers stop. Cancellation is accepted up to
+removes only that run's private files after the current tester stops. Students are graded one
+at a time, with each student's testers run in order. Cancellation is accepted up to
 the saving step, which then finishes as one operation.
 
 ## Saved runs
@@ -296,8 +298,9 @@ runs in `results.dir` are listed too.
 - `evidence/<record>-<channel>.txt`: captured compiler/tester output and exception traces
 - `run.properties`: run identity, storage version, per-part results and every test outcome
 
-Runs are written to a private pending folder, then published with an atomic directory move,
-so an incomplete run is never listed. Concurrent saves get distinct IDs. Text that looks like
+Each save claims a new folder, writes its reports, then makes the complete `run.properties`
+file available in one atomic move. Incomplete runs are never listed. Concurrent saves get
+distinct IDs. Text that looks like
 a spreadsheet formula is prefixed with `'` so opening a CSV in Excel cannot run anything a
 student printed. New runs use storage versions 6 and 7, which keep part and test results in
 `run.properties` instead of separate CSV files. Saved history accepts complete runs in those
@@ -309,7 +312,8 @@ Every saved grading run also records arrangement anomalies and fixes, batch warn
 and tester outcomes with exit codes, durations and captured output, statuses, review flags and
 penalty reasons. **COMPLETE** diagnostics include all evidence the attempt captured, each
 stream bounded with explicit truncation. New runs do not generate the unused text diagnostics
-or separate failed-attempt reports. Older saved diagnostics remain readable.
+or separate failed-attempt reports. Only the current structured diagnostics format is supported;
+saved runs that require older diagnostic CSV or text reports must be graded again.
 
 ## Course scoresheet export
 
@@ -405,7 +409,7 @@ The prompt requested small/medium commits integrating the team's latest modules.
 nine-step sequence gained a separate execution-adapter commit so Eileen's `ProcessRunner`
 could serve the shared grading contract. Design decisions include injected execution/storage
 boundaries, preflight before arrangement, per-run workspace ownership, typed lifecycle events,
-cooperative cancellation with a saving boundary, atomic publication and thin launch adapters.
+cooperative cancellation with a saving boundary, complete saved-run metadata and thin launch adapters.
 Grading rules and course-template reconciliation remain in their existing modules. Team
 members should review the commit sequence and add the prompts, adopted decisions, verification
 and remaining manual acceptance to the presentation's AI Use appendix.
@@ -414,7 +418,7 @@ and remaining manual acceptance to the presentation's AI Use appendix.
 
 OpenAI Codex assisted with the approved nine-commit plan, implementation, tests and documentation
 for "Save a complete anomaly/error report with every run". The design uses immutable structured
-records, bounded compiler/tester evidence and atomic publication with grades.
+records and bounded compiler/tester evidence saved with grades.
 Existing scoring and course-template rules remain unchanged.
 Review found and corrected attempt-directory aliases, listener polling failures and damaged
 bundles being mistaken for legacy runs. Team members should review the commits and include the

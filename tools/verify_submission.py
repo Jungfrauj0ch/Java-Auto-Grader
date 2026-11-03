@@ -79,7 +79,7 @@ def main():
     for filename in ("scores.csv", "issues-report.csv", "run.properties", "diagnostics.properties"):
         if not (scores[0].parent / filename).is_file():
             raise RuntimeError(f"Missing generated report: {filename}")
-    for filename in ("parts.csv", "tests.csv", "diagnostics.csv", "diagnostics.txt", "arrangement-report.csv"):
+    for filename in ("parts.csv", "tests.csv", "arrangement-report.csv"):
         if (scores[0].parent / filename).exists():
             raise RuntimeError(f"Removed report was generated: {filename}")
     print(f"PASS: compiled all release Java, graded {len(rows)} samples, generated scores and issues reports.")

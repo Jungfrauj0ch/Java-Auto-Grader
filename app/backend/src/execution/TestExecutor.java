@@ -2,7 +2,6 @@ package execution;
 
 import java.util.*;
 import java.nio.file.Path;
-import java.util.function.Consumer;
 
 import model.*;
 import marking.TesterInfo;
@@ -24,25 +23,9 @@ public interface TestExecutor {
      */
     ExecutionResult execute(String username, Path questionDir, Path testerFile);
 
-    /*
-     * Observes process evidence before the aggregate result is returned. Implementations that can
-     * capture interrupted phases may override this method; existing executors remain functional.
-     */
-    // Allow executors to report diagnostics without changing their execution contract.
-    default ExecutionResult execute(String username, Path questionDir, Path testerFile,
-            Consumer<ProcessEvidence> observer) {
-        Objects.requireNonNull(observer, "observer");
-        ExecutionResult result = execute(username, questionDir, testerFile);
-        for (ProcessEvidence evidence : result.evidence()) {
-            observer.accept(evidence);
-        }
-        return result;
-    }
-
     /** Carries the discovered answer dependencies to executors that need them. */
     default ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
-            Collection<String> questionAnswers,
-            Consumer<ProcessEvidence> observer) {
-        return execute(username, questionDir, tester.testerFile(), observer);
+            Collection<String> questionAnswers) {
+        return execute(username, questionDir, tester.testerFile());
     }
 }
