@@ -11,8 +11,7 @@ import java.nio.file.*;
 import java.security.*;
 import java.time.Instant;
 
-/* Strict, versioned diagnostics artifacts. The caller owns staging, cleanup and atomic publication. */
-// Preserve original evidence, record values and artifact associations.
+/* Saves grading diagnostics and reloads them after checking their files and checksums. */
 public final class DiagnosticsIO {
     public static final String SCHEMA_VERSION = "3";
     // Read older saved reports without generating this CSV for new reports.
@@ -178,24 +177,7 @@ public final class DiagnosticsIO {
             if (cells.size() != HEADER.size() || !cells.get(0).equals(Integer.toString(row))) {
                 throw new IOException("Invalid diagnostic record " + row);
             }
-            Map<String, String> evidence = new LinkedHashMap<>();
-            if (!cells.get(16).isEmpty()) {
-                String previousChannel = "";
-                String[] refs = cells.get(16).split("\n", -1);
-                for (int n = 0; n < refs.length; n++) {
-                    int colon = refs[n].indexOf(':');
-                    if (colon <= 0) { throw new IOException("Invalid evidence reference on diagnostic " + row); }
-                    String channel = refs[n].substring(0, colon);
-                    String relative = refs[n].substring(colon + 1);
-                    if (!channel.matches("[A-Za-z][A-Za-z0-9_.-]*") || channel.compareTo(previousChannel) <= 0
-                            || !relative.equals(evidencePath(row, n + 1))
-                            || !artifacts.containsKey(relative) || !referenced.add(relative)) {
-                        throw new IOException("Invalid evidence association for diagnostic " + row + ": " + refs[n]);
-                    }
-                    previousChannel = channel;
-                    evidence.put(channel, Files.readString(artifacts.get(relative), StandardCharsets.UTF_8));
-                }
-            }
+            Map<String, String> evidence = readEvidence(row, cells.get(16), artifacts, referenced);
             entries.add(new DiagnosticEntry(cells.get(1), cells.get(2), DiagnosticEntry.Severity.valueOf(cells.get(3)),
                     cells.get(4), cells.get(5), cells.get(6), cells.get(7), cells.get(8), cells.get(9),
                     nullableBoolean(cells.get(10)), cells.get(11), cells.get(12), nullableInteger(cells.get(13)),
@@ -219,6 +201,34 @@ public final class DiagnosticsIO {
             }
         }
         return report;
+    }
+
+    /** Each record can reference several evidence channels, such as stdout and stderr. */
+    private static Map<String, String> readEvidence(int recordNumber, String references,
+            Map<String, Path> artifacts, Set<String> referenced) throws IOException {
+        Map<String, String> evidence = new LinkedHashMap<>();
+        if (references.isEmpty()) {
+            return evidence;
+        }
+        String previousChannel = "";
+        String[] channels = references.split("\n", -1);
+        for (int index = 0; index < channels.length; index++) {
+            String reference = channels[index];
+            int colon = reference.indexOf(':');
+            if (colon <= 0) {
+                throw new IOException("Invalid evidence reference on diagnostic " + recordNumber);
+            }
+            String channel = reference.substring(0, colon);
+            String relativePath = reference.substring(colon + 1);
+            if (!channel.matches("[A-Za-z][A-Za-z0-9_.-]*") || channel.compareTo(previousChannel) <= 0
+                    || !relativePath.equals(evidencePath(recordNumber, index + 1))
+                    || !artifacts.containsKey(relativePath) || !referenced.add(relativePath)) {
+                throw new IOException("Invalid evidence association for diagnostic " + recordNumber + ": " + reference);
+            }
+            previousChannel = channel;
+            evidence.put(channel, Files.readString(artifacts.get(relativePath), StandardCharsets.UTF_8));
+        }
+        return evidence;
     }
 
     static String evidencePath(int entry, int channel) {

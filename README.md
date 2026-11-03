@@ -29,8 +29,8 @@ Needs a JDK 21 or newer, with `java` and `javac` on the PATH. Run from the proje
 <http://localhost:8080>. Press Ctrl+C in the terminal to stop it. Sample inputs to try are in
 `data/student-submission` (seven student ZIPs) and `data/Tester-Files`.
 
-These two launchers are the whole program. Developer tools (the test runner and the
-submission packager) live in `tools/`. After editing backend code in `app/backend/src`, stop
+These two launchers are the whole program. Developer tools (the submission packager and
+release verifier) live in `tools/`. After editing backend code in `app/backend/src`, stop
 the app with Ctrl+C and start it again with `run`: reloading the page only reloads the
 frontend, while the launcher rebuilds the backend. If a new helper method reports
 `cannot find symbol`, restart through the launcher.
@@ -39,7 +39,7 @@ Always start the app with `run`. If the page only says **This app seems empty!**
 terminal shows `NoClassDefFoundError ... (wrong name: App)`, Javelit was started from a folder
 path spelled differently from the disk (for example `c:\` instead of `C:\`, which some terminals
 use). Javelit 0.86 then cannot load the app, so `run` first switches to the folder's exact
-spelling (`ui.javelit.RealPath`).
+spelling (through the shared `filesystem.FileTree` utility).
 
 ## Using the app
 
@@ -63,7 +63,7 @@ A run's results have four tabs:
 | Tab | What it shows |
 | --- | --- |
 | **Performance dashboard** | Summary cards and class-level charts for the run (see below) |
-| **Score Report** | The marks table with flags coloured by severity and a class summary, the `scores.csv` and `arrangement-report.csv` downloads, the optional course scoresheet export and the backend log |
+| **Score Report** | The marks table with flags coloured by severity and a class summary, the `scores.csv` and `issues-report.csv` downloads, the optional course scoresheet export and the backend log |
 | **Code similarity** | Pairs of students whose code reached the similarity threshold, with a side-by-side HTML report |
 | **AI review** | Optional AI feedback for one student, a class review or extra test ideas; see [docs/AI_ASSISTANCE.md](docs/AI_ASSISTANCE.md) |
 
@@ -291,7 +291,7 @@ runs in `results.dir` are listed too.
 
 - `scores.csv`: the marks sheet, one row per student
 - `raw/<user>/<part>.txt`: tester output kept for review
-- `arrangement-report.csv`: arrangement diagnostics for that batch
+- `issues-report.csv`: submission issues and automatic fixes for that batch
 - `diagnostics.properties`: structured anomaly and error records used by AI review
 - `evidence/<record>-<channel>.txt`: captured compiler/tester output and exception traces
 - `run.properties`: run identity, storage version, per-part results and every test outcome

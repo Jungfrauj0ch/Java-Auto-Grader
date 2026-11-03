@@ -27,15 +27,8 @@ public record TesterInfo(
         double maxMarks,
         List<String> answerFiles) {
 
-    public TesterInfo { answerFiles = List.copyOf(answerFiles); }
-
-    public TesterInfo(String testerName, String part, String question, Path testerFile, int testCount, double maxMarks) {
-        this(testerName, part, question, testerFile, testCount, maxMarks, List.of(part + ".java"));
-    }
-
-    /* Marks one passed test case is worth, assuming every test carries equal weight. */
-    public double marksPerTest() {
-        return testCount > 0 && !Double.isNaN(maxMarks) ? maxMarks / testCount : 1.0;
+    public TesterInfo {
+        answerFiles = List.copyOf(answerFiles);
     }
 
     TesterInfo withMaxMarks(double marks) {
@@ -80,40 +73,42 @@ final class TesterInfoReader {
         // Keep existing report column names for suites using a configured suffix.
         if (!testerSuffix.isBlank() && fileName.length() > testerSuffix.length() && fileName.endsWith(testerSuffix)) {
             part = fileName.substring(0, fileName.length() - testerSuffix.length());
-            if (answers.isEmpty()) { answers = List.of(part + ".java"); }
-        }
-
-        String source = stripComments(Files.readString(testerFile, StandardCharsets.UTF_8));
-        ScoreSummary score = summarizeScoreIncrements(source);
-        if (Double.isNaN(score.maximumMarks())) {
-            Matcher total = TOTAL_PRINT.matcher(source);
-            if (total.find()) {
-                score = new ScoreSummary(score.incrementCount(), Double.parseDouble(total.group(1)));
-            } else {
-                Matcher csv = CSV_MAXIMUM.matcher(source);
-                if (csv.find()) {
-                    score = new ScoreSummary(score.incrementCount(), Double.parseDouble(csv.group(1)));
-                }
+            if (answers.isEmpty()) {
+                answers = List.of(part + ".java");
             }
         }
 
+        String source = stripComments(Files.readString(testerFile, StandardCharsets.UTF_8));
+        ScoreSummary score = readScores(source);
         int testCount = count(TEST_PRINT, source);
-        if (testCount == 0) { testCount = count(TEST_COUNTER, source); }
+        if (testCount == 0) {
+            testCount = count(TEST_COUNTER, source);
+        }
         if (testCount == 0) {
             testCount = score.incrementCount();
         }
         String question = questionFor(part, knownQuestions);
         for (var entry : expectedFiles.entrySet()) {
-            if (entry.getValue().containsAll(answers) && !answers.isEmpty()) { question = entry.getKey(); break; }
+            if (!answers.isEmpty() && entry.getValue().containsAll(answers)) {
+                question = entry.getKey();
+                break;
+            }
         }
+        // An explicit question folder takes priority over a question inferred from the filename.
         if (testerFile.getParent() != null && testerFile.getParent().getFileName() != null) {
             String folder = testerFile.getParent().getFileName().toString();
             String containingQuestion = null;
             for (String known : knownQuestions) {
-                if (known.equalsIgnoreCase(folder)) { containingQuestion = known; break; }
+                if (known.equalsIgnoreCase(folder)) {
+                    containingQuestion = known;
+                    break;
+                }
             }
-            if (containingQuestion != null) { question = containingQuestion; }
-            else if (folder.matches("(?i)Q\\d+")) { question = folder.toUpperCase(Locale.ROOT); }
+            if (containingQuestion != null) {
+                question = containingQuestion;
+            } else if (folder.matches("(?i)Q\\d+")) {
+                question = folder.toUpperCase(Locale.ROOT);
+            }
         }
         if (answers.isEmpty()) {
             answers = expectedFiles.getOrDefault(question, List.of());
@@ -126,7 +121,8 @@ final class TesterInfoReader {
                 testCount, score.maximumMarks(), answers);
     }
 
-    private static ScoreSummary summarizeScoreIncrements(String source) {
+    /** Prefer literal score increments, then a printed total or CSV maximum. */
+    private static ScoreSummary readScores(String source) {
         int count = 0;
         double marks = 0;
         Matcher increments = SCORE_INCREMENT.matcher(source);
@@ -140,6 +136,15 @@ final class TesterInfoReader {
             }
         }
         double maximum = count == 0 ? Double.NaN : marks;
+        if (Double.isNaN(maximum)) {
+            Matcher total = TOTAL_PRINT.matcher(source);
+            Matcher csv = CSV_MAXIMUM.matcher(source);
+            if (total.find()) {
+                maximum = Double.parseDouble(total.group(1));
+            } else if (csv.find()) {
+                maximum = Double.parseDouble(csv.group(1));
+            }
+        }
         return new ScoreSummary(count, maximum);
     }
 

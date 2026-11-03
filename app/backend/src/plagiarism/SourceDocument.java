@@ -1,5 +1,8 @@
 package plagiarism;
 
+import plagiarism.Fingerprinter.Fingerprint;
+import plagiarism.JavaTokenizer.Token;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

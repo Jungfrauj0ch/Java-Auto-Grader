@@ -1,6 +1,5 @@
 package marking;
 
-
 import java.util.*;
 import model.*;
 
@@ -33,10 +32,6 @@ public final class GradingEngine {
 
     public GradingEngine(MarkingScheme scheme) {
         this.scheme = scheme;
-    }
-
-    public MarkingScheme scheme() {
-        return scheme;
     }
 
     /*

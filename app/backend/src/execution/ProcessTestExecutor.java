@@ -30,32 +30,32 @@ public class ProcessTestExecutor implements TestExecutor {
     }
 
     @Override
-    public model.ExecutionResult execute(String username, Path questionDir, Path testerFile) {
+    public ExecutionResult execute(String username, Path questionDir, Path testerFile) {
         return execute(username, questionDir, testerFile, evidence -> { });
     }
 
     // Observe each process before failures or cancellation propagate to the controller.
     @Override
-    public model.ExecutionResult execute(String username, Path questionDir, Path testerFile,
+    public ExecutionResult execute(String username, Path questionDir, Path testerFile,
             Consumer<ProcessEvidence> observer) {
         return executeWithAnswers(username, questionDir, testerFile, null, null, observer);
     }
 
     @Override
-    public model.ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
+    public ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
             Collection<String> questionAnswers,
             Consumer<ProcessEvidence> observer) {
         return executeWithAnswers(username, questionDir, tester.testerFile(), tester.answerFiles(), questionAnswers, observer);
     }
 
-    private model.ExecutionResult executeWithAnswers(String username, Path questionDir, Path testerFile,
+    private ExecutionResult executeWithAnswers(String username, Path questionDir, Path testerFile,
             List<String> expectedAnswers, Collection<String> questionAnswers, Consumer<ProcessEvidence> observer) {
         Objects.requireNonNull(observer, "observer");
         checkCancellation();
         String testerName = testerFile.getFileName().toString().replaceFirst("\\.java$", "");
         long start = System.nanoTime();
         if (questionDir == null || !Files.isDirectory(questionDir)) {
-            return model.ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
+            return ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
                     "Question folder not found: " + (questionDir == null ? "?" : questionDir.getFileName()));
         }
 
@@ -67,7 +67,7 @@ public class ProcessTestExecutor implements TestExecutor {
                 Path binary = questionDir.resolve(required.replaceFirst("\\.java$", ".class"));
                 boolean hasLegacyBinary = expectedAnswers == null && Files.isRegularFile(binary);
                 if (!Files.isRegularFile(questionDir.resolve(required)) && !hasLegacyBinary) {
-                    return model.ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
+                    return ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
                             required + " not found in " + questionDir.getFileName());
                 }
             }
@@ -75,7 +75,7 @@ public class ProcessTestExecutor implements TestExecutor {
             prepareWorkingDirectory(questionDir, testerFile,
                     questionAnswers != null ? questionAnswers : answers, workingDirectory);
             checkCancellation();
-            execution.ExecutionResult compilation = compile(workingDirectory,
+            ProcessRunner.Result compilation = compile(workingDirectory,
                     workingDirectory.resolve(testerFile.getFileName()), evidence, observer);
             if (!compilation.succeeded()) {
                 return compilationFailure(username, testerName, workingDirectory, start, compilation, evidence);
@@ -83,22 +83,22 @@ public class ProcessTestExecutor implements TestExecutor {
             return run(username, testerName, workingDirectory, start, evidence, observer);
         } catch (IOException e) {
             checkCancellation();
-            return new model.ExecutionResult(username, testerName, ExecutionStatus.RUNTIME_ERROR, -1,
+            return new ExecutionResult(username, testerName, ExecutionStatus.RUNTIME_ERROR, -1,
                     "", "Could not run tester: " + e.getMessage(), "", elapsed(start), false, evidence);
         } finally {
             deleteQuietly(workingDirectory);
         }
     }
 
-    private model.ExecutionResult compilationFailure(String username, String testerName, Path workingDirectory,
+    private ExecutionResult compilationFailure(String username, String testerName, Path workingDirectory,
             long start,
-            execution.ExecutionResult compilation, List<ProcessEvidence> evidence) {
+            ProcessRunner.Result compilation, List<ProcessEvidence> evidence) {
         String diagnostics = compilation.stdout() + compilation.stderr();
         if (compilation.timedOut()) {
             diagnostics = "javac did not finish within " + compileTimeout.toMillis()
                     + "ms\n" + diagnostics;
         }
-        return new model.ExecutionResult(username, testerName, ExecutionStatus.COMPILE_ERROR, -1,
+        return new ExecutionResult(username, testerName, ExecutionStatus.COMPILE_ERROR, -1,
                 "", "", stripWorkingDirectory(diagnostics, workingDirectory), elapsed(start),
                 compilation.outputTruncated(), evidence);
     }
@@ -149,7 +149,7 @@ public class ProcessTestExecutor implements TestExecutor {
         }
     }
 
-    private execution.ExecutionResult compile(Path workingDirectory, Path tester,
+    private ProcessRunner.Result compile(Path workingDirectory, Path tester,
             List<ProcessEvidence> evidence, Consumer<ProcessEvidence> observer) {
         List<String> command = new ArrayList<>(List.of(
                 javaTool("javac"),
@@ -171,14 +171,14 @@ public class ProcessTestExecutor implements TestExecutor {
         return diagnostics.replace(workingDirectory.toString() + File.separator, "").trim();
     }
 
-    private model.ExecutionResult run(String username, String testerName, Path workingDirectory, long start,
+    private ExecutionResult run(String username, String testerName, Path workingDirectory, long start,
             List<ProcessEvidence> evidence, Consumer<ProcessEvidence> observer) {
+        // Output capture reads UTF-8, so set both streams explicitly for Windows.
         List<String> command = List.of(
                 javaTool("java"),
-                "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8",
                 "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
-                "-cp", workingDirectory.toString(), testerName);
-        execution.ExecutionResult result = testRunner.run(command, workingDirectory,
+                "-cp", ".", testerName);
+        ProcessRunner.Result result = testRunner.run(command, workingDirectory,
                 (outcome, captured) -> observe(ProcessEvidence.EXECUTION, outcome, captured, evidence, observer));
         ExecutionStatus status;
         if (result.timedOut()) {
@@ -188,11 +188,11 @@ public class ProcessTestExecutor implements TestExecutor {
         } else {
             status = ExecutionStatus.RUNTIME_ERROR;
         }
-        return new model.ExecutionResult(username, testerName, status, result.exitCode(),
+        return new ExecutionResult(username, testerName, status, result.exitCode(),
                 result.stdout(), result.stderr(), "", elapsed(start), result.outputTruncated(), evidence);
     }
 
-    private static void observe(String phase, String outcome, execution.ExecutionResult result,
+    private static void observe(String phase, String outcome, ProcessRunner.Result result,
             List<ProcessEvidence> evidence, Consumer<ProcessEvidence> observer) {
         ProcessEvidence captured = new ProcessEvidence(phase, outcome, result.exitCode(), result.durationMs(),
                 result.timedOut(), result.outputTruncated(), result.stdout(), result.stderr());

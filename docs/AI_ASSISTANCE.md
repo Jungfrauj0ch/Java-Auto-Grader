@@ -393,9 +393,9 @@ complete source from the earlier request. No live Groq request was made for v11,
 checks verify application behavior rather than the quality of a new model response.
 Restart the application after rebuilding, then create a fresh v11 preview before generating.
 
-The automated test suites and their runners have been removed. The verification results
-above describe earlier development checks. Use the compile and run launchers for a manual
-rehearsal of the current application.
+The automated test folders and their runners have been removed. The dated verification
+results describe earlier development checks. Use the compile and run launchers for a manual
+rehearsal, or the release verifier in `tools/` to check a packaged submission.
 
 Starter-code v10 verification on 2026-11-02: **955 focused backend checks** and
 **277 frontend checks** passed. Coverage includes complete source preservation, declared

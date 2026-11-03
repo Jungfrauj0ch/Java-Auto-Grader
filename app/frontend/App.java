@@ -20,6 +20,7 @@ import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import marking.*;
+import report.ArrangementReport;
 import ui.javelit.*;
 import ui.javelit.CourseScoresheetExporter.CourseScoresheet;
 import ui.javelit.ReportFiles.Report;
@@ -761,7 +762,7 @@ public final class App {
      * backend log.
      */
     static String backendOutputPreview(String log) {
-        List<String> hiddenPrefixes = List.of("Run workspace:", "Arranged submissions:", "Arrangement report:",
+        List<String> hiddenPrefixes = List.of("Run workspace:", "Arranged submissions:", "Issues report:", "Arrangement report:",
                 "Results saved to ", "Diagnostics saved to ");
         return log.lines().filter(line -> hiddenPrefixes.stream().noneMatch(line.stripLeading()::startsWith))
                 .collect(java.util.stream.Collectors.joining("\n"));
@@ -820,14 +821,15 @@ public final class App {
                         "Reopen this run from Past gradings to try again.", e.getMessage(), parent);
             }
         }
-        if (!Files.exists(folder.resolve("arrangement-report.csv"))) {
-            Jt.info("No arrangement report was saved for this run.").use(parent);
+        Path issuesReport = ArrangementReport.savedFile(folder);
+        if (!Files.exists(issuesReport)) {
+            Jt.info("No issues report was saved for this run.").use(parent);
         } else {
             try {
-                Jt.html(DOWNLOADS.fileLink(folder.resolve("arrangement-report.csv"), "arrangement-report.csv", false))
+                Jt.html(DOWNLOADS.fileLink(issuesReport, ArrangementReport.FILE_NAME, false))
                         .use(parent);
             } catch (IOException e) {
-                showError("The arrangement report download could not be prepared.",
+                showError("The issues report download could not be prepared.",
                         "Reopen this run from Past gradings to try again.", e.getMessage(), parent);
             }
         }

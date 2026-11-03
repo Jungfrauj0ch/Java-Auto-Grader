@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import csv.CsvCodec;
 
 /*
- * Legacy grading CSV format: raw CSV syntax plus reversible spreadsheet guards.
  * Raw CSV syntax with the spreadsheet guards used by saved grading results.
  */
 final class Csv {
@@ -33,7 +32,7 @@ final class Csv {
     }
 
     // Keep spreadsheet formula protection around the shared CSV codec.
-    static String escape(String value) {
+    private static String escape(String value) {
         // A leading apostrophe stops spreadsheet apps evaluating "=..." text from student output as a formula.
         String safe = needsFormulaGuard(value) ? "'" + value : value;
         // Guarded cells were always quoted in saved runs; retain their exact encoding.
@@ -41,7 +40,7 @@ final class Csv {
     }
 
     /* Reverses the guard added by escape. */
-    static String unescapeFormula(String value) {
+    private static String unescapeFormula(String value) {
         return value.length() > 1 && value.charAt(0) == '\''
                 && (FORMULA_CHARS.indexOf(value.charAt(1)) >= 0 || value.charAt(1) == '\'')
                 ? value.substring(1) : value;
@@ -57,10 +56,6 @@ final class Csv {
 
     static List<List<String>> read(Path file) throws IOException {
         return unescapeRows(CsvCodec.read(file));
-    }
-
-    static List<List<String>> parse(String text) {
-        return unescapeRows(CsvCodec.parse(text));
     }
 
     // Remove the guards added when reading saved grading exports.

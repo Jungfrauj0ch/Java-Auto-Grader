@@ -15,8 +15,13 @@ public record TestCaseResult(
         String description,
         String expected,
         String actual,
-        TestOutcome outcome,
+        Outcome outcome,
         String detail) {
+
+    /** Verdict for one test case inside a tester. */
+    public enum Outcome {
+        PASSED, FAILED, EXCEPTION, NOT_RUN
+    }
 
     public TestCaseResult {
         description = description == null ? "" : description;
@@ -26,10 +31,10 @@ public record TestCaseResult(
     }
 
     public boolean passed() {
-        return outcome == TestOutcome.PASSED;
+        return outcome == Outcome.PASSED;
     }
 
     static TestCaseResult notRun(int number, String detail) {
-        return new TestCaseResult(number, "", "", "", TestOutcome.NOT_RUN, detail);
+        return new TestCaseResult(number, "", "", "", Outcome.NOT_RUN, detail);
     }
 }

@@ -1,5 +1,8 @@
 package plagiarism;
 
+import plagiarism.Fingerprinter.Fingerprint;
+import plagiarism.JavaTokenizer.Token;
+
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;

@@ -4,7 +4,7 @@ import marking.GradingRun;
 import marking.PartResult;
 import marking.StudentResult;
 import marking.TestCaseResult;
-import marking.TestOutcome;
+import marking.TestCaseResult.Outcome;
 import report.diagnostics.DiagnosticEntry;
 import report.diagnostics.RunDiagnostics;
 
@@ -143,7 +143,7 @@ final class AiEvidence {
                         sample(descriptions, builder.clean(test.description(), 240));
                         sample(expected, builder.clean(test.expected(), 240));
                         // These examples represent failed comparisons only, never the whole class or tests not run.
-                        if (test.outcome() == TestOutcome.FAILED) {
+                        if (test.outcome() == Outcome.FAILED) {
                             sample(actual, builder.clean(test.actual(), 240));
                         }
                     }

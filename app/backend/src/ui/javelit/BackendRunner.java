@@ -12,7 +12,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /** Starts the compiled backend for the Javelit frontend and keeps its full log on disk. */
-// extracted from App so process handling can be tested independently of the UI.
 public final class BackendRunner {
     public static final int MAX_LOG_BYTES = 2 * 1024 * 1024;
     /** System property naming the file a backend job overwrites with its latest progress line. */
@@ -76,7 +75,7 @@ public final class BackendRunner {
         String java = Path.of(System.getProperty("java.home"), "bin",
                 System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows")
                         ? "java.exe" : "java").toString();
-        List<String> command = new ArrayList<>(List.of(java, "-Dfile.encoding=UTF-8",
+        List<String> command = new ArrayList<>(List.of(java,
                 "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"));
         if (progressFile != null) {
             Files.deleteIfExists(progressFile);
@@ -89,20 +88,7 @@ public final class BackendRunner {
         try {
             // No interactive input is expected from a backend command.
             process.getOutputStream().close();
-            if (timeoutSeconds == 0 && progressFile != null) {
-                String last = "";
-                while (!process.waitFor(PROGRESS_POLL_MILLIS, TimeUnit.MILLISECONDS)) {
-                    last = reportProgress(progressFile, last, onProgress);
-                }
-                reportProgress(progressFile, last, onProgress);
-            } else if (timeoutSeconds == 0) {
-                process.waitFor();
-            } else if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                IOException timeout = new IOException("Backend operation timed out after " + timeoutSeconds
-                        + " seconds. Previously saved grades remain available. Log: " + logFile);
-                stop(process, timeout);
-                throw timeout;
-            }
+            waitForCompletion(process, timeoutSeconds, progressFile, onProgress, logFile);
         } catch (InterruptedException interrupted) {
             stopAfterInterruption(process, interrupted);
             throw interrupted;
@@ -118,6 +104,29 @@ public final class BackendRunner {
             throw new IOException("Backend failed (exit " + process.exitValue() + "):\n" + output);
         }
         return output;
+    }
+
+    /** Auxiliary jobs have a deadline; grading waits and reports progress until it finishes. */
+    private static void waitForCompletion(Process process, long timeoutSeconds, Path progressFile,
+            Consumer<String> onProgress, Path logFile) throws IOException, InterruptedException {
+        if (timeoutSeconds > 0) {
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                IOException timeout = new IOException("Backend operation timed out after " + timeoutSeconds
+                        + " seconds. Previously saved grades remain available. Log: " + logFile);
+                stop(process, timeout);
+                throw timeout;
+            }
+            return;
+        }
+        if (progressFile == null) {
+            process.waitFor();
+            return;
+        }
+        String lastProgress = "";
+        while (!process.waitFor(PROGRESS_POLL_MILLIS, TimeUnit.MILLISECONDS)) {
+            lastProgress = reportProgress(progressFile, lastProgress, onProgress);
+        }
+        reportProgress(progressFile, lastProgress, onProgress);
     }
 
     /** Passes the progress line on when it changed; a missing or half-written file is skipped until next time. */

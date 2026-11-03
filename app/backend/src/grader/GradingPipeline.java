@@ -122,7 +122,7 @@ public final class GradingPipeline {
 
         events.checkCancelled();
         events.stage(PipelineStage.TESTING);
-        List<StudentResult> results = execute(submissions, state.prepared.scheme, events,
+        List<StudentResult> results = gradeStudents(submissions, state.prepared.scheme, events,
                 diagnostics);
         events.checkCancelled();
 
@@ -138,7 +138,7 @@ public final class GradingPipeline {
         MarkingScheme scheme = prepared.scheme;
         listener.log("Found " + prepared.submissions.size() + " submission(s) in " + config.submissionsDir());
         for (TesterInfo tester : scheme.allParts()) {
-            String maximum = Double.isNaN(tester.maxMarks()) ? "unknown" : fmt(tester.maxMarks());
+            String maximum = Double.isNaN(tester.maxMarks()) ? "unknown" : MarkMath.format(tester.maxMarks());
             listener.log(String.format("  %-6s %-12s %d test(s), %s mark(s)", tester.part(), tester.testerName(),
                     tester.testCount(), maximum));
         }
@@ -146,7 +146,7 @@ public final class GradingPipeline {
             listener.warn("UNKNOWN_MAXIMUM", "Maximum marks for " + tester.part() + " could not be read from "
                     + tester.testerFile().getFileName() + "; set grading.max." + tester.part() + " in the config");
         }
-        listener.log("Marking scheme: " + scheme.allParts().size() + " tester(s), " + fmt(scheme.maxTotal())
+        listener.log("Marking scheme: " + scheme.allParts().size() + " tester(s), " + MarkMath.format(scheme.maxTotal())
                 + " marks in total");
     }
 
@@ -189,7 +189,8 @@ public final class GradingPipeline {
             throw cancelled;
         }
 
-        PipelineException contextual = new PipelineException(events.currentStage(), problem);
+        String reason = problem.getMessage() == null ? problem.getClass().getSimpleName() : problem.getMessage();
+        IOException contextual = new IOException(events.currentStage().displayName() + " failed: " + reason, problem);
         state.failure = contextual;
         return contextual;
     }
@@ -243,17 +244,14 @@ public final class GradingPipeline {
         }
         listener.checkCancelled();
         new ArrangementReport(System.out).writeCsv(submissions, runConfig.reportFile());
-        listener.log("Arrangement report: " + runConfig.reportFile().toAbsolutePath());
+        listener.log("Issues report: " + runConfig.reportFile().toAbsolutePath());
         return submissions;
     }
 
-    private List<StudentResult> execute(List<Submission> submissions, MarkingScheme scheme,
+    private List<StudentResult> gradeStudents(List<Submission> submissions, MarkingScheme scheme,
             PipelineListener listener, DiagnosticCollector diagnostics) throws IOException {
 
-        GradingEngine engine = new GradingEngine(scheme);
-        List<TesterInfo> specs = scheme.allParts();
-        int totalSteps = submissions.size() * specs.size();
-        Progress progress = new Progress();
+        Progress progress = new Progress(submissions.size(), scheme.allParts().size());
 
         ExecutorService pool = Executors.newFixedThreadPool(settings().threads(), runnable -> {
             Thread t = new Thread(runnable, "grader");
@@ -266,29 +264,8 @@ public final class GradingPipeline {
         try {
             for (Submission submission : submissions) {
                 listener.checkCancelled();
-                futures.add(completed.submit(() -> {
-                    List<model.ExecutionResult> runs = new ArrayList<>();
-                    for (TesterInfo spec : specs) {
-                        listener.checkCancelled();
-                        model.ExecutionResult execution = runOne(submission, spec, scheme, diagnostics);
-                        diagnostics.executed(execution, spec);
-                        runs.add(execution);
-                        listener.checkCancelled();
-                        synchronized (listener) {
-                            listener.progress(progress.nextTest(), totalSteps,
-                                    submission.getUsername() + " " + spec.testerName());
-                        }
-                    }
-                    listener.checkCancelled();
-                    StudentDetails details = StudentDetails.fromSubmission(submission.getUsername(),
-                            submission.getStudentName(), submission.getStudentEmail(), config.emailDomain());
-                    StudentResult result = engine.grade(submission.getUsername(),
-                            StudentResult.UNASSIGNED_SECTION, runs, submission.getAnomalies())
-                            .withDetails(details);
-                    diagnostics.graded(result);
-                    listener.graded(result, progress.nextStudent(), submissions.size());
-                    return result;
-                }));
+                // Students run in parallel; each student's testers run in order.
+                futures.add(completed.submit(() -> gradeStudent(submission, scheme, listener, diagnostics, progress)));
             }
             List<StudentResult> results = new ArrayList<>();
             while (results.size() < submissions.size()) {
@@ -332,6 +309,31 @@ public final class GradingPipeline {
         }
     }
 
+    /** Run every tester for one student, then turn the captured results into marks. */
+    private StudentResult gradeStudent(Submission submission, MarkingScheme scheme,
+            PipelineListener listener, DiagnosticCollector diagnostics, Progress progress) {
+        List<ExecutionResult> executions = new ArrayList<>();
+        for (TesterInfo tester : scheme.allParts()) {
+            listener.checkCancelled();
+            ExecutionResult execution = runTester(submission, tester, scheme, diagnostics);
+            diagnostics.executed(execution, tester);
+            executions.add(execution);
+            listener.checkCancelled();
+            synchronized (listener) {
+                listener.progress(progress.nextTest(), progress.totalSteps,
+                        submission.getUsername() + " " + tester.testerName());
+            }
+        }
+        listener.checkCancelled();
+        StudentDetails details = StudentDetails.fromSubmission(submission.getUsername(),
+                submission.getStudentName(), submission.getStudentEmail(), config.emailDomain());
+        StudentResult result = new GradingEngine(scheme).grade(submission.getUsername(),
+                StudentResult.UNASSIGNED_SECTION, executions, submission.getAnomalies()).withDetails(details);
+        diagnostics.graded(result);
+        listener.graded(result, progress.nextStudent(), progress.studentCount);
+        return result;
+    }
+
     /**
      * Wait for resource owners before any workspace deletion, retaining the
      * caller's interrupt.
@@ -368,8 +370,15 @@ public final class GradingPipeline {
     }
 
     private static final class Progress {
+        private final int studentCount;
+        private final int totalSteps;
         private int completedTests;
         private int completedStudents;
+
+        Progress(int studentCount, int testersPerStudent) {
+            this.studentCount = studentCount;
+            this.totalSteps = studentCount * testersPerStudent;
+        }
 
         synchronized int nextTest() {
             return ++completedTests;
@@ -380,7 +389,7 @@ public final class GradingPipeline {
         }
     }
 
-    private model.ExecutionResult runOne(Submission submission, TesterInfo spec, MarkingScheme scheme,
+    private ExecutionResult runTester(Submission submission, TesterInfo tester, MarkingScheme scheme,
             DiagnosticCollector diagnostics) {
         String user = submission.getUsername();
         if (submission.getArrangedDir() == null) {
@@ -390,16 +399,12 @@ public final class GradingPipeline {
                     .map(AnomalyType::description)
                     .findFirst()
                     .orElse("Submission could not be arranged");
-            return model.ExecutionResult.notRun(user, spec.testerName(), ExecutionStatus.MISSING_SOURCE, reason);
+            return ExecutionResult.notRun(user, tester.testerName(), ExecutionStatus.MISSING_SOURCE, reason);
         }
-        List<String> questionAnswers = scheme.partsOf(spec.question()).stream()
+        List<String> questionAnswers = scheme.partsOf(tester.question()).stream()
                 .flatMap(part -> part.answerFiles().stream()).distinct().toList();
-        return executor().executeTester(user, submission.getArrangedDir().resolve(spec.question()), spec, questionAnswers,
-                evidence -> diagnostics.phase(user, spec, evidence));
-    }
-
-    private static String fmt(double marks) {
-        return MarkMath.format(marks);
+        return executor().executeTester(user, submission.getArrangedDir().resolve(tester.question()), tester, questionAnswers,
+                evidence -> diagnostics.phase(user, tester, evidence));
     }
 
 }

@@ -14,6 +14,10 @@ import java.util.Set;
  */
 public final class JavaTokenizer {
 
+    /** Normalised token kind and its 1-based source line for highlighting matches. */
+    public record Token(String kind, int line) {
+    }
+
     static final String IDENTIFIER = "ID";
     static final String LITERAL = "LIT";
 
@@ -100,7 +104,7 @@ public final class JavaTokenizer {
 
         /** Records the token from here to {@code end} and moves past it. */
         private void add(String kind, int end) {
-            tokens.add(new Token(kind, source.substring(pos, end), line));
+            tokens.add(new Token(kind, line));
             moveTo(end);
         }
 

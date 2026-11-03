@@ -8,12 +8,24 @@ import java.nio.file.*;
 
 public class ArrangementReport {
 
+    public static final String FILE_NAME = "issues-report.csv";
+    public static final String LEGACY_FILE_NAME = "arrangement-report.csv";
+
     private static final String CSV_HEADER = "username,anomaly,detail,auto_fixed";
 
     private final PrintStream out;
 
     public ArrangementReport(PrintStream out) {
         this.out = out;
+    }
+
+    /** New runs use issues-report.csv; older saved runs keep their original file. */
+    public static Path savedFile(Path run) {
+        Path report = run.resolve(FILE_NAME);
+        if (Files.exists(report)) {
+            return report;
+        }
+        return run.resolve(LEGACY_FILE_NAME);
     }
 
     public void printSubmission(int index, int total, Submission submission) {

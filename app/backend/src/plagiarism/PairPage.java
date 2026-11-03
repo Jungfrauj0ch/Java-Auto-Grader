@@ -1,5 +1,7 @@
 package plagiarism;
 
+import plagiarism.PairMatch.MatchRegion;
+
 import static plagiarism.Html.escape;
 import static plagiarism.Html.format;
 import static plagiarism.Html.percent;

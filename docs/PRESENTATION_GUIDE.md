@@ -48,7 +48,7 @@ Encapsulation: execution details belong to the executor, marking rules to the en
 
 ## Handoff to the dashboard teammate
 
-The Javelit layout remains in `App.java`: the upload columns, grading action, saved-run selector, scores overview, optional template export, similarity display and AI controls. The helper extraction reduces this file from about 1,350 to about 950 lines without introducing a new dashboard framework. The teammate can continue changing the layout and rendering methods there.
+The Javelit layout remains in `App.java`: the upload columns, grading action, saved-run selector, scores overview, optional template export, similarity display and AI controls. The teammate can continue changing the layout and rendering methods there, while backend helpers handle grading, saved files and process execution.
 
 Keep process launching in `BackendRunner`, report discovery/preview rules in `ReportFiles`, and local download serving in `ReportDownloads`. The relevant App fields are `BACKEND` and `DOWNLOADS`; `generatedCsvReports` delegates to `ReportFiles.list`. Use a report's `available()` to decide whether it can be downloaded and `previewAvailable()` to decide whether it can be displayed. A large report can be available for download even when its preview is omitted.
 
@@ -66,6 +66,42 @@ The long-batch and clean-release checks are separate from the layout handoff. Re
 6. `ResultStore` publishes scores, part/test details and diagnostics together. Javelit reads those files for display and download.
 
 For a simple explanation, use a synthetic three-test part worth three marks: if one test passes before an infinite loop, partial credit can award one mark when enabled. State that this is an illustration of the configured fallback rule. Normal completed testers use their reported score, with bounds and consistency checks. Do not claim the fallback reconstructs arbitrary nonuniform test weights.
+
+## Code walkthrough for the presentation
+
+Start with this explanation: "We copy and arrange each submission, compile and run the course testers against it, turn the captured results into marks, and save the results for later review."
+
+Open these methods in order:
+
+| Method | What to explain |
+| --- | --- |
+| `BackendRunner.grade` | Starts the grading backend as a separate Java process. `waitForCompletion` follows progress while it runs. |
+| `GradingPipeline.runBatch` | Shows the main stages: prepare inputs, arrange submissions, grade students, save results. |
+| `GradingPipeline.gradeStudent` | Runs one student's testers in order and passes their results to the marking engine. Different students can run in parallel. |
+| `ProcessTestExecutor.executeWithAnswers` | Checks required sources, creates a temporary folder, compiles the tester, runs it, and cleans up. |
+| `GradingEngine.gradePart` | Handles missing files and compilation failures, then applies the printed-score or partial-credit rule. |
+| `QuestionResult.awarded`, `StudentResult.total` | Adds part marks with the question weight, then adds question marks and subtracts penalties. |
+| `ResultStore.save` | Publishes a complete saved run. Reloading a saved run does not run student code again. |
+
+For the data objects, `TesterInfo` describes a tester before execution; `model.ExecutionResult` records what happened during execution; `TestCaseResult` describes an individual test; and `StudentResult` holds the student's final marks. Java records keep these values together, while the service classes perform the work.
+
+The mark calculation is:
+
+```text
+question marks = sum of part marks × question weight
+student marks = max(0, sum of question marks − penalties)
+percentage    = student marks ÷ maximum available marks × 100
+```
+
+Question and student totals are rounded to two decimal places. If the maximum is zero, the percentage is zero.
+
+`DiagnosticsIO` saves supporting evidence, such as compiler errors and tester output. Its checksum and file checks detect missing or changed evidence when a saved report is reopened. It does not award marks. Timeouts, cancellation and cleanup keep a failed tester or stopped batch from leaving grading processes running.
+
+For the smaller algorithms, follow the named steps rather than tracing deeply nested blocks:
+
+- `Fingerprinter.winnow` calculates hashes and selects a minimum for each window. `rightmostMinimum` handles the selection; `kgramHashes` builds the first hash and then slides forward one token at a time.
+- `TesterOutputParser.readReportedScore` reads the final score. The main loop reads each test, and `readVerdict` handles its pass/fail result. Each recognised line finishes its branch immediately.
+- `ResultStore.writeRunMetadata` writes the run identity, part records, test records and diagnostics through separate helpers. Publication still happens only after those files are complete.
 
 ## Algorithms and alternatives
 

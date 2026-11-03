@@ -1,6 +1,6 @@
 package marking;
 
-import java.util.*;
+import java.util.List;
 
 /**
  * Marks for one question, the weighted sum of its parts (Q1 = Q1a + Q1b).
@@ -16,19 +16,13 @@ public record QuestionResult(String question, double weight, List<PartResult> pa
     }
 
     public double awarded() {
-        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
-        for (PartResult part : parts) {
-            marks.accept(part.awarded());
-        }
-        return MarkMath.round(marks.getSum() * weight);
+        double partMarks = parts.stream().mapToDouble(PartResult::awarded).sum();
+        return MarkMath.round(partMarks * weight);
     }
 
     public double maxMarks() {
-        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
-        for (PartResult part : parts) {
-            marks.accept(part.maxMarks());
-        }
-        return MarkMath.round(marks.getSum() * weight);
+        double maximumMarks = parts.stream().mapToDouble(PartResult::maxMarks).sum();
+        return MarkMath.round(maximumMarks * weight);
     }
 
     public double fraction() {

@@ -1,5 +1,8 @@
 package plagiarism;
 
+import plagiarism.Fingerprinter.Fingerprint;
+import plagiarism.PairMatch.MatchRegion;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
