@@ -330,15 +330,17 @@ with CRLF records.
 | Existing mark equals computed mark                            | Preserve original text, including decimal places.                                                                                                          |
 | Existing mark differs or is nonnumeric for a matched student  | Block; review the template and result. There is no automatic mark override.                                                                                |
 | Template student has no result                                | Warn and preserve the existing mark or blank; do not invent zero.                                                                                          |
-| Result has no template student, or identity is duplicated     | Block and list the conflict. Select the correct assessment/template or correct the source roster.                                                          |
+| Result has no template student                               | Warn and exclude that result from this export. Do not add a row or invent student details.                                                                 |
+| Identity is duplicated                                       | Block and list the conflict. Correct the source roster or grading results.                                                                                 |
 | Denominator differs from result maximum at two decimal places | Block; no implicit mark rescaling or denominator rewriting.                                                                                                |
 | Compile error, missing source, timeout or other review flag   | Preserve the engine's computed marks and display warnings.                                                                                                 |
 | Incomplete grading, unknown maximum or invalid numerical data | Block; resolve configuration/grading and produce a complete result first.                                                                                  |
 
-The export always covers the entire selected run. It never writes into the results folder, the
-selected run or the template. `data/student-submission` also contains `T2.zip`; for a six-student
-template demonstration, grade a folder containing only the six term-prefixed student ZIPs, since
-an extra unmatched result correctly blocks the export.
+The export fills only matching existing scoresheet rows. Unmatched students are listed prominently
+beside the download; no rows are added or removed. It never writes into the results folder, the
+selected run or the template. For example, a run containing the six term-prefixed student ZIPs and
+`T2.zip` can fill the six-student template, with a warning that `T2` was excluded. The ordinary
+`scores.csv` report still contains every graded student.
 
 ## Submission package
 

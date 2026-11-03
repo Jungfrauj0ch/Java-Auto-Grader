@@ -26,14 +26,21 @@ public final class ScoresheetExporter {
         List<String> warnings = new ArrayList<>();
         List<ExportPreview.Change> changes = new ArrayList<>();
         Map<String, StudentResult> results = new LinkedHashMap<>();
+        Set<String> templateUsernames = new HashSet<>();
+        for (List<String> row : template.rows()) {
+            templateUsernames.add(ScoresheetTemplate.usernameKey(row.get(ScoresheetTemplate.USERNAME)));
+        }
         Set<String> expectedParts = new HashSet<>();
         for (StudentResult student : run.students()) {
             String key = ScoresheetTemplate.submissionKey(student.username());
             if (key.isBlank() || results.putIfAbsent(key, student) != null) {
                 conflicts.add("Duplicate or empty result username: " + student.username());
             }
-            for (PartResult part : student.parts()) {
-                expectedParts.add(part.part());
+            // Excluded students must not add unrelated questions to this export's checks.
+            if (templateUsernames.contains(key)) {
+                for (PartResult part : student.parts()) {
+                    expectedParts.add(part.part());
+                }
             }
         }
         Set<String> matched = new HashSet<>();
@@ -48,7 +55,8 @@ public final class ScoresheetExporter {
             String context = "Row " + rowNumber + " (" + username + ")";
             StudentResult student = results.get(key);
             if (student == null) {
-                warnings.add(context + ": no grading result; existing mark or blank preserved");
+                warnings.add("Unmatched scoresheet student: " + context
+                        + "; no grading result; existing mark or blank preserved.");
                 continue;
             }
             matched.add(key);
@@ -89,7 +97,8 @@ public final class ScoresheetExporter {
         }
         for (var entry : results.entrySet()) {
             if (!matched.contains(entry.getKey())) {
-                conflicts.add("Grading result has no template student: " + entry.getValue().username());
+                warnings.add("Unmatched grading result: " + entry.getValue().username()
+                        + "; no matching scoresheet row; excluded from this export. No row added.");
             }
         }
         if (matched.isEmpty()) { conflicts.add("No students matched; select the correct run and scoresheet"); }
@@ -133,7 +142,7 @@ public final class ScoresheetExporter {
             }
             total += question.awarded(); maximum += question.maxMarks();
         }
-        if (!parts.equals(expectedParts)) { return "question/part data is incomplete compared with this run"; }
+        if (!parts.equals(expectedParts)) { return "question/part data is incomplete compared with other matched students"; }
         if (!valid(total) || !valid(maximum) || student.total() > student.maxTotal() + EPSILON) {
             return "invalid total or maximum marks";
         }
