@@ -11,6 +11,7 @@ import java.nio.file.*;
 import java.util.regex.Pattern;
 import java.util.zip.ZipException;
 
+/** Recovers one submission's structure and identity, recording problems without stopping the batch. */
 public class ArrangementPipeline {
 
     private static final Pattern SAFE_FOLDER_NAME = Pattern.compile("[^<>:\"/\\\\|?*\\p{Cntrl}]+");

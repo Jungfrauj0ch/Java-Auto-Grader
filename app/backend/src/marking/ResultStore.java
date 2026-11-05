@@ -47,15 +47,6 @@ public final class ResultStore {
         return root;
     }
 
-    /** Saves a run in a new folder and returns its location. */
-    public Path save(GradingRun run) throws IOException {
-        return save(run, null, null);
-    }
-
-    public Path save(GradingRun run, Path arrangementReport) throws IOException {
-        return save(run, arrangementReport, null);
-    }
-
     /** The app recognises a saved run only after its complete metadata file appears. */
     public Path save(GradingRun run, Path arrangementReport, RunDiagnostics diagnostics) throws IOException {
         if (diagnostics != null) {
@@ -203,15 +194,6 @@ public final class ResultStore {
         metadata.setProperty("diagnostics.schema", DiagnosticsIO.SCHEMA_VERSION);
         metadata.setProperty("diagnostics.metadata", DiagnosticsIO.METADATA_FILE);
         readDiagnostics(stage, metadata);
-    }
-
-    /*
-     * Writes student details and final grades alongside question marks,
-     * penalties and review status.
-     */
-    public void writeScores(GradingRun run, Path file) throws IOException {
-        validateNumbers(run);
-        writeScoresFile(run, file);
     }
 
     private void writeScoresFile(GradingRun run, Path file) throws IOException {

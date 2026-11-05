@@ -41,14 +41,6 @@ public record RunDiagnostics(String attemptId, String runId, Outcome outcome, Co
         return new RunDiagnostics(attemptId, value, outcome, coverage, startedAt, finishedAt, source, entries);
     }
 
-    public RunDiagnostics withOutcome(Outcome value, Instant finished) {
-        return new RunDiagnostics(attemptId, runId, value, coverage, startedAt, finished, source, entries);
-    }
-
-    public RunDiagnostics withCoverage(Coverage value) {
-        return new RunDiagnostics(attemptId, runId, outcome, value, startedAt, finishedAt, source, entries);
-    }
-
     public Map<DiagnosticEntry.Severity, Long> severityCounts() {
         Map<DiagnosticEntry.Severity, Long> counts = new EnumMap<>(DiagnosticEntry.Severity.class);
         for (var severity : DiagnosticEntry.Severity.values()) { counts.put(severity, 0L); }

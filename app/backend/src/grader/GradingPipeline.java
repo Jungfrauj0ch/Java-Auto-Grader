@@ -119,7 +119,7 @@ public final class GradingPipeline {
 
         listener.checkCancelled();
         Path report = workspace.config.reportFile();
-        new ArrangementReport(System.out).writeCsv(submissions, report);
+        ArrangementReport.writeCsv(submissions, report);
         listener.log("Issues report: " + report.toAbsolutePath());
         return submissions;
     }

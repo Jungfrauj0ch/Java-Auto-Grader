@@ -14,18 +14,12 @@ import marking.TesterInfo;
  */
 public interface TestExecutor {
 
-    /*
-     * username: student the folder belongs to
-     * questionDir: arranged question folder, e.g. output/arranged/amy.tan.2025/Q1
-     * testerFile: tester source, e.g. data/Tester-Files/Q1aTester.java
-     * java.util.concurrent.CancellationException: if the caller interrupts the operation;
-     *         this is cancellation of the batch, not a student result
+    /**
+     * Executes the discovered tester against one student's arranged question folder.
+     * The question's answer filenames prevent official reference answers replacing student work.
+     *
+     * @throws java.util.concurrent.CancellationException when the grading thread is interrupted
      */
-    ExecutionResult execute(String username, Path questionDir, Path testerFile);
-
-    /** Carries the discovered answer dependencies to executors that need them. */
-    default ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
-            Collection<String> questionAnswers) {
-        return execute(username, questionDir, tester.testerFile());
-    }
+    ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
+            Collection<String> questionAnswers);
 }

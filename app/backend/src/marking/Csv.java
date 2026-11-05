@@ -16,19 +16,15 @@ final class Csv {
     private Csv() {
     }
 
-    static String row(Object... values) {
+    static String row(List<String> values) {
         StringBuilder line = new StringBuilder();
-        for (int i = 0; i < values.length; i++) {
+        for (int i = 0; i < values.size(); i++) {
             if (i > 0) {
                 line.append(',');
             }
-            line.append(escape(values[i] == null ? "" : String.valueOf(values[i])));
+            line.append(escape(values.get(i) == null ? "" : values.get(i)));
         }
         return line.toString();
-    }
-
-    static String row(List<String> values) {
-        return row(values.toArray());
     }
 
     // Keep spreadsheet formula protection around the shared CSV codec.

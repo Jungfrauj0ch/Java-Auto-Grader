@@ -8,40 +8,32 @@ import java.util.concurrent.CancellationException;
 
 import filesystem.FileTree;
 import compile.TesterFiles;
+import compile.TesterCompiler;
 import model.*;
 import marking.TesterInfo;
 
-/*
+/**
  * Adapts the execution module to the grading engine's result contract. Each
  * tester is compiled and run through ProcessRunner in an isolated scratch
  * folder.
  * javac pulls in only the student classes referenced by that tester.
  */
 public class ProcessTestExecutor implements TestExecutor {
-    private final ProcessRunner compileRunner;
+    private final TesterCompiler compiler;
     private final ProcessRunner testRunner;
     private final Duration compileTimeout;
 
     public ProcessTestExecutor(Duration runTimeout, Duration compileTimeout) {
-        this.compileRunner = new ProcessRunner(compileTimeout);
+        this.compiler = new TesterCompiler(compileTimeout);
         this.testRunner = new ProcessRunner(runTimeout);
         this.compileTimeout = compileTimeout;
     }
 
     @Override
-    public ExecutionResult execute(String username, Path questionDir, Path testerFile) {
-        return executeWithAnswers(username, questionDir, testerFile, null, null);
-    }
-
-    @Override
     public ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
             Collection<String> questionAnswers) {
-        return executeWithAnswers(username, questionDir, tester.testerFile(), tester.answerFiles(), questionAnswers);
-    }
-
-    private ExecutionResult executeWithAnswers(String username, Path questionDir, Path testerFile,
-            List<String> expectedAnswers, Collection<String> questionAnswers) {
         checkCancellation();
+        Path testerFile = tester.testerFile();
         String testerName = testerFile.getFileName().toString().replaceFirst("\\.java$", "");
         long start = System.nanoTime();
         if (questionDir == null || !Files.isDirectory(questionDir)) {
@@ -52,20 +44,16 @@ public class ProcessTestExecutor implements TestExecutor {
         Path workingDirectory = null;
         List<ProcessEvidence> evidence = new ArrayList<>();
         try {
-            List<String> answers = expectedAnswers != null ? expectedAnswers : TesterFiles.answerFiles(testerFile, List.of());
-            for (String required : answers) {
-                Path binary = questionDir.resolve(required.replaceFirst("\\.java$", ".class"));
-                boolean hasLegacyBinary = expectedAnswers == null && Files.isRegularFile(binary);
-                if (!Files.isRegularFile(questionDir.resolve(required)) && !hasLegacyBinary) {
+            for (String required : tester.answerFiles()) {
+                if (!Files.isRegularFile(questionDir.resolve(required))) {
                     return ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
                             required + " not found in " + questionDir.getFileName());
                 }
             }
             workingDirectory = Files.createTempDirectory("autograder-");
-            copyTestFiles(questionDir, testerFile,
-                    questionAnswers != null ? questionAnswers : answers, workingDirectory);
+            copyTestFiles(questionDir, testerFile, questionAnswers, workingDirectory);
             checkCancellation();
-            ProcessRunner.Result compilation = compile(workingDirectory,
+            ProcessRunner.Result compilation = compiler.compile(workingDirectory,
                     workingDirectory.resolve(testerFile.getFileName()));
             evidence.add(compilation.evidence(ProcessEvidence.COMPILATION));
             if (!compilation.succeeded()) {
@@ -137,18 +125,6 @@ public class ProcessTestExecutor implements TestExecutor {
         Files.copy(testerFile, workingDirectory.resolve(testerFile.getFileName()), StandardCopyOption.REPLACE_EXISTING);
     }
 
-    private ProcessRunner.Result compile(Path workingDirectory, Path tester) {
-        List<String> command = new ArrayList<>(List.of(
-                javaTool("javac"),
-                "-d", workingDirectory.toString(),
-                "-cp", workingDirectory.toString(),
-                "-sourcepath", workingDirectory.toString(),
-                "-encoding", "UTF-8",
-                "-proc:none", "-nowarn", "-Xlint:none"));
-        command.add(tester.toString());
-        return compileRunner.run(command, workingDirectory);
-    }
-
     /*
      * Diagnostics name files relative to the question folder instead of the scratch
      * directory.
@@ -161,7 +137,7 @@ public class ProcessTestExecutor implements TestExecutor {
             List<ProcessEvidence> evidence) {
         // Output capture reads UTF-8, so set both streams explicitly for Windows.
         List<String> command = List.of(
-                javaTool("java"),
+                JavaToolchain.executable("java"),
                 "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
                 "-cp", ".", testerName);
         ProcessRunner.Result result = testRunner.run(command, workingDirectory);
@@ -176,12 +152,6 @@ public class ProcessTestExecutor implements TestExecutor {
         }
         return new ExecutionResult(username, testerName, status, result.exitCode(),
                 result.stdout(), result.stderr(), "", elapsed(start), result.outputTruncated(), evidence);
-    }
-
-    private static String javaTool(String tool) {
-        boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-        Path executable = Path.of(System.getProperty("java.home"), "bin", tool + (windows ? ".exe" : ""));
-        return Files.isExecutable(executable) ? executable.toString() : tool;
     }
 
     private static void checkCancellation() {

@@ -379,6 +379,8 @@ public record AiReport(AiTask task, String runId, String student, String model, 
 
     /** Only fixed application messages may reach the UI; never include rejected provider text. */
     static final class ValidationException extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+
         private ValidationException(String reason) { super(reason); }
     }
 

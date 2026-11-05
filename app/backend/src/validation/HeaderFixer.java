@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.regex.*;
 
+/** Reads student identity fields and labels missing headers in arranged source copies. */
 public class HeaderFixer {
 
     /** Username given to a submission whose headers have no name or email to identify the student. */

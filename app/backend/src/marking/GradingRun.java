@@ -41,15 +41,6 @@ public record GradingRun(String runId, LocalDateTime createdAt, String source, L
         return Optional.empty();
     }
 
-    /* Sections present in this run, sorted by name. */
-    public List<String> sections() {
-        Set<String> sections = new TreeSet<>();
-        for (StudentResult student : students) {
-            sections.add(student.section());
-        }
-        return List.copyOf(sections);
-    }
-
     /* Question names in marking order, taken from the first student. */
     public List<String> questions() {
         List<String> names = new ArrayList<>();

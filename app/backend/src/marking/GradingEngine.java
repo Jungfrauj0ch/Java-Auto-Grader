@@ -2,6 +2,7 @@ package marking;
 
 import java.util.*;
 import model.*;
+import marking.TesterOutputParser.TesterOutput;
 
 /*
  * Converts tester runs into marks for one student.
@@ -92,7 +93,7 @@ public final class GradingEngine {
         }
     }
 
-    /* Grades one tester run. Package-private so the self-test can exercise each rule directly. */
+    /** Grades one tester run, preserving failures as reviewable results. */
     PartResult gradePart(TesterInfo spec, ExecutionResult execution) {
         double max = MarkingScheme.safeMax(spec);
         List<String> remarks = new ArrayList<>();
