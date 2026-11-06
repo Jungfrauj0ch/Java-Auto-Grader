@@ -136,7 +136,6 @@ final class PreparedInputs implements AutoCloseable {
         simpleName(config.placeholderFolder(), "placeholder.folder");
         if (config.headerScanLines() <= 0) { throw new IllegalStateException("header.scan.lines must be above 0"); }
         Map<String, List<String>> expected = config.expectedFiles();
-        if (expected.isEmpty()) { throw new IllegalStateException("questions must contain at least one question"); }
         for (var question : expected.entrySet()) {
             simpleName(question.getKey(), "questions");
             if (question.getValue().isEmpty()) { throw new IllegalStateException("question." + question.getKey() + " must list files"); }

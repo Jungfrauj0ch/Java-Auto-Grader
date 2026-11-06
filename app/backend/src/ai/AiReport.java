@@ -2,11 +2,7 @@ package ai;
 
 import java.time.Instant;
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 /** Validated advisory response and local provenance; it has no grade-mutating operations. */
 public record AiReport(AiTask task, String runId, String student, String model, String provider, Instant generatedAt,

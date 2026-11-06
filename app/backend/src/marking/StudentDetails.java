@@ -21,7 +21,12 @@ public record StudentDetails(String orgDefinedId, String lastName, String firstN
             String emailDomain) {
         String account = accountName(username);
         String firstName = fullName.trim();
-        String lastName = firstName.isEmpty() ? account.replaceFirst("\\.\\d{4}$", "").replace('.', ' ') : "";
+        String lastName = "";
+        if (firstName.isEmpty() || firstName.equalsIgnoreCase(account)) {
+            String[] parts = account.split("\\.");
+            firstName = parts[0];
+            lastName = parts.length > 1 ? parts[1] : "";
+        }
         String emailId = headerEmail.isBlank() ? account : headerEmail.trim();
         int at = emailId.indexOf('@');
         if (at >= 0) {

@@ -3,13 +3,7 @@ package plagiarism;
 import plagiarism.Fingerprinter.Fingerprint;
 import plagiarism.PairMatch.MatchRegion;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 /**
  * Turns the fingerprints two answers share into matching line ranges for the report.

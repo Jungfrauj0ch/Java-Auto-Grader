@@ -4,11 +4,9 @@ import compile.TesterFiles;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.regex.*;
 
 /** Reads tester source to infer question membership, test counts and maximum marks. */
 final class TesterInfoReader {
@@ -39,8 +37,11 @@ final class TesterInfoReader {
         // Keep existing report column names for suites using a configured suffix.
         if (!testerSuffix.isBlank() && fileName.length() > testerSuffix.length() && fileName.endsWith(testerSuffix)) {
             part = fileName.substring(0, fileName.length() - testerSuffix.length());
-            if (answers.isEmpty()) {
-                answers = List.of(part + ".java");
+            String answerFile = part + ".java";
+            boolean hasMatchingStudentFile =
+                    expectedFiles.isEmpty() && answers.contains(answerFile);
+            if (answers.isEmpty() || hasMatchingStudentFile) {
+                answers = List.of(answerFile);
             }
         }
 

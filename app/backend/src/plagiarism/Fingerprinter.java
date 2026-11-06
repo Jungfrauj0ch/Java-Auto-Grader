@@ -2,10 +2,7 @@ package plagiarism;
 
 import plagiarism.JavaTokenizer.Token;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 /**
  * Hashes every run of k tokens and keeps a small, position-independent sample using

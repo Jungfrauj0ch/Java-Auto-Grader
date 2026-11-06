@@ -1,17 +1,9 @@
 package plagiarism;
 
+import filesystem.FileTree;
 import java.io.IOException;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.nio.file.*;
+import java.util.*;
 
 /**
  * Compares every pair of students, one question at a time.
@@ -57,6 +49,9 @@ public final class SimilarityChecker {
         List<PairMatch> reported = new ArrayList<>();
 
         List<String> sortedQuestions = new ArrayList<>(questions);
+        if (sortedQuestions.isEmpty()) {
+            sortedQuestions.addAll(discoverQuestions(students));
+        }
         Collections.sort(sortedQuestions);
         for (String question : sortedQuestions) {
             List<SourceDocument> answers = answers(students, question);
@@ -67,6 +62,26 @@ public final class SimilarityChecker {
 
         reported.sort(MOST_SIMILAR_FIRST);
         return new SimilarityReport(arranged, settings, compared, skipped, reported);
+    }
+
+    private static Set<String> discoverQuestions(List<Path> students) throws IOException {
+        Set<String> questions = new HashSet<>();
+        for (Path student : students) {
+            questions.addAll(questionFolders(student));
+        }
+        return questions;
+    }
+
+    private static List<String> questionFolders(Path student) throws IOException {
+        List<String> questions = new ArrayList<>();
+        for (Path folder : FileTree.list(student)) {
+            String name = folder.getFileName().toString();
+            if (!Files.isDirectory(folder) || name.startsWith(".")) {
+                continue;
+            }
+            questions.add(name);
+        }
+        return questions;
     }
 
     /**

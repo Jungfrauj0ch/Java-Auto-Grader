@@ -1,10 +1,6 @@
 package ai;
 
-import java.util.List;
-import java.util.Map;
-import java.util.LinkedHashSet;
-import java.util.Set;
-import java.util.StringJoiner;
+import java.util.*;
 
 /** Plain factual summaries computed from saved counts, independently of the AI's interpretation. */
 final class AiFacts {

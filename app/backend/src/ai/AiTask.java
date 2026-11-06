@@ -1,7 +1,6 @@
 package ai;
 
-import java.util.Locale;
-import java.util.List;
+import java.util.*;
 
 /** Instructor-requested assistance; none of these tasks awards or changes marks. */
 public enum AiTask {

@@ -1,8 +1,6 @@
 package marking;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 /*
  * Final marks for one student.

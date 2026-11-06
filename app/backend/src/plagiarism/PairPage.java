@@ -6,8 +6,7 @@ import static plagiarism.Html.escape;
 import static plagiarism.Html.format;
 import static plagiarism.Html.percent;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 /**
  * {@code pair-<n>.html}: both answers side by side. Each matching block has its own colour,

@@ -47,7 +47,7 @@ public final class AppConfig {
     }
 
     public String testerSuffix() {
-        return required("tester.suffix");
+        return optional("tester.suffix", "Tester.java");
     }
 
     public int testerTimeoutSeconds() {
@@ -76,6 +76,9 @@ public final class AppConfig {
     }
 
     public List<String> questions() {
+        if (optional("questions", "").isEmpty()) {
+            return List.of();
+        }
         return requiredList("questions");
     }
 

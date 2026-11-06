@@ -1,7 +1,6 @@
 package plagiarism;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.*;
 
 import config.AppConfig;
 

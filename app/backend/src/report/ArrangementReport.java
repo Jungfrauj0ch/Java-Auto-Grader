@@ -5,10 +5,8 @@ import model.Anomaly;
 import model.Submission;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
+import java.nio.file.*;
+import java.util.*;
 
 /** Writes submission anomalies as CSV, including automatically corrected problems. */
 public final class ArrangementReport {

@@ -4,12 +4,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.nio.charset.*;
+import java.util.*;
 import java.util.function.Function;
 
 /** Groq Chat Completions adapter: one request for advisory JSON, with no tools or retries. */

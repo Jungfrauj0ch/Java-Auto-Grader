@@ -1,13 +1,8 @@
 package ai;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.security.*;
+import java.util.*;
 
 /** Immutable, bounded preview. Local identity/run metadata is never sent to the provider. */
 public record AiRequest(AiTask task, String runId, String student, String context,

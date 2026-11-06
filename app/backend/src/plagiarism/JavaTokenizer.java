@@ -1,8 +1,6 @@
 package plagiarism;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 /**
  * Splits Java source into tokens that ignore cosmetic changes.

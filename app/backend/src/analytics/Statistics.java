@@ -1,7 +1,6 @@
 package analytics;
 
-import java.util.Arrays;
-import java.util.Collection;
+import java.util.*;
 
 /** Average, median and score range used by the dashboard. Empty sets return NaN. */
 public final class Statistics {

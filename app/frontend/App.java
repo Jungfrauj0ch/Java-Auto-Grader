@@ -9,16 +9,13 @@ import io.javelit.components.layout.ColumnsComponent;
 import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
 import io.javelit.core.*;
 import io.javelit.datastructure.TypedMap;
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
+import java.time.format.*;
 import java.util.*;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.zip.*;
 import marking.*;
 import report.ArrangementReport;
 import ui.javelit.*;
@@ -154,12 +151,8 @@ public final class App {
         String gradingError = state.getString("grading-error", "");
         if (!gradingError.isEmpty()) {
             showError("Grading could not be completed.",
-                    gradingRecovery(gradingError) + " Your previous saved marks are available in past gradings.",
+                    gradingRecovery(gradingError),
                     gradingError, JtContainer.MAIN);
-            if (Jt.button("Retry grading with selected files").key("retry-grading").disabled(!ready || busy).use()) {
-                startGrading(submissions, testers, checkPlagiarism);
-                Jt.rerun();
-            }
         }
         String notice = state.getString("grading-notice", "");
         if (!notice.isBlank()) {
@@ -388,8 +381,7 @@ public final class App {
             return "The app could not read or save a file. Close files open in other programs and check that the app's folder "
                     + "allows saving, then retry.";
         }
-        return "The grading process stopped before it could finish. Check the selected folders above, then retry. "
-                + "If it stops again, share the technical details below with the administrator.";
+        return "Ensure folders are zipped. If it stops again, check the technical details below";
     }
 
     private static JtUploadedFile scoresheetTemplateUpload(JtContainer container) {
@@ -1205,13 +1197,12 @@ public final class App {
         if (error.startsWith(AI_SAVED_REPORT_ERROR)) {
             return "Restart the application to load the latest code, then open this report from Saved AI reports in Past gradings. "
                     + "You do not need to generate again or use more Groq quota. If it still cannot open, "
-                    + "share the technical details below. Your marks are saved.";
+                    + "share the technical details below.";
         }
         if (error.contains("json_validate_failed")) {
             return "Groq rejected its generated response because it did not match the report format. "
                     + "No report was saved for this attempt. A new review selection starts another request; "
-                    + "this uses Groq quota. If it repeats, share the technical details below. "
-                    + "No automatic retry was made. Your marks are saved.";
+                    + "this uses Groq quota. If it repeats, share the technical details below. ";
         }
         if (error.contains("HTTP 413")) {
             return "Groq rejected this request because it is too large. Shorten the assessment context to the selected "
@@ -1219,7 +1210,7 @@ public final class App {
                     + "Waiting or increasing the app's character limit will not make this request smaller. Your marks are saved.";
         }
         return "Check the review type, student and question above, then change the selection or assessment context to start a new review. "
-                + "Check the technical details below or ask the administrator to check the AI connection. No automatic retry was made. Your marks are saved.";
+                + "Check the technical details below. No automatic retry was made. ";
     }
 
     /**
