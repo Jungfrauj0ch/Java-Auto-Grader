@@ -50,7 +50,7 @@ not invent them. Historical v7–v10 reports retain their original ratings and t
 
 For student feedback, a single standalone `// Do not modify the following code(s)` comment
 marks a declared boundary: earlier lines are the review range; the marker and later lines
-are context only. The complete file remains in the preview. Java includes both line ranges
+are context only. The request includes the complete file. Java includes both line ranges
 and an authorship note so the AI can use supplied examples without judging their repeated
 test setup as student code. A missing or repeated marker leaves the boundary unknown.
 This simple convention does not verify authorship or parse Java methods; instructors should
@@ -80,31 +80,33 @@ Open the local URL printed by Javelit, then:
    Student feedback requires selecting one exact username and one **Question to review** from that student's saved results.
 3. Expand **Assessment context (optional)** to enter the selected question's actual requirements and learning goals.
    This helps the advice respect the question's required behaviour. Limit: 6,000 characters.
-4. Changing the review type, student, question or assessment context automatically makes
-   one request to Groq for a new selection. Opening grading results alone does not send
-   the default review. Each request uses the configured account's quota. Class review
-   does not send source code.
-5. A successful response appears in **Review report** as readable cards with an
-   `ai-review.txt` download. Returning to a selection reuses its result during the current
-   session; failed requests are also remembered and are not retried automatically.
-6. To reopen a saved report, open **Past gradings**, select its grading run, expand
-   **Saved AI reports**, and click **Open saved report**. This makes no AI request.
+4. Read the short notice above **Generate AI report**. Class review sends aggregate results
+   and context. Student feedback sends the selected question's complete available Java files,
+   results and context. Generation uses your Groq account's quota.
+5. Click **Generate AI report**. The backend prepares fresh input and makes one request to Groq.
+   A successful response appears
+   in **Review report** as readable cards, with one `ai-review.txt` download. The complete
+   recorded results, limitations and technical details have their own collapsible sections.
+   On failure, read the visible reason and next step. Expand **Technical details (for troubleshooting)**
+   when more detail is needed.
+6. To reopen a report, expand **Saved AI reports**, choose its date, review type and model,
+   then click **Open saved report**. It replaces the open report and makes no AI request.
    Historical reports retain their original text exports and label model-written explanations
    as **AI interpretation**, not Java-calculated observations.
 
-**Clear review** clears the open report without deleting saved history. It does
+**Clear review** clears the open report and error. It does
 not cancel an in-flight provider request. Report cards use escaped plain text; model output
 cannot introduce HTML into the page. Opening a report verifies its saved files and provenance
 before displaying it or offering a download.
 
 Student reports, downloads and history labels state the selected question. They do not
-assess the whole submission. Review another question by selecting it and making a fresh
-preview; there is no automatic multi-request review.
+assess the whole submission. Review another question by selecting it and clicking
+**Generate AI report** again.
 
-Changing the run, mode, student, question or context clears the open report and invalidates the preview. The frontend passes
-its preview hash to the backend; changed evidence, model or output budget requires a new preview
-before a request is sent. Widget interactions preserve grading results. API failure leaves those results
-available. Reports remain instructor drafts after reopening.
+Changing the run, mode, student, question or context clears the open report and error.
+Each Generate action reads the current evidence and configuration, validates the input,
+requests a report and saves the validated response in one backend operation. Reports
+remain instructor drafts after reopening.
 
 Saved runs from `results.dir` and `output/ui-runs/run-*/results` appear in the run selector.
 The frontend is a local instructor tool, with no new authentication or role system.
@@ -115,7 +117,7 @@ same server is shared. Do not expose this local application publicly.
 
 Generation uses **Groq only**. Select the model with `ai.model`; the example below uses
 `openai/gpt-oss-120b`. `AiSettings` falls back to `openai/gpt-oss-20b` when `ai.model` is
-absent. Always check the model shown in the preview before generating. The
+absent. Check `ai.model` in the configuration before generating. The report records the model used. The
 `openai/` prefix identifies the model's author; requests and API usage go through Groq.
 No OpenAI API key, account or API billing is needed.
 See the [professor evaluation walkthrough](GROQ_EVALUATION.md) for project/key setup and
@@ -137,7 +139,7 @@ Remove-Variable aiCredential
 Remove-Item Env:GROQ_API_KEY
 ```
 
-API usage may incur charges. Preview makes no network request. There is no automatic call
+API usage may incur charges. Clicking Generate starts a provider request after input validation. There is no automatic call
 during grading, no automatic retry, and no hidden fallback that labels canned output as AI.
 An API account with access to the configured model is required for real generation.
 Groq offers a free tier with limits; the application cannot guarantee a particular account's
@@ -167,10 +169,10 @@ Allowed timeout: 5–180 seconds; output budget: 512–16,000 tokens; input task
 4,000–64,000 characters. The HTTP response is capped at 256 KiB while it arrives. These
 AI settings are read only for AI operations, so misconfiguration cannot stop normal grading.
 
-There is no provider selector or fallback to another service. Each preview/generation reads
-the configuration again, so changing only `ai.model` needs a fresh preview, not a restart.
+There is no provider selector or fallback to another service. Each generation reads
+the configuration again, so the next Generate action uses the current `ai.model`.
 Restart after changing the process environment. After a backend-only rebuild with
-`compile.bat`, a fresh preview uses the new code because Javelit launches a backend JVM
+`compile.bat`, the next Generate action uses the new code because Javelit launches a backend JVM
 for each operation; frontend code changes may require restarting the app. Consult Groq's data settings before sending real
 assessment data; the application does not
 promise zero provider-side retention.
@@ -180,7 +182,7 @@ variable are rejected with a migration message. Use the five Groq settings above
 prevents an old credential from being silently sent to a different service.
 
 For an optional comparison, set `ai.model=qwen/qwen3.8-27b`, keep the same saved run,
-task, context and budgets, then preview again and check the model label. Groq lists Qwen
+task, context and budgets, then generate another report and check its model label. Groq lists Qwen
 as a **preview model** with strict JSON-schema support; availability and project permissions
 must be checked in the evaluation account. Its published free limits match both GPT-OSS
 models: 30 requests/minute, 1,000 requests/day, 8,000 tokens/minute and 200,000 tokens/day
@@ -195,8 +197,8 @@ Qwen requests use `reasoning_effort=none` to reserve the completion budget for t
 answer, with `reasoning_format=hidden` for a JSON-compatible response. Hiding reasoning
 alone does not disable its token use. Both GPT-OSS models retain `reasoning_effort=low`
 and omit `reasoning_format`, which they do not support. Other models receive neither
-option. The status/preview shows the reasoning setting and output limit, and its approval
-hash includes the reasoning setting. See [Groq's reasoning guidance](https://console.groq.com/docs/reasoning).
+option. The backend status line shows the reasoning setting and output limit. The optional
+CLI preview hash includes the reasoning setting. See [Groq's reasoning guidance](https://console.groq.com/docs/reasoning).
 This is a comparison of these application settings, not equal reasoning effort across models.
 If a request is rejected, the application shows the HTTP status plus recognised error
 type/code/parameter labels when available. It never displays the provider's raw message
@@ -212,13 +214,13 @@ retry automatically or save incomplete reports.
 report checks; it is different from an HTTP 429 rate/quota error. Technical details identify
 the rule, such as an unknown or repeated evidence ID, more than four suggestions, or advice
 over 2,000 characters. These are fixed application messages; rejected response text is not
-displayed or saved. Create a fresh preview and generate once more. If it fails again, share
+displayed or saved. Click **Generate AI report** once more. If it fails again, share
 that technical message. The validation error alone is not a reason to change the API key
 or increase the token budget.
 
 ## What is sent
 
-The preview displays the full task data sent to the provider: selected mode, optional
+The backend prepares task data containing the selected mode, optional
 assessment context, and structured evidence records with IDs such as `E0001`. The report
 instructions and a JSON schema listing the permitted evidence IDs accompany it. Schema
 descriptions also state the existing text and list limits, which Java still checks locally.
@@ -236,13 +238,13 @@ source code was unavailable.
 There is no 4,000-character excerpt limit or eight-file selection. Each included file is
 read completely, including supplied example code inside it. Identity headers are redacted;
 the model is told to treat supplied starter/test code as context, not student-authored design.
-The preview shows filenames and line ranges. Retained files may include automatic repairs
-and may have changed since grading. Code is captured at preview time and bound to its
-approval hash; editing any included code, including the end of a file, requires another
-preview. Reports save that code so reopening does not depend on retained files still existing.
+The request records filenames and line ranges. Retained files may include automatic repairs
+and may have changed since grading. Code is captured when Generate prepares the request
+and included in its input hash. The service checks the evidence again before saving.
+Reports save that code so reopening does not depend on retained files still existing.
 
 The complete task data must fit `ai.max.input.characters` (48,000 in the project config;
-supported maximum 64,000). If it does not fit, preview reports the required size and stops
+supported maximum 64,000). If it does not fit, input preparation reports the required size and stops
 before any provider request. It never drops or clips source code to fit. Unreadable discovered
 files, a file over 64 KiB, or more than 256 directory entries also stop preparation instead
 of producing a partial code review. Missing source is stated in the report's limitations.
@@ -252,12 +254,13 @@ An HTTP 413 means the provider rejected the request size. Selecting one question
 the request without clipping its files. Keep context specific to that question. If even one
 question is too large, shorten optional context or check the provider's limits; the app does
 not silently remove code, retry, split it into extra calls, or switch providers. HTTP 429
-is the separate rate/quota-limit response. Neither smaller previews nor offline tests prove
+is the separate rate/quota-limit response. Neither smaller requests nor offline tests prove
 that a particular account can generate the report.
 
 Known usernames, email addresses, identifying source headers and common absolute paths are
 redacted on a best-effort basis. Arbitrary comments can still contain personal or sensitive
-information. Review the preview; this is not a guarantee of anonymization.
+information. Check retained source and assessment context before using real assessment data.
+The optional CLI preview below can show the exact task data for troubleshooting.
 
 Student mode includes only that student's evidence. Class review aggregates
 observations locally and cap each text sample group at three values. The payload includes
@@ -314,8 +317,9 @@ traceability, **not factual correctness**. Instructors still verify the suggeste
 
 ## Backend job
 
-The frontend runs generation as a separate Java process; local previews are also available through
-`ai.AiReviewJob`, whose first argument is the config file:
+The frontend runs each Generate action in a separate Java process,
+`ai.AiReviewJob`, whose first argument is the config file. The CLI also offers an optional
+local preview for troubleshooting.
 
 ```text
 ai.AiReviewJob <config> [--run <id or folder>] [--mode class|student]
@@ -325,11 +329,11 @@ ai.AiReviewJob <config> <the same options> --generate [--preview-hash <Preview h
 
 Without `--run` the latest saved run is used. A preview makes no network request and prints
 the evidence, an **Input hash** (the task data and prompt version) and a **Preview hash**,
-which binds that evidence to Groq, the model and the output budget. When `--preview-hash`
-is supplied, generation refuses to send anything unless it still matches. The frontend uses
-`--generate` directly without a separate preview step. `--student` is only valid with `--mode student`,
-and that mode also requires `--question` to match a saved question for that student.
-The `--student=<username>` form keeps usernames that start with `-` intact. The context
+which binds that evidence to Groq, the model and the output budget. With `--generate`, the
+job prepares fresh input and generates directly. Supplying the optional `--preview-hash`
+requires that hash to match before sending. The frontend uses direct generation.
+`--student` is only valid with `--mode student`, which also requires `--question` to match
+a saved question for that student. The `--student=<username>` form keeps usernames that start with `-` intact. The context
 file is UTF-8 and at most 32 KiB. Exit codes: 0 success, 1 failure, 2 invalid arguments.
 Saved reports are reopened inside the frontend through `ui.javelit.AiReportView`.
 
@@ -358,21 +362,21 @@ these reports does not make an API call.
 
 New reviews use prompt version `grading-assistant-v12`. Historical v1–v11 reports keep their
 original text and provenance; reopening them does not rewrite them using the newer format.
-After rebuilding the backend, create a new preview before generating. The old and
-new prompt versions intentionally produce different input hashes.
+After rebuilding the backend, Generate prepares input using the current prompt version.
+Prompt versions intentionally produce different input hashes.
 
 The implementation keeps a small set of responsibilities:
 
 | Class | Responsibility |
 | --- | --- |
-| `AiEvidence` / `AiRequest` | Calculate facts, redact text and freeze the preview |
+| `AiEvidence` / `AiRequest` | Calculate facts, redact text and capture the request input |
 | `AiFacts` | Format all observed facts and the records selected for each check locally |
 | `AiProvider` | One interchangeable `review` operation returning structured JSON |
 | `GroqProvider` | Build the Groq request and read its response |
 | `AiHttpClient` | HTTP timeout, response-size limit and safe error handling |
 | `AiReport` | Validate suggested checks and assemble their Java observations and report text |
 | `AiSource` | Read complete Java files from the selected student's selected question before touching unrelated files |
-| `AiReviewService` | Coordinate preview, Groq generation and saving |
+| `AiReviewService` | Prepare input, request Groq generation and save the report |
 | `AiReportStore` | Publish separate reports and check them when reopened |
 
 Javelit reaches the service through the `ai.AiReviewJob` backend job. `GradingPipeline` and
@@ -550,7 +554,7 @@ not application telemetry or a general benchmark. This comparison motivated the 
 count summaries and prompt rules; a fresh live check is still needed for the changed reports.
 
 For the Groq integration, distinguish those offline checks from the live acceptance exercise
-in [GROQ_EVALUATION.md](GROQ_EVALUATION.md). A real account/key and an inspected preview are
+in [GROQ_EVALUATION.md](GROQ_EVALUATION.md). A real account/key and instructor-reviewed inputs are
 needed to establish live model access and report quality. Do not describe a mock response
 as a generated Groq report or mark the live checklist complete before it is performed.
 
@@ -570,11 +574,10 @@ a clearly labelled synthetic saved report, and downloading it through the render
 The test server's API-key environment was removed; no live inference request was made.
 The existing native-symlink test reported unavailable on this Windows account.
 
-For a team demo, first show deterministic marks, then preview student feedback and explain
-its evidence IDs. Generate with an authorized API key, inspect the suggested check against a
-failed test, reopen the report, and show that the scoresheet remains identical. Repeat
-with student code review and a short question specification. With no key, demonstrate preview and
-the clear configuration error instead; do not present synthetic test fixtures as real AI.
+For a team demo, first show deterministic marks, then select student feedback and a question.
+Generate with an authorized API key, explain the report's evidence IDs, inspect a suggested
+check against a failed test, and reopen the report. Repeat with student code review and a
+short question specification. With no key, Generate demonstrates the configuration error.
 
 Live response quality, actual account/model access and suitability of suggestions for the
 course require an instructor-reviewed live check. Automated fake-provider tests do not

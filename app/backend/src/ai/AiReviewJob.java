@@ -50,7 +50,7 @@ public final class AiReviewJob {
         }
     }
 
-    // Previews are local; only an explicit --generate sends the reviewed input to the provider.
+    // Previews are local; an explicit --generate prepares and sends the selected input.
     private static void review(Options options, PrintStream out) throws IOException {
         AiTask task;
         try {

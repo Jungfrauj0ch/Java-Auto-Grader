@@ -1114,11 +1114,33 @@ public final class App {
         if (context == null) {
             context = "";
         }
-        boolean clearReview = Jt.button("Clear review").key("cancel-ai-review")
-                .help("Clear the open report. Saved reports remain in Past gradings.").use(parent);
-        updateAutomaticAiReview(folder, mode, student, question, context, clearReview);
-
         TypedMap state = Jt.sessionState();
+        String selection = selectionKey(folder, mode, student, question, context);
+        if (!selection.equals(state.getString("ai-selection", ""))) {
+            state.put("ai-selection", selection);
+            clearState(state, "ai-error", "ai-active-report");
+        }
+        String sharedData = mode.equals("student")
+                ? "this question's available Java code, test results and assessment context"
+                : "class grading summaries and assessment context";
+        Jt.text("Generate sends " + sharedData + " to Groq. Each request uses your Groq quota.").use(parent);
+        var actions = Jt.columns(2).key("ai-actions").use(parent);
+        if (Jt.button("Generate AI report").type("primary").key("ai-generate-button").use(actions.col(0))) {
+            clearState(state, "ai-error", "ai-active-report");
+            try {
+                String response = runAi(folder, mode, student, question, context);
+                openGeneratedAiReport(folder, response, state);
+            } catch (IOException e) {
+                state.put("ai-error", e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                state.put("ai-error", "AI generation interrupted. Saved grades remain available.");
+            }
+        }
+        if (Jt.button("Clear review").key("cancel-ai-review")
+                .help("Clear the open report and error message. Saved reports are available in history.").use(actions.col(1))) {
+            clearState(state, "ai-error", "ai-active-report");
+        }
         String error = state.getString("ai-error", "");
         if (!error.isEmpty()) {
             showError(aiErrorTitle(error), aiErrorGuidance(error), error, parent);
@@ -1129,60 +1151,6 @@ public final class App {
         }
     }
 
-    private static void updateAutomaticAiReview(Path folder, String mode, String student,
-            String question, String context, boolean clearReview) {
-        TypedMap state = Jt.sessionState();
-        String reviewKey = selectionKey(folder, mode, student, question, context);
-        String lastReviewKey = "ai-auto-selection-" + folder.toAbsolutePath().normalize();
-        String previousReview = state.getString(lastReviewKey, "");
-        boolean selectionChanged = !reviewKey.equals(previousReview);
-        boolean displayedReviewChanged = !reviewKey.equals(state.getString("ai-selection", ""));
-
-        state.put(lastReviewKey, reviewKey);
-        if (selectionChanged || displayedReviewChanged) {
-            state.put("ai-selection", reviewKey);
-            clearState(state, "ai-error", "ai-active-report");
-        }
-        if (clearReview) {
-            clearState(state, "ai-error", "ai-active-report");
-            return;
-        }
-        if (!selectionChanged && !displayedReviewChanged) {
-            return;
-        }
-
-        String cacheKey = "ai-auto-result-"
-                + UUID.nameUUIDFromBytes(reviewKey.getBytes(StandardCharsets.UTF_8));
-        if (state.getBoolean(cacheKey + "-attempted", false)) {
-            state.put("ai-active-report", state.getString(cacheKey + "-report", ""));
-            state.put("ai-error", state.getString(cacheKey + "-error", ""));
-            return;
-        }
-
-        // Hidden tabs render too; the initial selection must not call the provider.
-        if (!selectionChanged || previousReview.isEmpty()) {
-            return;
-        }
-        generateAndCacheAiReport(folder, mode, student, question, context, cacheKey, state);
-    }
-
-    private static void generateAndCacheAiReport(Path folder, String mode, String student,
-            String question, String context, String cacheKey, TypedMap state) {
-        // Mark before launching to prevent automatic retries on rerender.
-        state.put(cacheKey + "-attempted", true);
-        try {
-            String response = runAi(folder, mode, student, question, context);
-            openGeneratedAiReport(folder, response, state);
-        } catch (IOException e) {
-            state.put("ai-error", e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            state.put("ai-error", "AI generation interrupted. Saved grades remain available.");
-        }
-        state.put(cacheKey + "-report", state.getString("ai-active-report", ""));
-        state.put(cacheKey + "-error", state.getString("ai-error", ""));
-    }
-
     static String aiErrorTitle(String error) {
         if (error.startsWith(AI_SAVED_REPORT_ERROR)) {
             return AI_SAVED_REPORT_ERROR;
@@ -1190,7 +1158,10 @@ public final class App {
         if (error.contains("json_validate_failed")) {
             return "Groq could not generate the required report format.";
         }
-        return "The AI review could not be completed.";
+        // The job's final error line contains the reason, without its status/log
+        // wrapper.
+        String reason = lineValue(error, "Error: ");
+        return reason.isBlank() ? error.lines().findFirst().orElse("The AI review could not be completed.") : reason;
     }
 
     static String aiErrorGuidance(String error) {
@@ -1354,12 +1325,11 @@ public final class App {
 
     static List<String> aiArguments(Path run, String mode, String student, String question, Path contextFile) {
         List<String> arguments = new ArrayList<>(List.of("--run", run.toString(),
-                "--mode", mode, "--context-file", contextFile.toString()));
+                "--mode", mode, "--context-file", contextFile.toString(), "--generate"));
         if (mode.equals("student")) {
             arguments.add("--student=" + student);
             arguments.add("--question=" + question);
         }
-        arguments.add("--generate");
         return List.copyOf(arguments);
     }
 
