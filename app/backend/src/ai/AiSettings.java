@@ -49,7 +49,7 @@ public record AiSettings(String model, String keyEnvironment, int timeoutSeconds
         String key = environment.apply(keyEnvironment);
         if (key == null || key.isBlank()) {
             throw new IllegalStateException("Set " + keyEnvironment
-                    + " in the server environment, then restart the frontend. Preview works without an API key.");
+                    + " in the server environment, then restart the application.");
         }
         if (key.length() > 1000 || key.chars().anyMatch(c -> c < 33 || c > 126)) {
             throw new IllegalStateException(keyEnvironment + " does not contain a valid API key.");

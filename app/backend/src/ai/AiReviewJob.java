@@ -18,10 +18,12 @@ import marking.ResultStore;
  *   preview (local only)  [--run <id or folder>] [--mode class|student]
  *                         [--student <username> --question <name>] [--context-file <file>]
  *                         Student and question also accept --option=value for names starting with '-'.
- *   generate              the preview options plus --generate --preview-hash <Preview hash>
+ *   generate              the same options plus --generate
+ *                         Optional: --preview-hash <Preview hash> checks a prior CLI preview.
  *
  * A preview prints an Input hash (task data and prompt version) and a Preview hash, which also
- * binds the provider, model and output budget; generation needs the Preview hash unchanged.
+ * binds the provider, model and output budget. When supplied, that hash must still match.
+ * The frontend uses --generate directly to prepare input and generate in one process.
  * Without --run the latest saved run is used. Exit codes: 0 success, 1 failure, 2 invalid arguments.
  */
 public final class AiReviewJob {
@@ -53,7 +55,7 @@ public final class AiReviewJob {
         }
     }
 
-    // Previews are local; only an explicit --generate sends the reviewed input to the provider.
+    // Previews are local; an explicit --generate prepares and sends the selected input.
     private static void review(Options options, PrintStream out) throws IOException {
         AiTask task;
         try {

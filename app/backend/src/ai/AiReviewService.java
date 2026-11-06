@@ -11,7 +11,7 @@ import java.util.Objects;
 import java.util.List;
 
 /**
- * Read saved results -> preview -> explicitly request assistance -> save a separate report.
+ * Read saved results -> prepare input -> explicitly request assistance -> save a separate report.
  * The grading pipeline never calls this service.
  */
 // provider failures cannot modify deterministic scores or run diagnostics.
@@ -40,8 +40,8 @@ public final class AiReviewService {
     public String status() {
         String key = System.getenv(settings.keyEnvironment());
         return "Groq / " + settings.model() + " — "
-                + (key == null || key.isBlank() ? settings.keyEnvironment() + " is not set; preview is available."
-                : "API key is configured. Generation sends the previewed evidence to Groq.")
+                + (key == null || key.isBlank() ? settings.keyEnvironment() + " is not set."
+                : "API key is configured. Generation sends the selected evidence to Groq.")
                 + " Reasoning effort: " + (settings.reasoningEffort().isEmpty() ? "model default" : settings.reasoningEffort())
                 + ". Output limit: " + settings.maxOutputTokens() + " tokens.";
     }
@@ -112,7 +112,7 @@ public final class AiReviewService {
         if (!report.inputHash().equals(request.inputHash()) || !report.runId().equals(request.runId())
                 || report.task() != request.task() || !report.student().equals(request.student())
                 || !report.promptVersion().equals(request.promptVersion()) || !report.question().equals(request.question())) {
-            throw new IOException("The AI report does not belong to this preview.");
+            throw new IOException("The AI report does not belong to the prepared input.");
         }
         // Also validate programmatically constructed reports before publication.
         try {
@@ -128,7 +128,8 @@ public final class AiReviewService {
         catch (IllegalArgumentException e) { throw new IOException("Invalid AI report; nothing was saved."); }
         AiRequest current = preview(savedRun, request.task(), request.student(), request.question(), request.context(), true);
         if (!current.runId().equals(request.runId()) || !current.inputHash().equals(request.inputHash())) {
-            throw new IOException("Saved grading evidence changed after preview. Prepare a fresh preview.");
+            throw new IOException("Saved grading evidence changed while generating the AI report. "
+                    + "Generate again using the current results.");
         }
         return AiReportStore.save(savedRun, request, report);
     }
@@ -148,7 +149,8 @@ public final class AiReviewService {
         if (!AiRequest.PROMPT_VERSION.equals(request.promptVersion())
                 || !request.inputHash().equals(AiRequest.hash(request.task(), request.context(), request.evidenceJson()))
                 || request.payload().length() > settings.maxInputCharacters()) {
-            throw new IllegalArgumentException("Invalid or oversized AI preview; prepare a fresh preview.");
+            throw new IllegalArgumentException("Invalid or oversized AI input. "
+                    + "Check the selected question and assessment context, then generate again.");
         }
         var evidence = Json.object(Json.read(request.evidenceJson()));
         java.util.Set<String> ids = new java.util.HashSet<>();
@@ -165,7 +167,7 @@ public final class AiReviewService {
 
     private static void requireQuestion(AiTask task, String question) {
         if (task == AiTask.STUDENT_FEEDBACK && question.isBlank()) {
-            throw new IllegalArgumentException("Student feedback needs one question. Choose a question and preview again.");
+            throw new IllegalArgumentException("Student feedback needs one question. Choose a question and generate again.");
         }
         if (task != AiTask.STUDENT_FEEDBACK && !question.isBlank()) {
             throw new IllegalArgumentException("A question filter is only valid for student feedback.");

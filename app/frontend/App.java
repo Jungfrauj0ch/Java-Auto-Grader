@@ -1090,7 +1090,7 @@ public final class App {
                         .orElseThrow(() -> new IllegalArgumentException("Student not found in this run."))
                         .questions().stream().map(QuestionResult::question).distinct().toList();
                 if (questions.isEmpty()) {
-                    clearState(Jt.sessionState(), "ai-preview", "ai-hash", "ai-error", "ai-active-report");
+                    clearState(Jt.sessionState(), "ai-error", "ai-active-report");
                     Jt.info("No recorded questions are available for this student.").use(parent);
                     return;
                 }
@@ -1100,7 +1100,7 @@ public final class App {
                     return;
                 }
             } catch (IllegalArgumentException e) {
-                clearState(Jt.sessionState(), "ai-preview", "ai-hash", "ai-error", "ai-active-report");
+                clearState(Jt.sessionState(), "ai-error", "ai-active-report");
                 showError("The questions could not be loaded.", "Reopen the saved grading run and select a student.",
                         e.getMessage(), parent);
                 return;
@@ -1122,42 +1122,17 @@ public final class App {
         String selection = selectionKey(folder, mode, student, question, context);
         if (!selection.equals(state.getString("ai-selection", ""))) {
             state.put("ai-selection", selection);
-            clearState(state, "ai-preview", "ai-hash", "ai-error", "ai-active-report");
+            clearState(state, "ai-error", "ai-active-report");
         }
-        Jt.text("1. Preview the input locally.  2. Review it, then generate a report with Groq.")
-                .use(parent);
-        var actions = Jt.columns(3).key("ai-actions").use(parent);
-        if (Jt.button("Preview AI input").key("ai-preview-button").use(actions.col(0))) {
-            clearState(state, "ai-error", "ai-preview", "ai-hash");
-            try {
-                String preview = runAi(folder, mode, student, question, context, null);
-                String hash = lineValue(preview, "Preview hash: ");
-                if (!hash.matches("[0-9a-f]{64}")) {
-                    throw new IOException(
-                            "The backend did not return a valid preview. Compile the latest backend and retry.");
-                }
-                state.put("ai-preview", preview);
-                state.put("ai-hash", hash);
-            } catch (IOException e) {
-                state.put("ai-error", e.getMessage());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                state.put("ai-error", "AI preview interrupted.");
-            }
-        }
-        // Handle clearing before reading the preview, without a full rerun that resets
-        // the selected tab.
-        if (Jt.button("Clear review").key("cancel-ai-review")
-                .help("Clear the preview and open report. Saved reports remain in history.").use(actions.col(2))) {
-            clearState(state, "ai-preview", "ai-hash", "ai-error", "ai-active-report");
-        }
-        String preview = state.getString("ai-preview", "");
-        boolean previewReady = !preview.isEmpty() && state.getString("ai-hash", "").matches("[0-9a-f]{64}");
-        if (Jt.button("Generate AI report").type("primary").disabled(!previewReady)
-                .key("ai-generate-button").use(actions.col(1))) {
+        String sharedData = mode.equals("student")
+                ? "this question's available Java code, test results and assessment context"
+                : "class grading summaries and assessment context";
+        Jt.text("Generate sends " + sharedData + " to Groq. Each request uses your Groq quota.").use(parent);
+        var actions = Jt.columns(2).key("ai-actions").use(parent);
+        if (Jt.button("Generate AI report").type("primary").key("ai-generate-button").use(actions.col(0))) {
             clearState(state, "ai-error", "ai-active-report");
             try {
-                String response = runAi(folder, mode, student, question, context, state.getString("ai-hash"));
+                String response = runAi(folder, mode, student, question, context);
                 openGeneratedAiReport(folder, response, state);
             } catch (IOException e) {
                 state.put("ai-error", e.getMessage());
@@ -1166,12 +1141,9 @@ public final class App {
                 state.put("ai-error", "AI generation interrupted. Saved grades remain available.");
             }
         }
-        Jt.text("Preview sends nothing. Generate sends the previewed evidence to Groq and uses your account's quota.")
-                .use(parent);
-        if (!preview.isEmpty()) {
-            var evidence = Jt.expander("Input preview — review before generating")
-                    .key("ai-evidence-preview").expanded(state.getString("ai-active-report", "").isEmpty()).use(parent);
-            Jt.code(preview).language("text").wrapLines(true).height(360).use(evidence);
+        if (Jt.button("Clear review").key("cancel-ai-review")
+                .help("Clear the open report and error message. Saved reports are available in history.").use(actions.col(1))) {
+            clearState(state, "ai-error", "ai-active-report");
         }
         showAiHistory(folder, parent);
         String error = state.getString("ai-error", "");
@@ -1191,7 +1163,9 @@ public final class App {
         if (error.contains("json_validate_failed")) {
             return "Groq could not generate the required report format.";
         }
-        return "The AI review could not be completed.";
+        // The job's final error line contains the reason, without its status/log wrapper.
+        String reason = lineValue(error, "Error: ");
+        return reason.isBlank() ? error.lines().findFirst().orElse("The AI review could not be completed.") : reason;
     }
 
     static String aiErrorGuidance(String error) {
@@ -1200,19 +1174,41 @@ public final class App {
                     + "You do not need to generate again or use more Groq quota. If it still cannot open, "
                     + "share the technical details below. Your marks are saved.";
         }
-        if (error.contains("json_validate_failed")) {
-            return "Groq rejected its generated response because it did not match the report format. "
-                    + "No report was saved for this attempt. You can click Generate AI report once to try again; "
-                    + "this uses Groq quota. If it repeats, share the technical details below. "
-                    + "No automatic retry was made. Your marks are saved.";
+        if (error.contains("server environment") || error.contains("does not contain a valid API key")) {
+            return "Set the configured Groq API key environment variable, then restart the app from that terminal.";
         }
-        if (error.contains("HTTP 413")) {
-            return "Groq rejected this request because it is too large. Shorten the assessment context to the selected "
-                    + "question and preview again. If it still fails, check the model's request limits. "
-                    + "Waiting or increasing the app's character limit will not make this request smaller. Your marks are saved.";
+        if (error.contains("HTTP 401") || error.contains("HTTP 403")) {
+            return "Check that your Groq key is active and its project allows the configured model, "
+                    + "then restart the app after updating the key.";
         }
-        return "Check the review type, student and question above, then use Preview AI input to try again. "
-                + "If generation fails, ask the administrator to check the AI connection. Your marks are saved.";
+        if (error.contains("HTTP 429")) {
+            return "Check Usage and Limits in Groq Console. Wait for the relevant rate or quota limit to reset, "
+                    + "then click Generate AI report again.";
+        }
+        if (error.contains("HTTP 413") || error.contains("context_length_exceeded")
+                || error.contains("ai.max.input.characters") || error.contains("character limit")
+                || error.contains("Assessment context")) {
+            return "Shorten the assessment context to the selected question and generate again. "
+                    + "If it still exceeds a limit, check the input size and model limits in the technical details.";
+        }
+        if (error.contains("json_validate_failed") || error.contains("AI report validation failed")
+                || error.contains("invalid structured output") || error.contains("valid evidence-linked report")
+                || error.contains("did not complete the response")) {
+            return "Groq's response could not be used as a report. Click Generate AI report to try once more. "
+                    + "Each attempt uses quota. If this repeats, share the technical details below with the administrator.";
+        }
+        if (error.contains("HTTP 400") || error.contains("HTTP 404")) {
+            return "Check ai.model and the AI request settings in app.properties, and confirm that your Groq project "
+                    + "can use that model. The technical details may identify the rejected setting.";
+        }
+        if (error.contains("timed out") || error.contains("failed during transport") || error.contains("HTTP 5")) {
+            return "Check your internet connection and Groq's availability, then click Generate AI report to try again.";
+        }
+        if (error.contains("Compiled backend is missing")) {
+            return "Restart the app using run.bat (Windows) or run.sh to compile the backend, then generate again.";
+        }
+        return "Check the selected run, review type, student and question, then click Generate AI report again. "
+                + "If it still fails, share the technical details below with the administrator.";
     }
 
     /**
@@ -1343,15 +1339,14 @@ public final class App {
         }.index(index).key(widgetKey).noPersist();
     }
 
-    private static String runAi(Path savedRun, String mode, String student, String question, String context,
-            String hash)
+    private static String runAi(Path savedRun, String mode, String student, String question, String context)
             throws IOException, InterruptedException {
         Path scratch = Files.createDirectories(SETTINGS.aiDirectory());
         Path contextFile = Files.createTempFile(scratch, "context-", ".txt");
         Path logFile = Files.createTempFile(scratch, "response-", ".txt");
         try {
             Files.writeString(contextFile, context, StandardCharsets.UTF_8);
-            List<String> arguments = aiArguments(savedRun, mode, student, question, contextFile, hash);
+            List<String> arguments = aiArguments(savedRun, mode, student, question, contextFile);
             return BACKEND.job("ai.AiReviewJob", arguments, logFile, SETTINGS.aiTimeoutSeconds());
         } finally {
             Files.deleteIfExists(contextFile);
@@ -1359,16 +1354,12 @@ public final class App {
         }
     }
 
-    static List<String> aiArguments(Path run, String mode, String student, String question, Path contextFile,
-            String previewHash) {
+    static List<String> aiArguments(Path run, String mode, String student, String question, Path contextFile) {
         List<String> arguments = new ArrayList<>(List.of("--run", run.toString(),
-                "--mode", mode, "--context-file", contextFile.toString()));
+                "--mode", mode, "--context-file", contextFile.toString(), "--generate"));
         if (mode.equals("student")) {
             arguments.add("--student=" + student);
             arguments.add("--question=" + question);
-        }
-        if (previewHash != null) {
-            arguments.addAll(List.of("--generate", "--preview-hash", previewHash));
         }
         return List.copyOf(arguments);
     }
