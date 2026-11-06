@@ -198,5 +198,7 @@ final class AiHttpClient {
         public void onComplete() { result.complete(bytes.toByteArray()); }
     }
 
-    private static final class ResponseTooLargeException extends IOException { }
+    private static final class ResponseTooLargeException extends IOException {
+        private static final long serialVersionUID = 1L;
+    }
 }

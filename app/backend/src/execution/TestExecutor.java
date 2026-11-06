@@ -2,7 +2,6 @@ package execution;
 
 import java.util.*;
 import java.nio.file.Path;
-import java.util.function.Consumer;
 
 import model.*;
 import marking.TesterInfo;
@@ -15,34 +14,12 @@ import marking.TesterInfo;
  */
 public interface TestExecutor {
 
-    /*
-     * username: student the folder belongs to
-     * questionDir: arranged question folder, e.g. output/arranged/amy.tan.2025/Q1
-     * testerFile: tester source, e.g. data/Tester-Files/Q1aTester.java
-     * java.util.concurrent.CancellationException: if the caller interrupts the operation;
-     *         this is cancellation of the batch, not a student result
+    /**
+     * Executes the discovered tester against one student's arranged question folder.
+     * The question's answer filenames prevent official reference answers replacing student work.
+     *
+     * @throws java.util.concurrent.CancellationException when the grading thread is interrupted
      */
-    ExecutionResult execute(String username, Path questionDir, Path testerFile);
-
-    /*
-     * Observes process evidence before the aggregate result is returned. Implementations that can
-     * capture interrupted phases may override this method; existing executors remain functional.
-     */
-    // Allow executors to report diagnostics without changing their execution contract.
-    default ExecutionResult execute(String username, Path questionDir, Path testerFile,
-            Consumer<ProcessEvidence> observer) {
-        Objects.requireNonNull(observer, "observer");
-        ExecutionResult result = execute(username, questionDir, testerFile);
-        for (ProcessEvidence evidence : result.evidence()) {
-            observer.accept(evidence);
-        }
-        return result;
-    }
-
-    /** Carries the discovered answer dependencies to executors that need them. */
-    default ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
-            Collection<String> questionAnswers,
-            Consumer<ProcessEvidence> observer) {
-        return execute(username, questionDir, tester.testerFile(), observer);
-    }
+    ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
+            Collection<String> questionAnswers);
 }

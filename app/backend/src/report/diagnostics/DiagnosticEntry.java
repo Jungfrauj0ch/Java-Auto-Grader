@@ -57,13 +57,6 @@ public record DiagnosticEntry(String stage, String code, Severity severity, Stri
         return builder(stage, code, severity).detail(detail).build();
     }
 
-    public Builder toBuilder() {
-        return builder(stage, code, severity).student(student).question(question).part(part).tester(tester)
-                .source(source).detail(detail).autoFixed(autoFixed).executionStatus(executionStatus)
-                .gradeStatus(gradeStatus).exitCode(exitCode).durationMillis(durationMillis)
-                .outputTruncated(outputTruncated).evidence(evidence);
-    }
-
     /*
      * Stable ordering includes evidence, so parallel completion order never changes
      * the saved report.

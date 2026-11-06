@@ -12,8 +12,6 @@ import java.time.Instant;
 /**
  * Collects submission problems, compiler/tester output and grading decisions for
  * one batch. ResultStore saves structured records and evidence for AI review.
- * Updates are synchronized because
- * several students can be graded at once.
  */
 final class DiagnosticCollector {
 
@@ -22,16 +20,12 @@ final class DiagnosticCollector {
     private final String source;
     private final List<DiagnosticEntry> entries = new ArrayList<>();
 
-    private boolean sealed;
-
     DiagnosticCollector(String source) {
         this.source = source;
     }
 
     synchronized void add(DiagnosticEntry entry) {
-        if (!sealed) {
-            entries.add(entry);
-        }
+        entries.add(entry);
     }
 
     void message(String stage, String code, Severity severity, String message) {
@@ -55,6 +49,9 @@ final class DiagnosticCollector {
     }
 
     void executed(ExecutionResult result, TesterInfo tester) {
+        for (ProcessEvidence evidence : result.evidence()) {
+            phase(result.username(), tester, evidence);
+        }
         boolean completed = result.status() == ExecutionStatus.COMPLETED;
         DiagnosticEntry.Builder entry = DiagnosticEntry.builder(
                 "TESTING",
@@ -76,7 +73,7 @@ final class DiagnosticCollector {
         add(entry.build());
     }
 
-    void phase(String student, TesterInfo tester, ProcessEvidence evidence) {
+    private void phase(String student, TesterInfo tester, ProcessEvidence evidence) {
         boolean completed = evidence.outcome().equals(ProcessEvidence.COMPLETED);
         boolean cancelled = evidence.outcome().equals(ProcessEvidence.CANCELLED);
         Severity severity = Severity.ERROR;
@@ -147,10 +144,5 @@ final class DiagnosticCollector {
                 Instant.now(),
                 source,
                 List.copyOf(entries));
-    }
-
-    /** Stop accepting late worker messages after the final report is complete. */
-    synchronized void seal() {
-        sealed = true;
     }
 }

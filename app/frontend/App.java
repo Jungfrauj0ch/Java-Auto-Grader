@@ -1395,10 +1395,6 @@ public final class App {
         }
     }
 
-    static void stopDownloads() {
-        DOWNLOADS.close();
-    }
-
     /**
      * Read-only class summaries and ECharts options over authoritative saved
      * grades.

@@ -33,7 +33,8 @@ Use one laptop and one browser. Keep a previously completed run ready as a clear
 | Input preparation | `grader.PreparedInputs`, `grader.RunWorkspace` | Checks configuration and creates private working copies, preserving original submissions. |
 | Arrangement | `validation.ArrangementPipeline`, `loader.ZipExtractor` | Finds files, repairs supported structural mistakes and records anomalies. |
 | Execution contract | `execution.TestExecutor` | Describes how one tester is executed; a substitute can be supplied in tests. |
-| Real execution | `execution.ProcessTestExecutor`, `execution.ProcessRunner` | Runs javac/java separately, captures output and enforces process limits. |
+| Compilation | `compile.TesterCompiler` | Compiles each prepared tester and its student dependencies with a separate process timeout. |
+| Real execution | `execution.ProcessTestExecutor`, `execution.ProcessRunner` | Prepares isolated tester folders, runs Java, captures output and enforces process limits. |
 | Marking | `marking.GradingEngine`, `marking.MarkingScheme` | Turns execution evidence into part/question/student marks and review flags. |
 | Saved results | `marking.ResultStore` | Writes a complete run into a staging folder, then publishes it; reloads without regrading. |
 | Diagnostics | `report.diagnostics` | Retains failures, anomalies and relevant evidence, including failed attempts. |
@@ -42,7 +43,7 @@ Use one laptop and one browser. Keep a previously completed run ready as a clear
 | Similarity review | `plagiarism.SimilarityChecker`, `Fingerprinter` | Compares student-authored token fingerprints; requires human review. |
 | Optional AI | `ai.AiReviewService`, `ai.AiProvider` | Sends previewed evidence after an explicit action, validates advice and stores it separately. |
 
-`GradingPipeline` saves results through `ResultStore`. Its small internal `ResultSaver` callback lets tests simulate storage failures without an extra public persistence layer. `AiProvider` lets tests use a local fake provider. These are examples of abstraction and polymorphism with a concrete purpose. Avoid saying that every interface is needed just to demonstrate OOP.
+`GradingPipeline` saves results through `ResultStore` and calls testers through the `TestExecutor` interface. `AiReviewService` accepts an `AiProvider`, which lets tests supply a local provider. These are examples of abstraction and polymorphism with a concrete purpose. The current pipeline constructs its real executor internally; it does not expose executor or storage injection.
 
 Encapsulation: execution details belong to the executor, marking rules to the engine, and persistence to the store. Composition: the controller collaborates with these objects. Polymorphism: the same `TestExecutor`/`AiProvider` calls can invoke different implementations. The project primarily uses composition and interfaces; do not invent an inheritance hierarchy for the presentation.
 

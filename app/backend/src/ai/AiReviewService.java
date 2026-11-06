@@ -134,10 +134,6 @@ public final class AiReviewService {
         return AiReportStore.save(savedRun, request, report);
     }
 
-    public static String loadReport(Path reportFile) throws IOException {
-        return AiReportStore.load(reportFile);
-    }
-
     /** Reads validated fields for display without making an AI request. */
     public static AiReport loadReportData(Path reportFile) throws IOException {
         return AiReportStore.loadData(reportFile);

@@ -67,10 +67,6 @@ final class AiReportStore {
         }
     }
 
-    static String load(Path file) throws IOException {
-        return loadData(file).text();
-    }
-
     /** Both text downloads and the UI use the same integrity and provenance checks. */
     static AiReport loadData(Path file) throws IOException {
         Path report = file.toAbsolutePath().normalize();

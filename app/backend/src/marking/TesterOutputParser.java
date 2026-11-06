@@ -55,15 +55,22 @@ public final class TesterOutputParser {
 
             Matcher header = TEST_HEADER.matcher(line);
             if (header.matches()) {
+                int number = testNumber(header.group(1));
+                if (number < 0) {
+                    continue;
+                }
                 completeTest(current, cases);
-                current = new Builder(Integer.parseInt(header.group(1)), header.group(2));
+                current = new Builder(number, header.group(2));
                 continue;
             }
             Matcher scoredTest = SCORED_TEST.matcher(line);
             if (scoredTest.matches()) {
+                int number = testNumber(scoredTest.group(1));
                 double score = Double.parseDouble(scoredTest.group(2));
-                cases.add(new TestCaseResult(Integer.parseInt(scoredTest.group(1)), "", "", "",
-                        score > 0 ? Outcome.PASSED : Outcome.FAILED, ""));
+                if (number >= 0 && Double.isFinite(score)) {
+                    cases.add(new TestCaseResult(number, "", "", "",
+                            score > 0 ? Outcome.PASSED : Outcome.FAILED, ""));
+                }
                 continue;
             }
             if (current == null || current.outcome != null) {
@@ -114,13 +121,27 @@ public final class TesterOutputParser {
     /** Accept a final numeric score, a Total:n/max line, or a CSV summary. */
     private static OptionalDouble readReportedScore(String line) {
         if (NUMBER.matcher(line).matches()) {
-            return OptionalDouble.of(Double.parseDouble(line));
+            return finiteScore(line);
         }
         Matcher total = TOTAL_SCORE.matcher(line);
         if (total.matches()) {
-            return OptionalDouble.of(Double.parseDouble(total.group(1)));
+            return finiteScore(total.group(1));
         }
         return csvScore(line);
+    }
+
+    /** Student debug output can resemble a test header without containing a usable identifier. */
+    private static int testNumber(String text) {
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException invalid) {
+            return -1;
+        }
+    }
+
+    private static OptionalDouble finiteScore(String text) {
+        double score = Double.parseDouble(text);
+        return Double.isFinite(score) ? OptionalDouble.of(score) : OptionalDouble.empty();
     }
 
     private static void readVerdict(Builder current, String line) {
@@ -265,25 +286,25 @@ public final class TesterOutputParser {
             return new TestCaseResult(number, description, expected, actual, outcome, detail);
         }
     }
-}
 
-record TesterOutput(List<TestCaseResult> testCases, OptionalDouble reportedScore, boolean componentScores) {
-
-    TesterOutput {
-        testCases = List.copyOf(testCases);
-    }
-
-    long passedCount() {
-        long passed = 0;
-        for (TestCaseResult testCase : testCases) {
-            if (testCase.passed()) {
-                passed++;
-            }
+    /** Parsed test evidence and the optional final total; the collection is immutable. */
+    public record TesterOutput(List<TestCaseResult> testCases, OptionalDouble reportedScore, boolean componentScores) {
+        public TesterOutput {
+            testCases = List.copyOf(testCases);
         }
-        return passed;
-    }
 
-    boolean finished() {
-        return reportedScore.isPresent();
+        long passedCount() {
+            long passed = 0;
+            for (TestCaseResult testCase : testCases) {
+                if (testCase.passed()) {
+                    passed++;
+                }
+            }
+            return passed;
+        }
+
+        boolean finished() {
+            return reportedScore.isPresent();
+        }
     }
 }
