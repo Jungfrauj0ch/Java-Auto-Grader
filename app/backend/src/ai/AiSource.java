@@ -56,11 +56,6 @@ final class AiSource {
     private AiSource() { }
 
     static Snapshot read(GradingRun run, RunDiagnostics diagnostics, String username,
-                         Path arrangedRoot, Path savedRun, String testerSuffix) throws IOException {
-        return read(run, diagnostics, username, arrangedRoot, savedRun, testerSuffix, "");
-    }
-
-    static Snapshot read(GradingRun run, RunDiagnostics diagnostics, String username,
                          Path arrangedRoot, Path savedRun, String testerSuffix, String selectedQuestion) throws IOException {
         StudentResult student = run.student(username == null ? "" : username.trim()).orElse(null);
         if (student == null || !simpleName(student.username())) { return Snapshot.empty(); }

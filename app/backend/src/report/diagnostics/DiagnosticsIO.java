@@ -18,9 +18,13 @@ public final class DiagnosticsIO {
             "part", "tester", "source", "detail", "auto_fixed", "execution_status", "grade_status", "exit_code",
             "duration_ms", "output_truncated", "evidence");
 
-    private DiagnosticsIO() { }
+    private DiagnosticsIO() {
+    }
 
-    /* Creates new artifacts only; never overwrites files in a saved run or cleans a caller-owned folder. */
+    /*
+     * Creates new artifacts only; never overwrites files in a saved run or cleans a
+     * caller-owned folder.
+     */
     public static void write(RunDiagnostics report, Path directory) throws IOException {
         Files.createDirectories(directory);
         Path root = directory.toRealPath();
@@ -43,8 +47,10 @@ public final class DiagnosticsIO {
             }
             rows.add(guardedRow(List.of(Integer.toString(i + 1), entry.stage(), entry.code(), entry.severity().name(),
                     entry.student(), entry.question(), entry.part(), entry.tester(), entry.source(), entry.detail(),
-                    optional(entry.autoFixed()), entry.executionStatus(), entry.gradeStatus(), optional(entry.exitCode()),
-                    optional(entry.durationMillis()), optional(entry.outputTruncated()), String.join("\n", references))));
+                    optional(entry.autoFixed()), entry.executionStatus(), entry.gradeStatus(),
+                    optional(entry.exitCode()),
+                    optional(entry.durationMillis()), optional(entry.outputTruncated()),
+                    String.join("\n", references))));
         }
         String records = String.join("\r\n", rows) + "\r\n";
         Map<String, String> meta = metadata(report, artifacts.size());
@@ -59,7 +65,9 @@ public final class DiagnosticsIO {
             Path destination = root.resolve(artifact.getKey());
             if (artifact.getKey().startsWith(EVIDENCE_DIRECTORY + "/")) {
                 Path evidenceDir = root.resolve(EVIDENCE_DIRECTORY);
-                if (!Files.exists(evidenceDir, LinkOption.NOFOLLOW_LINKS)) { Files.createDirectory(evidenceDir); }
+                if (!Files.exists(evidenceDir, LinkOption.NOFOLLOW_LINKS)) {
+                    Files.createDirectory(evidenceDir);
+                }
                 requireOwnedPath(root, EVIDENCE_DIRECTORY, false);
             }
             Files.write(destination, artifact.getValue(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
@@ -101,7 +109,8 @@ public final class DiagnosticsIO {
                     throw new IOException("Invalid diagnostic record " + row);
                 }
                 Map<String, String> evidence = readEvidence(row, cells.get(16), artifacts, referenced);
-                entries.add(new DiagnosticEntry(cells.get(1), cells.get(2), DiagnosticEntry.Severity.valueOf(cells.get(3)),
+                entries.add(new DiagnosticEntry(cells.get(1), cells.get(2),
+                        DiagnosticEntry.Severity.valueOf(cells.get(3)),
                         cells.get(4), cells.get(5), cells.get(6), cells.get(7), cells.get(8), cells.get(9),
                         nullableBoolean(cells.get(10)), cells.get(11), cells.get(12), nullableInteger(cells.get(13)),
                         nullableLong(cells.get(14)), nullableBoolean(cells.get(15)), evidence));
@@ -140,7 +149,10 @@ public final class DiagnosticsIO {
         return artifacts;
     }
 
-    /** Each record can reference several evidence channels, such as stdout and stderr. */
+    /**
+     * Each record can reference several evidence channels, such as stdout and
+     * stderr.
+     */
     private static Map<String, String> readEvidence(int recordNumber, String references,
             Map<String, Path> artifacts, Set<String> referenced) throws IOException {
         Map<String, String> evidence = new LinkedHashMap<>();
@@ -187,10 +199,15 @@ public final class DiagnosticsIO {
         return result;
     }
 
-    /* Reject aliases and traversal even when a junction/symlink points back inside the report. */
+    /*
+     * Reject aliases and traversal even when a junction/symlink points back inside
+     * the report.
+     */
     private static Path requireOwnedPath(Path root, String relative, boolean file) throws IOException {
         Path candidate = root.resolve(relative).normalize();
-        if (!candidate.startsWith(root) || candidate.equals(root)) { throw new IOException("Unsafe diagnostic path: " + relative); }
+        if (!candidate.startsWith(root) || candidate.equals(root)) {
+            throw new IOException("Unsafe diagnostic path: " + relative);
+        }
         if (!candidate.toRealPath().equals(candidate)) {
             throw new IOException("Diagnostic artifact path uses an alias: " + candidate);
         }
@@ -210,7 +227,9 @@ public final class DiagnosticsIO {
     }
 
     private static boolean needsGuard(String value) {
-        if (value.isEmpty()) { return false; }
+        if (value.isEmpty()) {
+            return false;
+        }
         char first = value.charAt(0);
         return "'=+-@".indexOf(first) >= 0 || Character.isWhitespace(first);
     }
@@ -219,28 +238,42 @@ public final class DiagnosticsIO {
         return value.startsWith("'") && needsGuard(value.substring(1)) ? value.substring(1) : value;
     }
 
-    private static String optional(Object value) { return value == null ? "" : value.toString(); }
+    private static String optional(Object value) {
+        return value == null ? "" : value.toString();
+    }
+
     private static String required(Properties meta, String key) throws IOException {
         String value = meta.getProperty(key);
-        if (value == null) { throw new IOException("Missing diagnostic metadata field: " + key); }
+        if (value == null) {
+            throw new IOException("Missing diagnostic metadata field: " + key);
+        }
         return value;
     }
+
     private static int count(Properties meta, String key) throws IOException {
         long value = nonnegativeLong(required(meta, key), key);
-        if (value > Integer.MAX_VALUE) { throw new IOException("Diagnostic count is too large: " + key); }
+        if (value > Integer.MAX_VALUE) {
+            throw new IOException("Diagnostic count is too large: " + key);
+        }
         return (int) value;
     }
+
     private static long nonnegativeLong(String value, String field) throws IOException {
         try {
             long number = Long.parseLong(value);
-            if (number >= 0) { return number; }
-        } catch (NumberFormatException ignored) { }
+            if (number >= 0) {
+                return number;
+            }
+        } catch (NumberFormatException ignored) {
+        }
         throw new IOException("Invalid nonnegative diagnostic value for " + field + ": " + value);
     }
+
     private static Instant instant(Properties meta, String field) throws IOException {
         String value = required(meta, field);
         return value.isEmpty() ? null : Instant.parse(value);
     }
+
     private static Boolean nullableBoolean(String value) throws IOException {
         return switch (value) {
             case "" -> null;
@@ -249,18 +282,30 @@ public final class DiagnosticsIO {
             default -> throw new IOException("Invalid diagnostic boolean: " + value);
         };
     }
-    private static Integer nullableInteger(String value) { return value.isEmpty() ? null : Integer.valueOf(value); }
-    private static Long nullableLong(String value) { return value.isEmpty() ? null : Long.valueOf(value); }
+
+    private static Integer nullableInteger(String value) {
+        return value.isEmpty() ? null : Integer.valueOf(value);
+    }
+
+    private static Long nullableLong(String value) {
+        return value.isEmpty() ? null : Long.valueOf(value);
+    }
+
     private static byte[] utf8(String text) throws IOException {
         var buffer = StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(text));
         byte[] bytes = new byte[buffer.remaining()];
         buffer.get(bytes);
         return bytes;
     }
+
     private static String hash(byte[] bytes) {
-        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
-        catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
     }
+
     private static String propertyEscape(String value) {
         StringBuilder escaped = new StringBuilder();
         for (int i = 0; i < value.length(); i++) {
@@ -280,8 +325,12 @@ public final class DiagnosticsIO {
 
     private static final class UniqueProperties extends Properties {
         private static final long serialVersionUID = 1L;
-        @Override public Object put(Object key, Object value) {
-            if (containsKey(key)) { throw new IllegalArgumentException("Duplicate diagnostic metadata field: " + key); }
+
+        @Override
+        public Object put(Object key, Object value) {
+            if (containsKey(key)) {
+                throw new IllegalArgumentException("Duplicate diagnostic metadata field: " + key);
+            }
             return super.put(key, value);
         }
     }

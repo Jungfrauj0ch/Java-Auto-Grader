@@ -38,23 +38,7 @@ final class AiEvidence {
         identities = alternatives.isEmpty() ? null : Pattern.compile(alternatives, Pattern.CASE_INSENSITIVE);
     }
 
-    static AiRequest build(GradingRun run, RunDiagnostics diagnostics, AiTask task,
-                           String username, String context, int maxCharacters) {
-        return build(run, diagnostics, task, username, context, maxCharacters, false);
-    }
-
-    /** Saved previews already contain redacted context; do not redact placeholder text a second time. */
-    static AiRequest build(GradingRun run, RunDiagnostics diagnostics, AiTask task,
-                           String username, String context, int maxCharacters, boolean preparedContext) {
-        return build(run, diagnostics, task, username, context, maxCharacters, preparedContext, null);
-    }
-
-    static AiRequest build(GradingRun run, RunDiagnostics diagnostics, AiTask task,
-                           String username, String context, int maxCharacters, boolean preparedContext,
-                           AiSource.Snapshot source) {
-        return build(run, diagnostics, task, username, context, maxCharacters, preparedContext, source, "");
-    }
-
+    /** Prepared context is already redacted; preserve its existing placeholders when saving. */
     static AiRequest build(GradingRun run, RunDiagnostics diagnostics, AiTask task,
                            String username, String context, int maxCharacters, boolean preparedContext,
                            AiSource.Snapshot source, String question) {

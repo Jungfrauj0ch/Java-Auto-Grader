@@ -29,7 +29,7 @@ source and saved diagnostic evidence before sharing it.
 New reports pair **Recorded observations (Java)** with **Feedback (AI)** for student feedback
 or **Suggested check (AI)** for class review in
 readable cards. Java formats the saved counts and statuses. The complete fact summary is
-under **All recorded results (Java)**; the text export starts with **Observed results — calculated locally**.
+included in the text export, which starts with **Observed results — calculated locally**.
 Java also
 supplies the summary, check titles and fixed limitations. The model selects evidence
 IDs and writes descriptive feedback or suggested actions;
@@ -80,19 +80,19 @@ Open the local URL printed by Javelit, then:
    Student feedback requires selecting one exact username and one **Question to review** from that student's saved results.
 3. Expand **Assessment context (optional)** to enter the selected question's actual requirements and learning goals.
    This helps the advice respect the question's required behaviour. Limit: 6,000 characters.
-4. Click **Preview AI input**. This is local and works without credentials.
-5. Inspect **Input preview — review before generating**, including the evidence,
-   selected question's complete Java files, coverage counts and any remaining sensitive text.
-   The preview opens automatically. Class review does not send source code.
-6. Click **Generate AI report** to make one request to Groq. A successful response appears
-   in **Review report** as readable cards, with one `ai-review.txt` download. The complete
-   recorded results, limitations and technical details have their own collapsible sections.
-7. To reopen a report, expand **Saved AI reports**, choose its date, review type and model,
-   then click **Open saved report**. It replaces the open report and makes no AI request.
+4. Changing the review type, student, question or assessment context automatically makes
+   one request to Groq for a new selection. Opening grading results alone does not send
+   the default review. Each request uses the configured account's quota. Class review
+   does not send source code.
+5. A successful response appears in **Review report** as readable cards with an
+   `ai-review.txt` download. Returning to a selection reuses its result during the current
+   session; failed requests are also remembered and are not retried automatically.
+6. To reopen a saved report, open **Past gradings**, select its grading run, expand
+   **Saved AI reports**, and click **Open saved report**. This makes no AI request.
    Historical reports retain their original text exports and label model-written explanations
    as **AI interpretation**, not Java-calculated observations.
 
-**Clear review** clears the preview and open report without deleting saved history. It does
+**Clear review** clears the open report without deleting saved history. It does
 not cancel an in-flight provider request. Report cards use escaped plain text; model output
 cannot introduce HTML into the page. Opening a report verifies its saved files and provenance
 before displaying it or offering a download.
@@ -314,21 +314,22 @@ traceability, **not factual correctness**. Instructors still verify the suggeste
 
 ## Backend job
 
-The frontend runs every preview and generation as a separate Java process,
+The frontend runs generation as a separate Java process; local previews are also available through
 `ai.AiReviewJob`, whose first argument is the config file:
 
 ```text
 ai.AiReviewJob <config> [--run <id or folder>] [--mode class|student]
                [--student=<username> --question=Q1] [--context-file <file>]
-ai.AiReviewJob <config> <the same options> --generate --preview-hash <Preview hash>
+ai.AiReviewJob <config> <the same options> --generate [--preview-hash <Preview hash>]
 ```
 
 Without `--run` the latest saved run is used. A preview makes no network request and prints
 the evidence, an **Input hash** (the task data and prompt version) and a **Preview hash**,
-which binds that evidence to Groq, the model and the output budget. Generation refuses to send
-anything unless `--preview-hash` still matches. `--student` is only valid with `--mode student`,
+which binds that evidence to Groq, the model and the output budget. When `--preview-hash`
+is supplied, generation refuses to send anything unless it still matches. The frontend uses
+`--generate` directly without a separate preview step. `--student` is only valid with `--mode student`,
 and that mode also requires `--question` to match a saved question for that student.
-and the `--student=<username>` form keeps usernames that start with `-` intact. The context
+The `--student=<username>` form keeps usernames that start with `-` intact. The context
 file is UTF-8 and at most 32 KiB. Exit codes: 0 success, 1 failure, 2 invalid arguments.
 Saved reports are reopened inside the frontend through `ui.javelit.AiReportView`.
 

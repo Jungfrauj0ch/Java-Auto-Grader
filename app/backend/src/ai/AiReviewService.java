@@ -8,10 +8,9 @@ import report.diagnostics.RunDiagnostics;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
-import java.util.List;
 
 /**
- * Read saved results -> preview -> explicitly request assistance -> save a separate report.
+ * Prepare saved grading evidence, request assistance and save a separate report.
  * The grading pipeline never calls this service.
  */
 // provider failures cannot modify deterministic scores or run diagnostics.
@@ -50,20 +49,6 @@ public final class AiReviewService {
     public String previewHash(AiRequest request) {
         return AiRequest.sha256("groq\n" + settings.model() + "\n"
                 + settings.reasoningEffort() + "\n" + settings.maxOutputTokens() + "\n" + request.inputHash());
-    }
-
-    public AiRequest preview(Path savedRun, AiTask task, String student, String context) throws IOException {
-        return preview(savedRun, task, student, "", context);
-    }
-
-    /** The UI lists the actual questions recorded for the selected student. */
-    public List<String> questions(Path savedRun, String student) throws IOException {
-        Path folder = savedRun.toAbsolutePath().normalize();
-        AiReportStore.regularDirectory(folder);
-        GradingRun run = new ResultStore(folder.getParent()).load(folder);
-        return run.student(student == null ? "" : student.trim())
-                .orElseThrow(() -> new IllegalArgumentException("Student not found in this run."))
-                .questions().stream().map(marking.QuestionResult::question).distinct().toList();
     }
 
     public AiRequest preview(Path savedRun, AiTask task, String student, String question, String context) throws IOException {
@@ -161,7 +146,7 @@ public final class AiReviewService {
 
     private static void requireQuestion(AiTask task, String question) {
         if (task == AiTask.STUDENT_FEEDBACK && question.isBlank()) {
-            throw new IllegalArgumentException("Student feedback needs one question. Choose a question and preview again.");
+            throw new IllegalArgumentException("Student feedback needs one recorded question. Choose a question to review.");
         }
         if (task != AiTask.STUDENT_FEEDBACK && !question.isBlank()) {
             throw new IllegalArgumentException("A question filter is only valid for student feedback.");

@@ -8,8 +8,6 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import static ui.javelit.ScoreTable.escapeHtml;
@@ -29,7 +27,7 @@ public final class AiReportView {
 
     public static String label(AiReport report) {
         return DATE.format(report.generatedAt()) + " · " + report.task().label()
-                + (report.question().isBlank() ? "" : " · " + report.question() + " only") + " · " + report.model();
+                + (report.question().isBlank() ? "" : " · " + report.question() + " only") + " · AI model: " + report.model();
     }
 
     public static String historyLabel(Path file) {
@@ -110,23 +108,5 @@ public final class AiReportView {
         html.append("<strong>").append(heading).append("</strong>")
                 .append("<p style='white-space:pre-wrap;margin:6px 0 14px'>")
                 .append(escapeHtml(text)).append("</p>");
-    }
-
-    /** The fixed limitations match the original text export for each report version. */
-    public static List<String> limitations(AiReport report) {
-        if (AiReport.usesSourceReview(report.promptVersion())) { return report.limitations(); }
-        List<String> limitations = new ArrayList<>();
-        limitations.add("No student source code or full process logs were supplied.");
-        if (AiReport.usesJavaObservations(report.promptVersion())) {
-            limitations.add("AI suggestions may be mistaken; evidence references do not validate a diagnosis or requirement.");
-            limitations.add("Samples are limited examples. Missing samples do not mean a program produced no output.");
-            limitations.add("Counts across tests or diagnostic codes cannot identify the same students or establish causes.");
-            limitations.add("Suggested checks and tests have not been executed and do not prove correctness.");
-        } else {
-            limitations.add("Evidence references are validated identifiers, not a guarantee of factual accuracy.");
-            limitations.add("Suggested tests have not been executed and do not prove coverage or correctness.");
-            limitations.addAll(report.limitations());
-        }
-        return List.copyOf(limitations);
     }
 }

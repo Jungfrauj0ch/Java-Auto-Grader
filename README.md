@@ -43,7 +43,7 @@ A run's results have four tabs:
 | **Performance dashboard** | Summary cards and class-level charts for the run (see below)                                                                                                                       |
 | **Score Report**          | The marks table with flags coloured by severity and a class summary, the `scores.csv` and `issues-report.csv` downloads, the optional course scoresheet export and the backend log |
 | **Code similarity**       | Pairs of students whose code reached the similarity threshold, with a side-by-side HTML report                                                                                     |
-| **AI review**             | Optional AI feedback for one student, a class review or extra test ideas; see [docs/AI_ASSISTANCE.md]                                                                              |
+| **AI review**             | AI feedback for one selected student question or a class review; see [docs/AI_ASSISTANCE.md]                                                                              |
 
 ### Performance dashboard
 
