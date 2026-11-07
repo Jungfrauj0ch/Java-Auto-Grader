@@ -27,6 +27,8 @@ Use one laptop and one browser. Keep a previously completed run ready as a clear
 | --- | --- | --- |
 | User interaction | `app/frontend/App.java` | Remembers the selected uploads/run and renders results. It does not decide marks. |
 | Frontend process handling | `ui.javelit.BackendRunner` | Starts the compiled backend, waits for grading without an arbitrary batch deadline, and shows a bounded log preview while retaining the complete log. |
+| Upload preparation | `ui.javelit.UploadPreparer` | Inspects nested ZIP files through the ZIP filesystem, validates upload paths and prepares one run's inputs. |
+| Report configuration | `ui.javelit.ReportSettings` | Holds validated preview, upload and download limits loaded from the external properties file. |
 | Report discovery and previews | `ui.javelit.ReportFiles` | Finds the saved reports, prepares bounded previews, and omits legacy section columns without rewriting the original files. |
 | Report downloads | `ui.javelit.ReportDownloads` | Streams complete CSV files through the existing local download server; preview limits do not truncate downloads. |
 | Main controller | `grader.GradingPipeline` | Orders preparation, arrangement, execution, grading and saving. |
@@ -51,7 +53,7 @@ Encapsulation: execution details belong to the executor, marking rules to the en
 
 The Javelit layout remains in `App.java`: the upload columns, grading action, saved-run selector, scores overview, optional template export, similarity display and AI controls. The teammate can continue changing the layout and rendering methods there, while backend helpers handle grading, saved files and process execution.
 
-Keep process launching in `BackendRunner`, report discovery/preview rules in `ReportFiles`, and local download serving in `ReportDownloads`. The relevant App fields are `BACKEND` and `DOWNLOADS`; `generatedCsvReports` delegates to `ReportFiles.list`. Use a report's `available()` to decide whether it can be downloaded and `previewAvailable()` to decide whether it can be displayed. A large report can be available for download even when its preview is omitted.
+Keep process launching in `BackendRunner`, upload inspection and file preparation in `UploadPreparer`, report preview rules in `ReportFiles`, and local download serving in `ReportDownloads`. The relevant App fields are `BACKEND` and `DOWNLOADS`; the report helpers receive the configured limits from `FrontendSettings.reports()`. Use a report's `available()` to decide whether it can be downloaded and `previewAvailable()` to decide whether it can be displayed. A large report can be available for download even when its preview is omitted.
 
 Start with `run.bat` or `run.sh`. These compile the backend/helpers and supply Javelit's additional classpath through `-cp`, plus `-Dautograder.classes` for subprocesses. Running the Java source directly without that classpath will not find the extracted helpers. The launchers use `app/backend/classes` in the working repository and `classes` in the release layout. Restart through the launcher after editing helper source so the compiled helper classes are refreshed. Each backend task runs as its own job through `BackendRunner`: `grader.UploadedGradingJob` for grading, `plagiarism.PlagiarismJob` for similarity, `ai.AiReviewJob` for AI review and `report.scoresheet.ScoresheetJob` for the optional template export. The command-line interface and the separate web dashboard were removed so that this app is the only interface.
 

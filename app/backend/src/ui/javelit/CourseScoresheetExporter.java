@@ -1,6 +1,7 @@
 package ui.javelit;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
@@ -12,25 +13,33 @@ public final class CourseScoresheetExporter {
     private final BackendRunner backend;
     private final Path scratchDirectory;
     private final long timeoutSeconds;
+    private final ReportSettings settings;
 
-    public CourseScoresheetExporter(BackendRunner backend, Path scratchDirectory, long timeoutSeconds) {
+    public CourseScoresheetExporter(BackendRunner backend, Path scratchDirectory, long timeoutSeconds,
+            ReportSettings settings) {
         this.backend = backend;
         this.scratchDirectory = scratchDirectory;
         this.timeoutSeconds = timeoutSeconds;
+        this.settings = Objects.requireNonNull(settings);
     }
 
     /**
-     * Checks the file type, content and fixed preview-size boundary before export.
+     * Checks the file type, content and upload-size boundary before export.
      */
-    public static void validateScoresheetTemplate(String filename, byte[] templateBytes) throws IOException {
+    public static void validateScoresheetTemplate(String filename, byte[] templateBytes, int maxUploadBytes)
+            throws IOException {
+        if (maxUploadBytes <= 0) {
+            throw new IllegalArgumentException("Scoresheet upload limit must be positive.");
+        }
         if (filename == null || !filename.toLowerCase(Locale.ROOT).endsWith(".csv")) {
             throw new IOException("The template must be a .csv file.");
         }
         if (templateBytes == null || templateBytes.length == 0) {
             throw new IOException("The template is empty.");
         }
-        if (templateBytes.length > ReportFiles.PREVIEW_BYTES) {
-            throw new IOException("The template exceeds the 2 MiB upload limit.");
+        if (templateBytes.length > maxUploadBytes) {
+            throw new IOException("The template exceeds the " + ReportFiles.sizeLabel(maxUploadBytes)
+                    + " upload limit.");
         }
     }
 
@@ -64,7 +73,7 @@ public final class CourseScoresheetExporter {
      */
     public CourseScoresheet exportCourseScoresheet(Path savedRun, String filename, byte[] templateBytes)
             throws IOException, InterruptedException {
-        validateScoresheetTemplate(filename, templateBytes);
+        validateScoresheetTemplate(filename, templateBytes, settings.maxUploadBytes());
         byte[] snapshot = templateBytes.clone();
         Path scratch = Files.createTempDirectory(
                 Files.createDirectories(scratchDirectory), "export-");
@@ -76,7 +85,8 @@ public final class CourseScoresheetExporter {
             Files.write(template, snapshot);
             String log = backend.job("report.scoresheet.ScoresheetJob",
                     scoresheetArguments(savedRun, template, destination), logFile, timeoutSeconds);
-            return new CourseScoresheet(ReportFiles.readBounded(destination), log);
+            // An on-screen preview limit must not prevent a complete scoresheet download.
+            return new CourseScoresheet(Files.readString(destination, StandardCharsets.UTF_8), log);
         } catch (IOException | InterruptedException | RuntimeException | Error e) {
             failure = e;
             throw e;

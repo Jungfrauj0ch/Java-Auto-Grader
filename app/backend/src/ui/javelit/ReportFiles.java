@@ -1,19 +1,23 @@
 package ui.javelit;
 
-import csv.CsvCodec;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 
+import csv.CsvCodec;
+
 /**
  * Saved scores and bounded text previews. Downloads always use the
  * complete file.
- * legacy section removal preserves raw CSV values and
+ * Legacy section removal preserves raw CSV values and
  * source files.
  */
 public final class ReportFiles {
-    public static final int PREVIEW_BYTES = 2 * 1024 * 1024;
+    private static final int BYTES_PER_KIBIBYTE = 1024;
+    private static final int BYTES_PER_MEBIBYTE = BYTES_PER_KIBIBYTE * BYTES_PER_KIBIBYTE;
+    private static final int TEXT_BUFFER_CHARACTERS = 4096;
+
     private ReportFiles() {
     }
 
@@ -32,7 +36,8 @@ public final class ReportFiles {
     }
 
     /** Describes the scores report, including an unavailable file or a bounded preview. */
-    public static Report scores(Path run) {
+    public static Report scores(Path run, int previewBytes) {
+        requirePreviewLimit(previewBytes);
         Path file = run.resolve("scores.csv").toAbsolutePath().normalize();
         try {
             requireFile(file);
@@ -41,7 +46,7 @@ public final class ReportFiles {
                 // Validate legacy CSV before offering a projected download.
                 copyScores(file, OutputStream.nullOutputStream());
             }
-            boolean exceedsPreviewLimit = Files.size(file) > PREVIEW_BYTES;
+            boolean exceedsPreviewLimit = Files.size(file) > previewBytes;
             String preview = "";
             if (!exceedsPreviewLimit) {
                 if (omitSections) {
@@ -49,11 +54,12 @@ public final class ReportFiles {
                     copyScores(file, bytes);
                     preview = bytes.toString(StandardCharsets.UTF_8);
                 } else {
-                    preview = readBounded(file);
+                    preview = readBounded(file, previewBytes);
                 }
             }
             String previewNotice = exceedsPreviewLimit
-                    ? "Preview exceeds 2 MiB. Download the complete report to view all rows." : "";
+                    ? "Preview exceeds " + sizeLabel(previewBytes)
+                            + ". Download the complete report to view all rows." : "";
             return new Report("scores.csv", file, preview, "", previewNotice, omitSections);
         } catch (IOException | IllegalArgumentException e) {
             String message = Files.notExists(file)
@@ -66,15 +72,44 @@ public final class ReportFiles {
     /**
      * Reads a complete bounded preview; oversized files must be downloaded instead.
      */
-    public static String readBounded(Path file) throws IOException {
+    public static String readBounded(Path file, int previewBytes) throws IOException {
+        requirePreviewLimit(previewBytes);
         requireFile(file);
-        try (InputStream input = Files.newInputStream(file)) {
-            byte[] bytes = input.readNBytes(PREVIEW_BYTES + 1);
-            if (bytes.length > PREVIEW_BYTES) {
-                throw new IOException("File exceeds the 2 MiB display limit: " + file.getFileName());
+        String limitMessage = "File exceeds the " + sizeLabel(previewBytes)
+                + " display limit: " + file.getFileName();
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            StringBuilder text = new StringBuilder();
+            char[] buffer = new char[TEXT_BUFFER_CHARACTERS];
+            int count;
+            while ((count = reader.read(buffer, 0, Math.min(buffer.length, previewBytes + 1 - text.length()))) > 0) {
+                text.append(buffer, 0, count);
+                if (text.length() > previewBytes) {
+                    throw new IOException(limitMessage);
+                }
             }
-            return new String(bytes, StandardCharsets.UTF_8);
+            String preview = text.toString();
+            if (preview.getBytes(StandardCharsets.UTF_8).length > previewBytes) {
+                throw new IOException(limitMessage);
+            }
+            return preview;
         }
+    }
+
+    private static void requirePreviewLimit(int previewBytes) {
+        if (previewBytes <= 0 || previewBytes == Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Report preview limit must be positive and below Integer.MAX_VALUE.");
+        }
+    }
+
+    /** Describes the exact configured limit without rounding it down. */
+    public static String sizeLabel(int bytes) {
+        if (bytes >= BYTES_PER_MEBIBYTE && bytes % BYTES_PER_MEBIBYTE == 0) {
+            return bytes / BYTES_PER_MEBIBYTE + " MiB";
+        }
+        if (bytes >= BYTES_PER_KIBIBYTE && bytes % BYTES_PER_KIBIBYTE == 0) {
+            return bytes / BYTES_PER_KIBIBYTE + " KiB";
+        }
+        return bytes + " bytes";
     }
 
     /**

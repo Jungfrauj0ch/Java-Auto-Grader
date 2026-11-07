@@ -14,6 +14,7 @@ public final class BackendRunner {
     public static final String PROGRESS_PROPERTY = "autograder.progress";
     private static final long PROGRESS_POLL_MILLIS = 500;
     private static final long CLEANUP_SECONDS = 5;
+    private static final long CLEANUP_POLL_MILLIS = 10;
 
     private final Path root;
     private final Path classes;
@@ -191,8 +192,9 @@ public final class BackendRunner {
                             + CLEANUP_SECONDS + " seconds."));
                     break;
                 }
-                try { Thread.sleep(10); }
-                catch (InterruptedException error) {
+                try {
+                    Thread.sleep(CLEANUP_POLL_MILLIS);
+                } catch (InterruptedException error) {
                     interrupted = true;
                     failure.addSuppressed(error);
                 }

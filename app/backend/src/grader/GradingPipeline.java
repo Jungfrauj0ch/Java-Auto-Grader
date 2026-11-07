@@ -11,14 +11,15 @@ import execution.*;
 import marking.*;
 import model.*;
 import report.ArrangementReport;
-import validation.ArrangementPipeline;
 import report.diagnostics.RunDiagnostics;
+import validation.ArrangementPipeline;
 
 /**
  * Prepares inputs, arranges submissions, runs testers, calculates marks and
  * saves the batch.
  */
 public final class GradingPipeline {
+    private static final long COMPLETION_POLL_MILLIS = 100;
 
     private final AppConfig config;
     private final GraderSettings settings;
@@ -140,7 +141,7 @@ public final class GradingPipeline {
             List<StudentResult> results = new ArrayList<>();
             while (results.size() < submissions.size()) {
                 listener.checkCancelled();
-                Future<StudentResult> next = completed.poll(100, TimeUnit.MILLISECONDS);
+                Future<StudentResult> next = completed.poll(COMPLETION_POLL_MILLIS, TimeUnit.MILLISECONDS);
                 if (next != null) {
                     StudentResult result = next.get();
                     results.add(result);

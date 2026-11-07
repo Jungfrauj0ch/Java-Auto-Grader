@@ -1,21 +1,20 @@
 //DEPS io.javelit:javelit:0.86.0
 
-import ai.AiReport;
-import ai.AiTask;
-import analytics.Statistics;
-import compile.TesterFiles;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.javelit.components.layout.ColumnsComponent;
-import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
-import io.javelit.core.*;
-import io.javelit.datastructure.TypedMap;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.LocalDateTime;
 import java.time.format.*;
 import java.util.*;
-import java.util.zip.*;
+
+import ai.AiReport;
+import ai.AiTask;
+import analytics.Statistics;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.javelit.components.layout.ColumnsComponent;
+import io.javelit.components.media.FileUploaderComponent.MultipleFiles;
+import io.javelit.core.*;
+import io.javelit.datastructure.TypedMap;
 import marking.*;
 import report.ArrangementReport;
 import ui.javelit.*;
@@ -40,8 +39,8 @@ public final class App {
     private static final Path OUTPUT = SETTINGS.runsDirectory();
     private static final BackendRunner BACKEND = new BackendRunner(ROOT, CLASSES, CONFIG);
     private static final CourseScoresheetExporter SCORESHEETS = new CourseScoresheetExporter(
-            BACKEND, SETTINGS.scoresheetDirectory(), SETTINGS.commandTimeoutSeconds());
-    private static final ReportDownloads DOWNLOADS = new ReportDownloads();
+            BACKEND, SETTINGS.scoresheetDirectory(), SETTINGS.commandTimeoutSeconds(), SETTINGS.reports());
+    private static final ReportDownloads DOWNLOADS = new ReportDownloads(SETTINGS.reports());
     private static final String AI_SAVED_REPORT_ERROR = "The AI report was saved, but could not be opened.";
 
     private App() {
@@ -386,7 +385,8 @@ public final class App {
 
     private static JtUploadedFile scoresheetTemplateUpload(JtContainer container) {
         TypedMap state = Jt.sessionState();
-        Jt.text("Upload a course scoresheet CSV (max 2 MiB) to fill").use(container);
+        String uploadLimit = ReportFiles.sizeLabel(SETTINGS.reports().maxUploadBytes());
+        Jt.text("Upload a course scoresheet CSV (max " + uploadLimit + ") to fill").use(container);
         var format = Jt.expander("Required course scoresheet format").key("scoresheet-format").use(container);
         Jt.text("Keep these column names in this order. Student usernames and maximum marks must match the selected grading run.")
                 .use(format);
@@ -394,7 +394,8 @@ public final class App {
                 .use(format);
         List<JtUploadedFile> uploads = Jt.fileUploader("Course scoresheet template")
                 .type(List.of(".csv")).acceptMultipleFiles(MultipleFiles.FALSE)
-                .help("One CSV file, up to 2 MiB. Use the supplied course format and matching student identifiers.")
+                .help("One CSV file, up to " + uploadLimit
+                        + ". Use the supplied course format and matching student identifiers.")
                 .key("course-template-initial").use(container);
         boolean hasUpload = uploads != null && !uploads.isEmpty();
         // Javelit rebuilds expanders on each rerun. Keep this optional section open
@@ -414,7 +415,7 @@ public final class App {
                 throw new IOException("Choose exactly one course scoresheet CSV.");
             }
             JtUploadedFile template = uploads.get(0);
-            validateScoresheetTemplate(template.filename(), template.content());
+            validateScoresheetTemplate(template.filename(), template.content(), SETTINGS.reports().maxUploadBytes());
             return template;
         } catch (IOException e) {
             clearScoresheetState(state);
@@ -474,35 +475,14 @@ public final class App {
         Path resultsDir = null;
         String log = "";
         try {
-            if (submissions.isEmpty() || testers.isEmpty()) {
-                throw new IOException("Choose both submission files and tester files before grading.");
-            }
-            if (!containsTesterSource(testers)) {
-                throw new IOException(
-                        "No tester source files were found. Choose a ZIP or folder containing your tester Java files.");
-            }
             progress.accept("Preparing the uploaded files...");
-            Path run = Files.createTempDirectory(
-                    Files.createDirectories(OUTPUT),
-                    "run-");
-
-            Path submissionDir = Files.createDirectories(run.resolve("submissions"));
-            Path testerDir = Files.createDirectories(run.resolve("testers"));
-
-            saveFiles(submissions, submissionDir);
-            saveFiles(testers, testerDir);
-            Path submissionInput = isSingleArchive(submissions) && containsSubmissionZips(submissions.get(0).content())
-                    ? submissionDir.resolve(submissions.get(0).filename().replace('\\', '/')).normalize()
-                    : submissionDir;
-            // Passing the ZIP itself lets the backend validate and extract its question
-            // folders.
-            Path testerInput = isSingleArchive(testers)
-                    ? testerDir.resolve(testers.get(0).filename().replace('\\', '/')).normalize()
-                    : testerDir;
+            UploadPreparer.PreparedUploads uploaded = UploadPreparer.prepare(
+                    uploads(submissions), uploads(testers), OUTPUT);
+            Path run = uploaded.workspace();
 
             progress.accept("Starting the grader...");
             resultsDir = run.resolve("results");
-            log = BACKEND.grade(submissionInput, testerInput, resultsDir, run.resolve("backend.log"),
+            log = BACKEND.grade(uploaded.submissions(), uploaded.testers(), resultsDir, run.resolve("backend.log"),
                     line -> reportBackendProgress(line, progress));
 
             Path scores = findScores(resultsDir);
@@ -577,52 +557,11 @@ public final class App {
     }
 
     static boolean containsTesterSource(List<JtUploadedFile> testers) {
-        return testers.stream().anyMatch(tester -> containsTesterSource(tester.filename(), tester.content(), 0));
+        return UploadPreparer.containsTesterSource(uploads(testers));
     }
 
-    private static boolean containsTesterSource(String filename, byte[] content, int depth) {
-        if (filename == null)
-            return false;
-        if (filename.endsWith(".java")) {
-            return TesterFiles.isTester(filename, new String(content, StandardCharsets.UTF_8));
-        }
-        if (filename.toLowerCase(Locale.ROOT).endsWith(".zip") && depth < 8) {
-            try (var zip = new ZipInputStream(new ByteArrayInputStream(content))) {
-                for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
-                    String name = entry.getName().replace('\\', '/');
-                    if (!entry.isDirectory() && !name.startsWith("__MACOSX/")
-                            && (name.endsWith(".java") || name.toLowerCase(Locale.ROOT).endsWith(".zip"))
-                            && containsTesterSource(name, zip.readAllBytes(), depth + 1)) {
-                        return true;
-                    }
-                }
-            } catch (IOException unreadableArchive) {
-                return false;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isSingleArchive(List<JtUploadedFile> files) {
-        return files.size() == 1 && files.get(0).filename() != null
-                && files.get(0).filename().toLowerCase(Locale.ROOT).endsWith(".zip");
-    }
-
-    private static boolean containsSubmissionZips(byte[] content) {
-        boolean hasZips = false;
-        try (var zip = new ZipInputStream(new ByteArrayInputStream(content))) {
-            for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
-                if (entry.isDirectory() || entry.getName().startsWith("__MACOSX/"))
-                    continue;
-                if (entry.getName().endsWith(".java"))
-                    return false;
-                if (entry.getName().toLowerCase(Locale.ROOT).endsWith(".zip"))
-                    hasZips = true;
-            }
-        } catch (IOException unreadableArchive) {
-            return false;
-        }
-        return hasZips;
+    private static List<UploadPreparer.Upload> uploads(List<JtUploadedFile> files) {
+        return files.stream().map(file -> new UploadPreparer.Upload(file.filename(), file.content())).toList();
     }
 
     private static void showSavedRuns() {
@@ -669,7 +608,8 @@ public final class App {
         } catch (DateTimeParseException notATimestamp) {
             // keep the folder name
         }
-        int students = ScoreTable.studentNames(ReportFiles.scores(folder).content()).size();
+        Report scores = ReportFiles.scores(folder, SETTINGS.reports().previewBytes());
+        int students = ScoreTable.studentNames(scores.content()).size();
         return students > 0 ? label + " · " + students + " students" : label;
     }
 
@@ -678,7 +618,7 @@ public final class App {
      * previewed.
      */
     private static String runSummary(Path folder) {
-        Report scores = ReportFiles.scores(folder);
+        Report scores = ReportFiles.scores(folder, SETTINGS.reports().previewBytes());
         if (!scores.previewAvailable()) {
             return "";
         }
@@ -709,7 +649,7 @@ public final class App {
         GradingRun run = showPerformanceDashboard(folder, tabsKey, tabs.tab(0));
         JtContainer marks = tabs.tab(1);
         try {
-            Report scores = ReportFiles.scores(folder);
+            Report scores = ReportFiles.scores(folder, SETTINGS.reports().previewBytes());
             TypedMap state = Jt.sessionState();
             if (scores.previewAvailable()) {
                 Jt.subheader("Marks overview").use(marks);
@@ -861,8 +801,9 @@ public final class App {
         }
         Jt.subheader("Plagiarism Check").use(parent);
         try {
-            Path report = Path.of(ReportFiles.readBounded(marker).trim());
-            var flagged = flaggedPairsTable(ReportFiles.readBounded(report.resolve("pairs.csv")));
+            Path report = Path.of(ReportFiles.readBounded(marker, SETTINGS.reports().previewBytes()).trim());
+            String pairs = ReportFiles.readBounded(report.resolve("pairs.csv"), SETTINGS.reports().previewBytes());
+            var flagged = flaggedPairsTable(pairs);
             if (flagged.rowCount() == 0) {
                 Jt.info("No pair reached the configured similarity threshold. This does not establish originality.")
                         .use(parent);
@@ -904,8 +845,9 @@ public final class App {
             return OptionalInt.empty();
         }
         try {
-            Path report = Path.of(ReportFiles.readBounded(marker).trim());
-            return OptionalInt.of(flaggedPairsTable(ReportFiles.readBounded(report.resolve("pairs.csv"))).rowCount());
+            Path report = Path.of(ReportFiles.readBounded(marker, SETTINGS.reports().previewBytes()).trim());
+            String pairs = ReportFiles.readBounded(report.resolve("pairs.csv"), SETTINGS.reports().previewBytes());
+            return OptionalInt.of(flaggedPairsTable(pairs).rowCount());
         } catch (IOException | IllegalArgumentException e) {
             return OptionalInt.empty();
         }
@@ -1336,32 +1278,6 @@ public final class App {
     static String lineValue(String text, String prefix) {
         return text.lines().filter(line -> line.startsWith(prefix)).reduce((first, last) -> last)
                 .map(line -> line.substring(prefix.length()).trim()).orElse("");
-    }
-
-    private static void saveFiles(List<JtUploadedFile> uploads, Path directory)
-            throws IOException {
-        Path target = directory.toAbsolutePath().normalize();
-
-        for (JtUploadedFile upload : uploads) {
-            if (Thread.currentThread().isInterrupted()) {
-                throw new java.io.InterruptedIOException("File preparation was cancelled.");
-            }
-            String name = upload.filename();
-            if (name == null || name.isBlank()) {
-                throw new IOException("An uploaded file has no filename.");
-            }
-
-            Path output = target.resolve(name.replace('\\', '/')).normalize();
-            if (!output.startsWith(target) || output.equals(target)) {
-                throw new IOException("Invalid upload path: " + name);
-            }
-            if (Files.exists(output)) {
-                throw new IOException("Duplicate upload: " + name);
-            }
-
-            Files.createDirectories(output.getParent());
-            Files.write(output, upload.content());
-        }
     }
 
     /**

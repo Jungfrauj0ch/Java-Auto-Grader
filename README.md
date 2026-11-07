@@ -70,16 +70,16 @@ account name and emails use the configured `email.domain`. `OrgDefinedId` is a s
 application-generated UUID, not a school-issued ID. No student sections are assumed: the
 supplied project materials contain none.
 
-Downloads stream the saved file from disk; on-screen previews stop at 2 MiB and larger reports
+Downloads serve the saved file from disk; on-screen previews stop at 2 MiB by default and larger reports
 show a download notice instead. A legacy `section` column is left out of downloads, while the
-saved file stays untouched. Download links expire after 30 minutes and can be refreshed. The
+saved file stays untouched. Download links expire after 30 minutes by default and can be refreshed. The
 **Backend output** preview hides workspace and saved-file location notices; the full log stays
 unchanged on disk.
 
 ### Optional course scoresheet export
 
 Open **Optional: export using an existing course scoresheet** in **Score Report** (or on
-**Run grading** before the first batch), upload the course template (one CSV, up to 2 MiB), then
+**Run grading** before the first batch), upload the course template (one CSV, up to 2 MiB by default), then
 click **Fill course scoresheet for selected run**. A template uploaded before grading is filled
 automatically when the batch finishes. Filling a template never runs student code again; the
 template and the saved marks stay unchanged. See [Course scoresheet export](#course-scoresheet-export)
@@ -135,6 +135,7 @@ reloads them with the page.
 
 - `BackendRunner`: start a backend job, follow its progress, stop it on cancellation and preview its log.
 - `GradingTask`: run a batch in the background so the page can show progress and cancel it.
+- `UploadPreparer`: inspect ZIPs through Java's ZIP filesystem and prepare uploaded files for the backend.
 - `AiReportView`: reopen and check a saved AI report for display.
 - `ReportFiles`: read the saved scores report and prepare bounded previews.
 - `ReportDownloads`: serve complete CSV files and similarity reports through local download links.
@@ -142,6 +143,7 @@ reloads them with the page.
 - `ScoreTable`: interpret score CSV schemas and render escaped marks tables.
 - `CourseScoresheetExporter`: validate an uploaded template, run the export job and clean up.
 - `FrontendSettings`: load the frontend's `ui.*` options from the shared properties file.
+- `ReportSettings`: validate report preview, scoresheet upload and download-link limits separately.
 
 ## Grading rules
 
@@ -214,6 +216,12 @@ analytics.pass.percent=50
 ui.runs.dir=output/ui-runs
 ui.plagiarism.enabled=true
 ui.command.timeout.seconds=30
+# Report previews and template uploads have separate byte limits
+ui.report.preview.bytes=2097152
+ui.scoresheet.max.upload.bytes=2097152
+# Download-link lifetime and capacity per category
+ui.download.lifetime.seconds=1800
+ui.download.max.links=64
 ```
 
 The `ai.*` keys configure the optional AI review (Groq; the key is read from `GROQ_API_KEY`)

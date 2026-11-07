@@ -1,22 +1,36 @@
 package ai;
 
-import java.time.Instant;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.*;
 
 /** Validated advisory response and local provenance; it has no grade-mutating operations. */
 public record AiReport(AiTask task, String runId, String student, String model, String provider, Instant generatedAt,
                        String inputHash, String summary, List<Finding> findings, List<String> limitations,
                        String promptVersion, String observedFacts, List<Rating> ratings, String question) {
+    private static final int MAX_SUMMARY_CHARACTERS = 4000;
+    private static final int MAX_LEGACY_FINDINGS = 12;
+    private static final int MAX_FINDINGS = 4;
+    private static final int MAX_LIMITATIONS = 12;
+    private static final int MAX_EVIDENCE_REFERENCES = 12;
+    private static final int MAX_TITLE_CHARACTERS = 160;
+    private static final int MAX_ADVICE_CHARACTERS = 2000;
+    private static final int MAX_REASON_CHARACTERS = 1000;
+    private static final int MAX_LIMITATION_CHARACTERS = 1000;
+    private static final int MAX_HISTORICAL_RATING = 5;
     private static final List<String> RATING_CATEGORIES = List.of("code_quality", "problem_solving", "java_usage");
 
     public record Finding(String title, String explanation, String nextStep, String priority, List<String> evidenceIds) {
-        public Finding { evidenceIds = List.copyOf(evidenceIds); }
+        public Finding {
+            evidenceIds = List.copyOf(evidenceIds);
+        }
     }
 
     /** Historical v7-v10 opinion; kept only so saved reports reopen without changing their contents. */
     public record Rating(String category, int score, String reason, List<String> evidenceIds, String observations) {
-        public Rating { evidenceIds = List.copyOf(evidenceIds); }
+        public Rating {
+            evidenceIds = List.copyOf(evidenceIds);
+        }
         public String categoryLabel() {
             return switch (category) {
                 case "code_quality" -> "Code quality";
@@ -68,23 +82,32 @@ public record AiReport(AiTask task, String runId, String student, String model, 
         }
         // v1-v4 saved reports retain their original response and rendering format.
         keys(data, Set.of("summary", "findings", "limitations"));
-        String summary = text(data.get("summary"), 4000);
+        String summary = text(data.get("summary"), MAX_SUMMARY_CHARACTERS);
         List<?> rows = Json.array(data.get("findings"));
-        if (rows.size() > 12) { throw invalid(); }
+        if (rows.size() > MAX_LEGACY_FINDINGS) {
+            throw invalid();
+        }
         List<Finding> findings = new ArrayList<>();
         for (Object row : rows) {
             Map<String, Object> item = Json.object(row);
             keys(item, Set.of("title", "explanation", "next_step", "priority", "evidence_ids"));
             String priority = Json.string(item.get("priority"));
-            if (!Set.of("low", "medium", "high").contains(priority)) { throw invalid(); }
+            if (!Set.of("low", "medium", "high").contains(priority)) {
+                throw invalid();
+            }
             List<String> ids = references(item.get("evidence_ids"), request);
-            findings.add(new Finding(text(item.get("title"), 160), text(item.get("explanation"), 2000),
-                    text(item.get("next_step"), 2000), priority, ids));
+            findings.add(new Finding(text(item.get("title"), MAX_TITLE_CHARACTERS),
+                    text(item.get("explanation"), MAX_ADVICE_CHARACTERS),
+                    text(item.get("next_step"), MAX_ADVICE_CHARACTERS), priority, ids));
         }
         List<?> warnings = Json.array(data.get("limitations"));
-        if (warnings.size() > 12) { throw invalid(); }
+        if (warnings.size() > MAX_LIMITATIONS) {
+            throw invalid();
+        }
         List<String> limitations = new ArrayList<>();
-        for (Object warning : warnings) { limitations.add(text(warning, 1000)); }
+        for (Object warning : warnings) {
+            limitations.add(text(warning, MAX_LIMITATION_CHARACTERS));
+        }
         return new AiReport(request.task(), request.runId(), request.student(), model, provider, Instant.now(),
                 request.inputHash(), summary, findings, limitations, request.promptVersion(),
                 AiRequest.LEGACY_PROMPT_VERSION.equals(request.promptVersion()) ? "" : AiFacts.summary(request));
@@ -102,7 +125,7 @@ public record AiReport(AiTask task, String runId, String student, String model, 
         if (!(data.get("findings") instanceof List<?> rows)) {
             throw new ValidationException("The findings field must be a list.");
         }
-        if (rows.size() > 4) {
+        if (rows.size() > MAX_FINDINGS) {
             throw new ValidationException("The report contains more than four suggestions.");
         }
         boolean focusedFeedback = ("grading-assistant-v6".equals(request.promptVersion())
@@ -119,10 +142,12 @@ public record AiReport(AiTask task, String runId, String student, String model, 
                 throw new ValidationException("Each suggestion must contain only next_step and evidence_ids.");
             }
             List<String> ids = references(item.get("evidence_ids"), request);
-            String nextStep = text(item.get("next_step"), 2000);
+            String nextStep = text(item.get("next_step"), MAX_ADVICE_CHARACTERS);
             // Keep useful feedback if another finding only rechecks passing work or routine notices.
             // Test ideas may still use successful cases to suggest additional coverage.
-            if (focusedFeedback && ids.stream().noneMatch(reviewIds::contains)) { continue; }
+            if (focusedFeedback && ids.stream().noneMatch(reviewIds::contains)) {
+                continue;
+            }
             // Only the proposed check comes from the model. Java supplies every observation.
             findings.add(new Finding(descriptiveStudent ? "Code feedback" : "Suggested check", AiFacts.observations(request, ids),
                     nextStep, "", ids));
@@ -155,7 +180,7 @@ public record AiReport(AiTask task, String runId, String student, String model, 
         if (references.isEmpty() && !allowEmpty) {
             throw new ValidationException("Each suggestion must cite at least one evidence record.");
         }
-        if (references.size() > 12) {
+        if (references.size() > MAX_EVIDENCE_REFERENCES) {
             throw new ValidationException("A suggestion cites more than twelve evidence records.");
         }
         List<String> ids = new ArrayList<>();
@@ -175,7 +200,9 @@ public record AiReport(AiTask task, String runId, String student, String model, 
     }
 
     private static List<Rating> parseRatings(Object value, AiRequest request) {
-        if (!(value instanceof Map<?, ?>)) { throw new ValidationException("Ratings must be an object."); }
+        if (!(value instanceof Map<?, ?>)) {
+            throw new ValidationException("Ratings must be an object.");
+        }
         Map<String, Object> data = Json.object(value);
         if (!data.keySet().equals(Set.copyOf(RATING_CATEGORIES))) {
             throw new ValidationException("Ratings must contain code_quality, problem_solving and java_usage.");
@@ -191,7 +218,7 @@ public record AiReport(AiTask task, String runId, String student, String model, 
                 throw new ValidationException("Each rating must contain only score, reason and evidence_ids.");
             }
             int score = ratingScore(item.get("score"));
-            String reason = text(item.get("reason"), 1000);
+            String reason = text(item.get("reason"), MAX_REASON_CHARACTERS);
             List<String> ids = references(item.get("evidence_ids"), request, true);
             if (score > 0 && ids.stream().noneMatch(sourceIds::contains)) {
                 throw new ValidationException("A numeric rating must cite submitted source code.");
@@ -212,7 +239,9 @@ public record AiReport(AiTask task, String runId, String student, String model, 
         }
         try {
             int score = number.intValueExact();
-            if (score >= 0 && score <= 5) { return score; }
+            if (score >= 0 && score <= MAX_HISTORICAL_RATING) {
+                return score;
+            }
         } catch (ArithmeticException invalidScore) {
             // Fractions and oversized numbers are not ratings.
         }
@@ -359,15 +388,21 @@ public record AiReport(AiTask task, String runId, String student, String model, 
         if (!(value instanceof String text)) {
             throw new ValidationException("Report text must be a string.");
         }
-        if (text.isBlank()) { throw new ValidationException("Report text must not be blank."); }
+        if (text.isBlank()) {
+            throw new ValidationException("Report text must not be blank.");
+        }
         if (text.length() > maximum) {
             throw new ValidationException("Report text exceeds the " + maximum + "-character limit.");
         }
-        if (text.indexOf('\0') >= 0) { throw new ValidationException("Report text contains a null character."); }
+        if (text.indexOf('\0') >= 0) {
+            throw new ValidationException("Report text contains a null character.");
+        }
         return text;
     }
     private static void keys(Map<String, Object> data, Set<String> expected) {
-        if (!data.keySet().equals(expected)) { throw invalid(); }
+        if (!data.keySet().equals(expected)) {
+            throw invalid();
+        }
     }
     private static IllegalArgumentException invalid() {
         return new IllegalArgumentException("AI response has invalid fields or unsupported evidence references.");
@@ -377,7 +412,9 @@ public record AiReport(AiTask task, String runId, String student, String model, 
     static final class ValidationException extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
 
-        private ValidationException(String reason) { super(reason); }
+        private ValidationException(String reason) {
+            super(reason);
+        }
     }
 
     Map<String, Object> data() {
@@ -431,9 +468,15 @@ public record AiReport(AiTask task, String runId, String student, String model, 
     public String text() {
         StringBuilder text = new StringBuilder("AI ASSISTANCE — INSTRUCTOR REVIEW REQUIRED\n");
         text.append(task.label()).append("\nRun: ").append(runId);
-        if (!student.isBlank()) { text.append("\nStudent: ").append(student); }
-        if (!question.isBlank()) { text.append("\nQuestion: ").append(question).append(" only"); }
-        if (!provider.isBlank()) { text.append("\nProvider: ").append(provider); }
+        if (!student.isBlank()) {
+            text.append("\nStudent: ").append(student);
+        }
+        if (!question.isBlank()) {
+            text.append("\nQuestion: ").append(question).append(" only");
+        }
+        if (!provider.isBlank()) {
+            text.append("\nProvider: ").append(provider);
+        }
         text.append("\nModel: ").append(model).append("\nGenerated: ").append(generatedAt)
                 .append("\nInput hash: ").append(inputHash)
                 .append("\nPrompt version: ").append(promptVersion)

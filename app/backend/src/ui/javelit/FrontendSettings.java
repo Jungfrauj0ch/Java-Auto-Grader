@@ -1,8 +1,9 @@
 package ui.javelit;
 
-import config.AppConfig;
 import java.io.*;
 import java.nio.file.Path;
+
+import config.AppConfig;
 
 /** Runtime options for the Javelit frontend, loaded from the shared properties file. */
 public record FrontendSettings(
@@ -12,7 +13,8 @@ public record FrontendSettings(
         int commandTimeoutSeconds,
         int aiTimeoutSeconds,
         int similarityTimeoutSeconds,
-        boolean checkPlagiarism) {
+        boolean checkPlagiarism,
+        ReportSettings reports) {
 
     /** Reads optional frontend keys; existing configurations retain their previous defaults. */
     public static FrontendSettings load(Path root, Path configuration) {
@@ -30,7 +32,8 @@ public record FrontendSettings(
                     config.positiveInt("ui.command.timeout.seconds", 30),
                     config.positiveInt("ui.ai.timeout.seconds", 200),
                     config.positiveInt("ui.similarity.timeout.seconds", 120),
-                    Boolean.parseBoolean(checkPlagiarism));
+                    Boolean.parseBoolean(checkPlagiarism),
+                    ReportSettings.from(config));
         } catch (IOException e) {
             throw new UncheckedIOException("Could not load frontend configuration: " + configuration, e);
         }

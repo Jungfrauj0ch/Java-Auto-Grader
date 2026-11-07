@@ -1,16 +1,16 @@
 package execution;
 
-import java.util.*;
 import java.io.*;
 import java.nio.file.*;
 import java.time.Duration;
+import java.util.*;
 import java.util.concurrent.CancellationException;
 
-import filesystem.FileTree;
-import compile.TesterFiles;
 import compile.TesterCompiler;
-import model.*;
+import compile.TesterFiles;
+import filesystem.FileTree;
 import marking.TesterInfo;
+import model.*;
 
 /**
  * Adapts the execution module to the grading engine's result contract. Each
@@ -19,6 +19,8 @@ import marking.TesterInfo;
  * javac pulls in only the student classes referenced by that tester.
  */
 public class ProcessTestExecutor implements TestExecutor {
+    private static final int CLEANUP_ATTEMPTS = 3;
+    private static final long CLEANUP_RETRY_MILLIS = 200;
     private final TesterCompiler compiler;
     private final ProcessRunner testRunner;
     private final Duration compileTimeout;
@@ -161,7 +163,7 @@ public class ProcessTestExecutor implements TestExecutor {
     }
 
     private static long elapsed(long startNanos) {
-        return (System.nanoTime() - startNanos) / 1_000_000;
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
     }
 
     private static void deleteQuietly(Path dir) {
@@ -172,12 +174,12 @@ public class ProcessTestExecutor implements TestExecutor {
         // releasing files.
         boolean interrupted = Thread.interrupted();
         try {
-            for (int attempt = 0; attempt < 3 && Files.exists(dir); attempt++) {
+            for (int attempt = 0; attempt < CLEANUP_ATTEMPTS && Files.exists(dir); attempt++) {
                 try {
                     FileTree.deleteRecursively(dir);
                 } catch (IOException e) {
                     try {
-                        Thread.sleep(200);
+                        Thread.sleep(CLEANUP_RETRY_MILLIS);
                     } catch (InterruptedException cancelled) {
                         interrupted = true;
                     }
