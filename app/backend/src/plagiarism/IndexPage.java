@@ -29,8 +29,9 @@ final class IndexPage {
     }
 
     private static String header(SimilarityReport report, LocalDateTime generated) {
-        return format("<header><h1>Code similarity report</h1><p class=\"muted\">%s &middot; %s</p></header>\n",
-                escape(report.source().toAbsolutePath().normalize().toString()), escape(generated.format(SHOWN)));
+        return format("<header><p>%s</p><h1>Code similarity report</h1><p class=\"muted\">%s &middot; %s</p></header>\n",
+                Html.backToGrader(""), escape(report.source().toAbsolutePath().normalize().toString()),
+                escape(generated.format(SHOWN)));
     }
 
     private static String cards(SimilarityReport report) {

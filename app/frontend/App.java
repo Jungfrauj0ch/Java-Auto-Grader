@@ -42,6 +42,12 @@ public final class App {
     private static final CourseScoresheetExporter SCORESHEETS = new CourseScoresheetExporter(
             BACKEND, SETTINGS.scoresheetDirectory(), SETTINGS.commandTimeoutSeconds());
     private static final ReportDownloads DOWNLOADS = new ReportDownloads();
+    /*
+     * The run whose results were shown last, in any session. Going Back from the similarity report
+     * reloads the page as a new session, so Past gradings reopens this run instead of the newest one.
+     */
+    private static final java.util.concurrent.atomic.AtomicReference<String> LAST_SHOWN_RUN =
+            new java.util.concurrent.atomic.AtomicReference<>("");
     private static final String AI_SAVED_REPORT_ERROR = "The AI report was saved, but could not be opened.";
 
     private App() {
@@ -632,12 +638,18 @@ public final class App {
         try {
             TypedMap state = Jt.sessionState();
             String latest = state.getString("latest-run", "");
-            List<String> runs = savedRuns(ROOT, CONFIG, latest);
+            // A new session (e.g. after Back from the similarity report) starts on the run shown last.
+            // It is read once per session, so choosing another run does not reorder the list.
+            if (!state.containsKey("reopen-run")) {
+                state.put("reopen-run", LAST_SHOWN_RUN.get());
+            }
+            String preferred = latest.isBlank() ? state.getString("reopen-run", "") : latest;
+            List<String> runs = savedRuns(ROOT, CONFIG, preferred);
             if (runs.isEmpty()) {
                 Jt.info("No completed runs yet. Open Run grading to grade your first batch.").use();
                 return;
             }
-            String runKey = "saved-run-" + latest;
+            String runKey = "saved-run-" + preferred;
             String selected = statefulSelectbox("Saved grading run", runs, runKey)
                     .formatFunction(App::runLabel).use();
             if (selected == null) {
@@ -692,6 +704,7 @@ public final class App {
     }
 
     private static void showRunResults(Path folder, boolean showSummary) {
+        LAST_SHOWN_RUN.set(folder.toAbsolutePath().normalize().toString());
         // Javelit inserts layout keys into CSS selectors without escaping Windows path
         // separators.
         String tabsKey = "result-tabs-" + UUID.nameUUIDFromBytes(
