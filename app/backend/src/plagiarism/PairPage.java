@@ -58,9 +58,9 @@ final class PairPage {
 
     private static String header(String title, PairMatch pair, double threshold) {
         return format("""
-                <header><p><a href="index.html">&larr; All pairs</a></p><h1>%s</h1>
+                <header><p><a href="index.html">&larr; All pairs</a>%s</p><h1>%s</h1>
                 <p>%s <span class="muted">%d matching block(s), %s overlap</span></p></header>
-                """, escape(title), Html.meter(pair.similarity(), threshold), pair.regions().size(),
+                """, Html.backToGrader(" &middot; "), escape(title), Html.meter(pair.similarity(), threshold), pair.regions().size(),
                 percent(pair.jaccard()));
     }
 

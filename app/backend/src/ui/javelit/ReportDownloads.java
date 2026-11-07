@@ -2,10 +2,13 @@ package ui.javelit;
 
 import java.io.*;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -19,6 +22,11 @@ public final class ReportDownloads implements AutoCloseable {
     private final int maxLinks;
     private final Map<String, Download> downloads = new LinkedHashMap<>();
     private final Map<String, ReportAccess> reports = new LinkedHashMap<>();
+    /* The grader page each report's back link returns to, learnt from the request that opened it. */
+    private final Map<String, String> graderPages = new HashMap<>();
+    /* App's Past gradings page; the report's "Back to grading results" link opens it. */
+    private static final String GRADER_RESULTS_PATH = "/saved-results";
+    private static final Pattern BACK_LINK = Pattern.compile("<span data-back-to-grader>(.*?)<a href=\"#\">(.*?)</a></span>");
     private HttpServer server;
 
     public ReportDownloads(ReportSettings settings) {
@@ -172,8 +180,20 @@ public final class ReportDownloads implements AutoCloseable {
                 return;
             }
             headers(exchange, filename.endsWith(".csv") ? "text/csv" : "text/html");
+            // Only the report's own sorting/filtering script may run (allowed by its hash); see SCRIPT_SOURCE.
             exchange.getResponseHeaders().set("Content-Security-Policy",
-                    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+                    "default-src 'none'; style-src 'unsafe-inline'; script-src " + plagiarism.HtmlReportWriter.SCRIPT_SOURCE
+                            + "; base-uri 'none'; frame-ancestors 'none'");
+            if (filename.endsWith(".html")) {
+                rememberGraderPage(pieces[0], exchange);
+                String graderPage;
+                synchronized (this) { graderPage = graderPages.get(pieces[0]); }
+                byte[] page = withBackLink(Files.readString(file, StandardCharsets.UTF_8), graderPage)
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, page.length);
+                try (OutputStream output = exchange.getResponseBody()) { output.write(page); }
+                return;
+            }
             exchange.sendResponseHeaders(200, Files.size(file));
             try (OutputStream output = exchange.getResponseBody()) {
                 Files.copy(file, output);
@@ -181,6 +201,37 @@ public final class ReportDownloads implements AutoCloseable {
         } finally {
             exchange.close();
         }
+    }
+
+    /*
+     * Browsers send the grader's address (origin only, as it is another port) when the report link is
+     * followed. Only a local grader on another port is accepted, so the link never leads to another site;
+     * requests between report pages carry this server's own address and are ignored.
+     */
+    private synchronized void rememberGraderPage(String token, HttpExchange exchange) {
+        String referer = exchange.getRequestHeaders().getFirst("Referer");
+        if (referer == null || server == null) { return; }
+        try {
+            URI from = URI.create(referer);
+            String host = from.getHost();
+            boolean local = "localhost".equals(host) || "127.0.0.1".equals(host) || "[::1]".equals(host);
+            boolean web = "http".equals(from.getScheme()) || "https".equals(from.getScheme());
+            if (local && web && from.getPort() > 0 && from.getPort() != server.getAddress().getPort()) {
+                graderPages.put(token, from.getScheme() + "://" + host + ":" + from.getPort() + GRADER_RESULTS_PATH);
+            }
+        } catch (IllegalArgumentException malformed) {
+            // no usable address; the page is served without the back link
+        }
+    }
+
+    /* Points the report's back link at graderPage, or removes the link when that is unknown. */
+    static String withBackLink(String page, String graderPage) {
+        Matcher link = BACK_LINK.matcher(page);
+        if (graderPage == null) {
+            return link.replaceAll("");
+        }
+        return link.replaceAll(Matcher.quoteReplacement("<span data-back-to-grader>") + "$1"
+                + Matcher.quoteReplacement("<a href=\"" + graderPage + "\">") + "$2</a></span>");
     }
 
     private static void headers(HttpExchange exchange, String type) {
@@ -193,6 +244,7 @@ public final class ReportDownloads implements AutoCloseable {
         long now = System.currentTimeMillis();
         downloads.values().removeIf(value -> value.expires() <= now);
         reports.values().removeIf(value -> value.expires() <= now);
+        graderPages.keySet().retainAll(reports.keySet());
     }
 
     private long expires() {
@@ -223,6 +275,7 @@ public final class ReportDownloads implements AutoCloseable {
         }
         downloads.clear();
         reports.clear();
+        graderPages.clear();
     }
 
     private record Download(String filename, String type, byte[] bytes, Path file, boolean omitSections,

@@ -26,6 +26,16 @@ final class Html {
                 """.formatted(escape(title), CSS, body);
     }
 
+    /*
+     * A link back to the grader's Past gradings page, with "before" (e.g. a separator) shown only with
+     * it. The report opens in the grader's own tab, so the browser's Back button lands on a pair page or
+     * a fresh grader session. The report server fills in the grader's address as it serves the page
+     * (the report's security policy blocks scripts) and removes the whole span when it does not know it.
+     */
+    static String backToGrader(String before) {
+        return "<span data-back-to-grader>" + before + "<a href=\"#\">&larr; Back to grading results</a></span>";
+    }
+
     static String escape(String text) {
         StringBuilder out = new StringBuilder(text.length());
         for (char c : text.toCharArray()) {
