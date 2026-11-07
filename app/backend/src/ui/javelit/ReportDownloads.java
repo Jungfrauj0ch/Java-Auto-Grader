@@ -144,8 +144,10 @@ public final class ReportDownloads implements AutoCloseable {
             try { ReportFiles.requireFile(file); }
             catch (IOException e) { exchange.sendResponseHeaders(404, -1); return; }
             headers(exchange, filename.endsWith(".csv") ? "text/csv" : "text/html");
+            // Only the report's own sorting/filtering script may run (allowed by its hash); see SCRIPT_SOURCE.
             exchange.getResponseHeaders().set("Content-Security-Policy",
-                    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+                    "default-src 'none'; style-src 'unsafe-inline'; script-src " + plagiarism.HtmlReportWriter.SCRIPT_SOURCE
+                            + "; base-uri 'none'; frame-ancestors 'none'");
             if (filename.endsWith(".html")) {
                 rememberGraderPage(pieces[0], exchange);
                 String graderPage;

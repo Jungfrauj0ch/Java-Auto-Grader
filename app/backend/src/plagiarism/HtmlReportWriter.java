@@ -5,6 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Base64;
 import java.util.List;
 
 import csv.CsvCodec;
@@ -22,6 +25,13 @@ public final class HtmlReportWriter {
 
     private static final DateTimeFormatter FOLDER_NAME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
+    /*
+     * A Content-Security-Policy script source, 'sha256-...', allowing exactly the report's own sorting and
+     * filtering script. The hash is taken from the code, never from a served file, so a script that
+     * reached a report some other way (e.g. inside student code) still cannot run.
+     */
+    public static final String SCRIPT_SOURCE = "'sha256-" + sha256Base64(IndexPage.SCRIPT_BODY) + "'";
+
     /** Writes the report into a new timestamped folder under {@code root} and returns that folder. */
     public Path write(SimilarityReport report, Path root) throws IOException {
         Files.createDirectories(root);
@@ -34,6 +44,15 @@ public final class HtmlReportWriter {
         } catch (IOException | RuntimeException e) {
             try { FileTree.deleteRecursively(staging); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
             throw e;
+        }
+    }
+
+    private static String sha256Base64(String text) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is required by every Java runtime", e);
         }
     }
 

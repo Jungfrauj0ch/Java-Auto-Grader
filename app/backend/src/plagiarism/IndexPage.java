@@ -113,9 +113,12 @@ final class IndexPage {
                 settings.kgram(), settings.window(), settings.minTokens(), settings.top());
     }
 
-    /** Sorting by clicking a column header, and the question / flagged-only filters. */
-    private static final String SCRIPT = """
-            <script>
+    /*
+     * Sorting and the question / flagged-only filters: the text between the page's <script> tags. The
+     * report server's security policy runs only a script with exactly this text (see scriptHashSource),
+     * so any change here changes the hash automatically, and nothing else on the page can run.
+     */
+    static final String SCRIPT_BODY = "\n" + """
             (function () {
               var table = document.getElementById('pairs');
               if (!table) return;
@@ -153,6 +156,7 @@ final class IndexPage {
               question.addEventListener('change', filter);
               flaggedOnly.addEventListener('change', filter);
             })();
-            </script>
             """;
+
+    private static final String SCRIPT = "<script>" + SCRIPT_BODY + "</script>\n";
 }
