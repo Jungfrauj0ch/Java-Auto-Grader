@@ -22,6 +22,6 @@ public final class TesterCompiler {
                 "-cp", directory.toString(),
                 "-sourcepath", directory.toString(),
                 "-encoding", "UTF-8",
-                "-proc:none", "-nowarn", "-Xlint:none", tester.toString()), directory);
+                "-nowarn", tester.toString()), directory);
     }
 }
