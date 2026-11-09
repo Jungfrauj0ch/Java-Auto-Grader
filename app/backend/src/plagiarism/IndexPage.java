@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
+// AI-generated (Claude Code): renders the report's summary page.
 /** {@code index.html}: summary cards and a sortable, filterable table of every reported pair. */
 final class IndexPage {
 
@@ -16,6 +17,7 @@ final class IndexPage {
     private IndexPage() {
     }
 
+    // AI-generated (Claude Code): assembles the header, cards, explanation, pairs table and script.
     static String render(SimilarityReport report, LocalDateTime generated) {
         String body = header(report, generated)
                 + "<main>\n"
@@ -34,6 +36,7 @@ final class IndexPage {
                 escape(generated.format(SHOWN)));
     }
 
+    // AI-generated (Claude Code): shows the flagged, listed and per-question compared counts.
     private static String cards(SimilarityReport report) {
         StringBuilder cards = new StringBuilder("<section class=\"cards\">");
         cards.append(card(report.flaggedCount(), "pairs at or above " + percent(report.settings().threshold())));
@@ -52,6 +55,7 @@ final class IndexPage {
                 value, escape(label));
     }
 
+    // AI-generated (Claude Code): explains how similarity is measured and what it does not prove.
     private static String explanation(PlagiarismSettings settings) {
         String starter = settings.templateDir() == null ? ""
                 : ", and so is starter code from <code>" + escape(settings.templateDir().toString()) + "</code>";
@@ -60,6 +64,7 @@ final class IndexPage {
                 + ". A high score is a reason to look, not proof of copying.</p>\n";
     }
 
+    // AI-generated (Claude Code): builds the sortable pairs table.
     private static String table(SimilarityReport report) {
         StringBuilder table = new StringBuilder(filters(report.questions()));
         table.append("""
@@ -75,6 +80,7 @@ final class IndexPage {
         return table.append("</tbody></table></div>\n").toString();
     }
 
+    // AI-generated (Claude Code): builds the question and flagged-only filters.
     private static String filters(List<String> questions) {
         StringBuilder options = new StringBuilder();
         for (String question : questions) {
@@ -88,6 +94,7 @@ final class IndexPage {
                 """.formatted(options);
     }
 
+    // AI-generated (Claude Code): renders one pair, with data-value attributes for numeric sorting.
     /** One pair. {@code data-value} holds the number each column sorts by. */
     private static String row(SimilarityReport report, PairMatch pair, String page) {
         int linesA = pair.matchedLinesA();
@@ -113,9 +120,10 @@ final class IndexPage {
                 settings.kgram(), settings.window(), settings.minTokens(), settings.top());
     }
 
+    // AI-generated (Claude Code): client-side sorting and filtering for the pairs table.
     /*
      * Sorting and the question / flagged-only filters: the text between the page's <script> tags. The
-     * report server's security policy runs only a script with exactly this text (see scriptHashSource),
+     * report server's security policy runs only a script with exactly this text (see HtmlReportWriter.SCRIPT_SOURCE),
      * so any change here changes the hash automatically, and nothing else on the page can run.
      */
     static final String SCRIPT_BODY = "\n" + """

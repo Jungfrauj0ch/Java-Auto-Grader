@@ -11,6 +11,7 @@ import java.util.*;
 
 import filesystem.FileTree;
 
+// AI-generated (Claude Code): loads and fingerprints student answers from the arranged folder.
 /** Reads students' answers from an arranged folder, {@code <arranged>/<username>/<question>/*.java}. */
 final class SourceLoader {
 
@@ -23,6 +24,7 @@ final class SourceLoader {
         this.testerSuffix = testerSuffix.toLowerCase(Locale.ROOT);
     }
 
+    // AI-generated (Claude Code): lists student folders in name order, skipping hidden ones.
     /** One folder per student, sorted by name. */
     static List<Path> studentFolders(Path arranged) throws IOException {
         if (!Files.isDirectory(arranged)) {
@@ -38,6 +40,7 @@ final class SourceLoader {
         return students;
     }
 
+    // AI-generated (Claude Code): tokenises and winnows each Java file and keeps its lines for the report.
     /** One student's answer to one question, or null when the folder has no Java files. */
     SourceDocument load(String username, String question, Path questionFolder) throws IOException {
         List<Path> javaFiles = javaFiles(questionFolder);
@@ -58,6 +61,7 @@ final class SourceLoader {
         return new SourceDocument(username, question, files, fingerprints);
     }
 
+    // AI-generated (Claude Code): walks the question folder for Java files, leaving out testers.
     /** The student's own Java files in the folder and below it; testers are left out. */
     private List<Path> javaFiles(Path folder) throws IOException {
         if (!Files.isDirectory(folder)) {
@@ -78,6 +82,7 @@ final class SourceLoader {
         return name.endsWith(".java") && !name.endsWith(testerSuffix);
     }
 
+    // AI-generated (Claude Code): decodes UTF-8 strictly and falls back to Latin-1 for other encodings.
     /** Student files are usually UTF-8; fall back to Latin-1 so one odd file never stops the check. */
     private static String read(Path file) throws IOException {
         byte[] bytes = Files.readAllBytes(file);

@@ -6,6 +6,7 @@ import java.nio.file.*;
 import config.AppConfig;
 import filesystem.FileTree;
 
+// AI-generated (Claude Code): runs a plagiarism check in a separate JVM for the Javelit interface.
 /*
  * Runs one plagiarism check in a separate JVM for the Javelit interface.
  * Arguments: config file, arranged folder. The last line printed is "Report: <folder>".
@@ -17,6 +18,7 @@ public final class PlagiarismJob {
     private PlagiarismJob() {
     }
 
+    // AI-generated (Claude Code): loads config, runs the check, writes the report and prints its folder.
     public static void main(String[] args) {
         try {
             if (args.length != 2) {
@@ -42,6 +44,7 @@ public final class PlagiarismJob {
         }
     }
 
+    // AI-generated (Claude Code): accepts a run folder or its parent and picks the newest run.
     /**
      * The grading pipeline arranges into {@code <arranged.dir>/run-<id>/<username>}. Accept either that
      * outer folder (and pick its newest run) or a folder of students directly.

@@ -2,12 +2,14 @@ package plagiarism;
 
 import java.util.Locale;
 
+// AI-generated (Claude Code): shared page shell, escaping and formatting helpers for the report.
 /** Small helpers and the shared page shell for the HTML report. */
 final class Html {
 
     private Html() {
     }
 
+    // AI-generated (Claude Code): wraps a body in the report's HTML page and stylesheet.
     /** A complete page with the report's stylesheet. */
     static String page(String title, String body) {
         return """
@@ -26,6 +28,7 @@ final class Html {
                 """.formatted(escape(title), CSS, body);
     }
 
+    // AI-generated (Claude Code): emits a back-link placeholder that the report server fills in.
     /*
      * A link back to the grader's Past gradings page, with "before" (e.g. a separator) shown only with
      * it. The report opens in the grader's own tab, so the browser's Back button lands on a pair page or
@@ -36,6 +39,7 @@ final class Html {
         return "<span data-back-to-grader>" + before + "<a href=\"#\">&larr; Back to grading results</a></span>";
     }
 
+    // AI-generated (Claude Code): escapes HTML special characters in student text.
     static String escape(String text) {
         StringBuilder out = new StringBuilder(text.length());
         for (char c : text.toCharArray()) {
@@ -51,6 +55,7 @@ final class Html {
         return out.toString();
     }
 
+    // AI-generated (Claude Code): formats with Locale.ROOT so numbers always use a decimal point.
     /** {@link String#format} that always writes {@code 12.5}, never {@code 12,5}. */
     static String format(String template, Object... args) {
         return String.format(Locale.ROOT, template, args);
@@ -60,13 +65,26 @@ final class Html {
         return format("%.0f%%", value);
     }
 
+    // AI-generated (Claude Code): draws the similarity bar and percentage; refactored with Claude Opus 5.5 to
+    // move the colour choice into level().
     /** A small bar and the percentage, coloured by how close it is to the threshold. */
     static String meter(double similarity, double threshold) {
-        String level = similarity >= threshold ? "high" : similarity >= threshold * 2 / 3 ? "mid" : "low";
+        String level = level(similarity, threshold);
         return format("<span class=\"meter %s\"><span style=\"width:%.1f%%\"></span></span>"
                 + "<span class=\"pct %s\">%s</span>", level, Math.min(100, similarity), level, percent(similarity));
     }
 
+    // AI-generated (Claude Code): picks the high, mid or low colour; extracted from a nested ternary with
+    // Claude Opus 5.5.
+    /** "high" when flagged, "mid" from two thirds of the threshold, otherwise "low". */
+    private static String level(double similarity, double threshold) {
+        if (similarity >= threshold) {
+            return "high";
+        }
+        return similarity >= threshold * 2 / 3 ? "mid" : "low";
+    }
+
+    // AI-generated (Claude Code): report stylesheet with light and dark themes.
     private static final String CSS = """
             :root{--bg:#fbfbfa;--surface:#fff;--text:#1d1d1f;--muted:#6b6b70;--border:#e3e3e0;--accent:#2f5fd0;
             --high:#c0392b;--mid:#b9770e;--low:#7a7a80;--track:#ececea;

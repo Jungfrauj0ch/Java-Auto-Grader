@@ -4,6 +4,7 @@ import plagiarism.JavaTokenizer.Token;
 
 import java.util.*;
 
+// AI-generated (Claude Code): turns token streams into MOSS-style winnowed fingerprints.
 /**
  * Hashes every run of k tokens and keeps a small, position-independent sample using
  * winnowing (Schleimer, Wilkerson and Aiken, 2003, the algorithm behind MOSS).
@@ -23,6 +24,7 @@ public final class Fingerprinter {
     private final int kgramSize;
     private final int windowSize;
 
+    // AI-generated (Claude Code): validates the k-gram and window sizes.
     public Fingerprinter(int kgramSize, int windowSize) {
         if (kgramSize < 1 || windowSize < 1) {
             throw new IllegalArgumentException("k-gram size and window must be at least 1");
@@ -35,6 +37,8 @@ public final class Fingerprinter {
         return kgramSize;
     }
 
+    // AI-generated (Claude Code): keeps the rightmost minimum hash of each window and skips repeats of the
+    // previous pick.
     /** Winnowed fingerprints for one file; empty when the file is shorter than k tokens. */
     public List<Fingerprint> winnow(List<Token> tokens, int file) {
         long[] hashes = kgramHashes(tokens);
@@ -56,6 +60,7 @@ public final class Fingerprinter {
         return selected;
     }
 
+    // AI-generated (Claude Code): finds a window's smallest hash, preferring the rightmost on ties.
     /** Ties go to the rightmost hash, so overlapping windows can reuse a fingerprint. */
     private static int rightmostMinimum(long[] hashes, int start, int end) {
         int minimum = start;
@@ -67,6 +72,7 @@ public final class Fingerprinter {
         return minimum;
     }
 
+    // AI-generated (Claude Code): collects every k-gram hash so starter code can be removed completely.
     /** Every k-gram hash, used for starter code so that none of it survives in a student's fingerprints. */
     public Set<Long> allHashes(List<Token> tokens) {
         Set<Long> all = new HashSet<>();
@@ -76,6 +82,8 @@ public final class Fingerprinter {
         return all;
     }
 
+    // AI-generated (Claude Code): computes a rolling polynomial hash per k-gram in one pass, then mixes each
+    // one.
     /** Rolling polynomial hash of each k-gram, mixed so that the minimum in a window is well spread. */
     long[] kgramHashes(List<Token> tokens) {
         int count = tokens.size() - kgramSize + 1;
@@ -106,6 +114,7 @@ public final class Fingerprinter {
         return token.kind().hashCode() & 0xffffffffL;
     }
 
+    // AI-generated (Claude Code): applies the MurmurHash3 finaliser so similar k-grams get unrelated hashes.
     /** MurmurHash3 finaliser. */
     private static long mix(long hash) {
         hash ^= hash >>> 33;
