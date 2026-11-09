@@ -20,6 +20,7 @@ import report.ArrangementReport;
 import ui.javelit.*;
 import ui.javelit.CourseScoresheetExporter.CourseScoresheet;
 import ui.javelit.ReportFiles.Report;
+import ui.javelit.ScoreTable.SortOrder;
 
 import static ui.javelit.CourseScoresheetExporter.*;
 import static ui.javelit.SavedRunCatalog.*;
@@ -42,11 +43,13 @@ public final class App {
             BACKEND, SETTINGS.scoresheetDirectory(), SETTINGS.commandTimeoutSeconds(), SETTINGS.reports());
     private static final ReportDownloads DOWNLOADS = new ReportDownloads(SETTINGS.reports());
     /*
-     * The run whose results were shown last, in any session. Going Back from the similarity report
-     * reloads the page as a new session, so Past gradings reopens this run instead of the newest one.
+     * The run whose results were shown last, in any session. Going Back from the
+     * similarity report
+     * reloads the page as a new session, so Past gradings reopens this run instead
+     * of the newest one.
      */
-    private static final java.util.concurrent.atomic.AtomicReference<String> LAST_SHOWN_RUN =
-            new java.util.concurrent.atomic.AtomicReference<>("");
+    private static final java.util.concurrent.atomic.AtomicReference<String> LAST_SHOWN_RUN = new java.util.concurrent.atomic.AtomicReference<>(
+            "");
     private static final String AI_SAVED_REPORT_ERROR = "The AI report was saved, but could not be opened.";
 
     private App() {
@@ -577,8 +580,10 @@ public final class App {
         try {
             TypedMap state = Jt.sessionState();
             String latest = state.getString("latest-run", "");
-            // A new session (e.g. after Back from the similarity report) starts on the run shown last.
-            // It is read once per session, so choosing another run does not reorder the list.
+            // A new session (e.g. after Back from the similarity report) starts on the run
+            // shown last.
+            // It is read once per session, so choosing another run does not reorder the
+            // list.
             if (!state.containsKey("reopen-run")) {
                 state.put("reopen-run", LAST_SHOWN_RUN.get());
             }
@@ -670,6 +675,11 @@ public final class App {
                     Jt.html("<p style=\"margin:0;font-weight:600\">" + escapeHtml(runSummary(folder)) + "</p>")
                             .use(marks);
                 }
+                String selectedSort = statefulSelectbox("Sort students by",
+                        Arrays.stream(SortOrder.values()).map(SortOrder::label).toList(),
+                        "marks-table-sort-" + tabsKey).use(marks);
+                SortOrder sortOrder = Arrays.stream(SortOrder.values())
+                        .filter(order -> order.label().equals(selectedSort)).findFirst().orElse(SortOrder.ORIGINAL);
                 String expandedKey = "marks-table-expanded-" + tabsKey;
                 boolean expanded = state.getBoolean(expandedKey, false);
                 if (Jt.button(expanded ? "Collapse table" : "Expand table").type("tertiary")
@@ -677,7 +687,7 @@ public final class App {
                     state.put(expandedKey, !expanded);
                     Jt.rerun();
                 }
-                Jt.html(scoresTable(scores.content(), expanded)).width("stretch").use(marks);
+                Jt.html(scoresTable(scores.content(), expanded, sortOrder)).width("stretch").use(marks);
             }
             if (scores.available() && !scores.previewAvailable()) {
                 Jt.info(scores.previewNotice()).use(marks);
@@ -1093,7 +1103,8 @@ public final class App {
             }
         }
         if (Jt.button("Clear review").key("cancel-ai-review")
-                .help("Clear the open report and error message. Saved reports are available in history.").use(actions.col(1))) {
+                .help("Clear the open report and error message. Saved reports are available in history.")
+                .use(actions.col(1))) {
             clearState(state, "ai-error", "ai-active-report");
         }
         String error = state.getString("ai-error", "");
@@ -1330,13 +1341,10 @@ public final class App {
             long passed = students.stream().filter(student -> student.maxTotal() > 0 && student.percent() >= benchmark)
                     .count();
             return "<div class='pd'><div class='pd-metrics'>"
-                    + metric("Class average", percent(stats.mean()), "Median " + percent(stats.median()))
-                    + metric("Minimum score", totals.isEmpty() ? "N/A" : number(totals.min()) + " marks",
-                            "Lowest score")
-                    + metric("Maximum score", totals.isEmpty() ? "N/A" : number(totals.max()) + " marks",
-                            "Highest score")
-                    + metric("Meet benchmark", stats.isEmpty() ? "N/A" : passed + " out of " + stats.count(),
-                            "Score at least " + number(benchmark) + "%")
+                    + metric("Class Median", percent(stats.median()))
+                    + metric("Lowest score", totals.isEmpty() ? "N/A" : number(totals.min()) + " marks")
+                    + metric("Highest score", totals.isEmpty() ? "N/A" : number(totals.max()) + " marks")
+                    + metric("Number of Passes", stats.isEmpty() ? "N/A" : passed + " out of " + stats.count())
                     + "</div></div>";
         }
 
@@ -1487,9 +1495,9 @@ public final class App {
             return List.copyOf(summaries);
         }
 
-        private static String metric(String label, String value, String detail) {
+        private static String metric(String label, String value) {
             return "<div class='pd-metric'><div class='pd-muted'>" + escapeHtml(label) + "</div><div class='pd-value'>"
-                    + escapeHtml(value) + "</div><div class='pd-footnote'>" + escapeHtml(detail) + "</div></div>";
+                    + escapeHtml(value) + "</div></div>";
         }
 
         public static String number(double value) {
