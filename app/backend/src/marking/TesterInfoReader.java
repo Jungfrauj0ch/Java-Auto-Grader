@@ -27,6 +27,7 @@ final class TesterInfoReader {
         this.testerSuffix = testerSuffix;
     }
 
+    // AI-generated (OpenAI Codex): resolves answer dependencies and question membership, giving explicit folders priority.
     TesterInfo inspect(Path testerFile, Map<String, List<String>> expectedFiles) throws IOException {
         Set<String> knownQuestions = expectedFiles.keySet();
         String fileName = testerFile.getFileName().toString();
@@ -117,6 +118,7 @@ final class TesterInfoReader {
 
     private record ScoreSummary(int incrementCount, double maximumMarks) { }
 
+    // AI-generated (OpenAI Codex): uses the longest question prefix at a digit boundary so Q1 cannot match Q10.
     static String questionFor(String part, Collection<String> knownQuestions) {
         String lower = part.toLowerCase(Locale.ROOT);
         String match = null;

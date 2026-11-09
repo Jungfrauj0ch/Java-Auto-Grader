@@ -64,6 +64,9 @@ public final class TesterFiles {
     }
 
     /**
+     * AI-generated (OpenAI Codex): follows helper dependencies without revisiting
+     * files, separating configured student answers from local helpers and compiled
+     * classes.
      * Finds student answer files referenced by a tester
      * and its local Java helpers.
      */
@@ -126,8 +129,10 @@ public final class TesterFiles {
         return List.copyOf(answers.isEmpty() ? missing : answers);
     }
 
-    // Parsing
+    // Parsing - reads the structure and does not run
 
+    // AI-generated (OpenAI Codex): parses in-memory Java source into an AST without
+    // executing it or running processors.
     private static CompilationUnitTree parseSource(String source) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
 
@@ -136,10 +141,14 @@ public final class TesterFiles {
         }
 
         JavaFileObject input = new SimpleJavaFileObject(
+                // compiler uses it for the file name in error messages and to identify the
+                // file.
                 URI.create("string:///Uploaded.java"),
+                // marks it as Java source
                 JavaFileObject.Kind.SOURCE) {
 
             @Override
+            // makes the compiler read the text from the source string.
             public CharSequence getCharContent(boolean ignoreEncodingErrors) {
                 return source;
             }
@@ -171,6 +180,8 @@ public final class TesterFiles {
     private static boolean hasMainMethod(
             CompilationUnitTree tree,
             String className) {
+
+        // getTypeDecls() gets its top-level type declarations.
 
         for (Tree declaration : tree.getTypeDecls()) {
             if (!(declaration instanceof ClassTree javaClass)) {
@@ -217,25 +228,30 @@ public final class TesterFiles {
     // Dependency Detection
     // --------------------------------------------------
 
+    // AI-generated (OpenAI Codex): collects candidate class references and filters
+    // imported library types.
     private static Set<String> findReferences(CompilationUnitTree tree) {
+        // walks the whole tree and collects names that look like class references.
+
         ReferenceScanner scanner = new ReferenceScanner();
         scanner.scan(tree, null);
 
         Set<String> references = scanner.getReferences();
 
         List<String> importedPackages = new ArrayList<>();
+
         importedPackages.add("java.lang");
 
         for (ImportTree imported : tree.getImports()) {
-            String name = imported.getQualifiedIdentifier().toString();
 
+            String name = imported.getQualifiedIdentifier().toString();
             if (name.endsWith(".*")) {
                 importedPackages.add(name.substring(0, name.length() - 2));
             } else {
+
                 references.remove(name.substring(name.lastIndexOf('.') + 1));
             }
         }
-
         references.removeIf(name -> isLibraryClass(name, importedPackages));
 
         return references;
@@ -272,6 +288,8 @@ public final class TesterFiles {
 
     // AST Reference Scanner
 
+    // Inherits the JDK’s AST traversal behaviour.
+
     private static final class ReferenceScanner extends TreeScanner<Void, Void> {
 
         private final Set<String> references = new TreeSet<>();
@@ -290,6 +308,7 @@ public final class TesterFiles {
 
         @Override
         public Void visitClass(ClassTree tree, Void unused) {
+            // getSimpleName() returns the declared name of the class without its package.
             declared.add(tree.getSimpleName().toString());
             return super.visitClass(tree, unused);
         }

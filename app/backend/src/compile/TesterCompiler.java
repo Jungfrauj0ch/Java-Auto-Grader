@@ -15,6 +15,8 @@ public final class TesterCompiler {
         runner = new ProcessRunner(timeout);
     }
 
+    // AI-generated (OpenAI Codex): scopes javac's source/class paths to the prepared folder;
+    // ProcessRunner captures compiler output and enforces the compilation timeout.
     public ProcessRunner.Result compile(Path directory, Path tester) {
         return runner.run(List.of(
                 JavaToolchain.executable("javac"),

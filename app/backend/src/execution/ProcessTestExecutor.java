@@ -71,6 +71,7 @@ public class ProcessTestExecutor implements TestExecutor {
         }
     }
 
+    // AI-generated (OpenAI Codex): combines compiler streams with timeout and truncation details in the error result.
     private ExecutionResult compilationFailure(String username, String testerName, Path workingDirectory,
             long start,
             ProcessRunner.Result compilation, List<ProcessEvidence> evidence) {
@@ -84,6 +85,8 @@ public class ProcessTestExecutor implements TestExecutor {
                 compilation.outputTruncated(), evidence);
     }
 
+    // AI-generated (OpenAI Codex): stages the selected tester and helpers while preventing stale student binaries
+    // from overriding source files or official helpers.
     private static void copyTestFiles(Path questionDir, Path testerFile,
             Collection<String> answerFiles, Path workingDirectory)
             throws IOException {
