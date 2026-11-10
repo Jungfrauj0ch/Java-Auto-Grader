@@ -25,7 +25,7 @@ The sidebar has two pages:
 
 - **Run grading** (home): drop ZIP files or folders under **Student submissions** and **Tester files**,
   Tester ZIPs can contain question folders or question ZIPs;
-  keep helper files beside their tester classes. Leave **Check plagiarism** on or off, then click **Run Batch Grading**.
+  keep helper files beside their tester classes. Leave **Check code similarity** on or off, then click **Run Batch Grading**.
 - **Past gradings**: allow users to view historical runs.
 
 A run's results have four tabs:
@@ -33,7 +33,7 @@ A run's results have four tabs:
 | Tab                       | What it shows                                                                                                                                                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Performance dashboard** | Summary cards and class-level charts for the run (see below)                                                                                                                       |
-| **Score Report**          | The marks table with flags coloured by severity and a class summary, the `scores.csv` and `issues-report.csv` downloads, the optional course scoresheet export and the backend log |
+| **Marks**                 | The marks table with flags coloured by severity and a class summary, the `scores.csv` and `issues-report.csv` downloads, the optional course scoresheet export and the backend log |
 | **Code similarity**       | Pairs of students whose code reached the similarity threshold, with a side-by-side HTML report                                                                                     |
 | **AI review**             | AI feedback for one selected student question or a class review;                                                                                                                   |
 
@@ -57,14 +57,14 @@ unchanged on disk.
 
 ### Optional course scoresheet export
 
-Open **Optional: export using an existing course scoresheet** in **Score Report** (or on
+Open **Optional: export using an existing course scoresheet** in **Marks** (or on
 **Run grading** before the first batch), upload the course template (one CSV, up to 2 MiB by default), then
 click **Fill course scoresheet for selected run**. A template uploaded before grading is filled
 automatically when the batch finishes.
 
 ### Code similarity
 
-With **Check plagiarism** on, the arranged submissions are compared after grading using
+With **Check code similarity** on, the arranged submissions are compared after grading using
 token fingerprints; no AI key is needed. The HTML report shows matched regions side by side
 and `pairs.csv` lists the compared pairs. Similarity is evidence for an instructor to review, not a plagiarism verdict, and it never changes marks. The `plagiarism.*` settings control the threshold (60% by default), the
 minimum student-written tokens (50) and the fingerprint size; reports go to `output/plagiarism`.
@@ -238,6 +238,28 @@ Use the grade export from eLearn (Brightspace). The template is checked on uploa
 
 - Graded students with no template row are skipped and listed. No rows are added.
 - Any conflict stops the export, and no file is written. The reasons are shown above the technical details.
+
+## Tests
+
+Plain-Java test suites (no extra libraries) live in `app/backend/test`; each `*Test` class is its own
+entry point. Run them from the project folder:
+
+| Command (macOS / Linux) | Windows | Runs |
+| --- | --- | --- |
+| `sh tools/test.sh` | `tools\test.bat` | unit tests, then end-to-end tests |
+| `sh tools/test.sh unit` | `tools\test.bat unit` | unit tests only (seconds) |
+| `sh tools/test.sh e2e` | `tools\test.bat e2e` | end-to-end tests only (about a minute) |
+
+- **Unit tests** check one part each against the IS442 exam rules: tester output parsing, marks
+  and penalties, the 20-mark scheme read from `data/Tester-Files`, folder and header checks
+  (rules 8 and 9), compiling and running testers (rule 7, timeouts, crashes), ZIP extraction,
+  statistics and the course scoresheet template.
+- **`e2e.SampleBatchE2ETest`** grades the six sample submissions through `UploadedGradingJob`,
+  compares `scores.csv` with `app/backend/test/resources/groundtruth.txt`, then fills
+  `IS442-ScoreSheet.csv` through `ScoresheetJob`.
+- **`e2e.ExamRulesE2ETest`** breaks one exam rule at a time in copies of a full-marks submission
+  (compile error, infinite loop, missing file, folder not renamed, missing header, stale `.class`)
+  and checks that only the affected marks change.
 
 ## Project layout
 

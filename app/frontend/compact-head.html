@@ -29,7 +29,6 @@
     --jt-theme-hover: #166534;
     --jt-theme-active: #14532d;
   }
-  jt-button[component-key*="clear-grading-inputs_io.javelit.components.input.buttoncomponent_"],
   jt-button[component-key*="cancel-grading_io.javelit.components.input.buttoncomponent_"],
   jt-button[component-key*="cancel-scoresheet-export_io.javelit.components.input.buttoncomponent_"],
   jt-button[component-key*="cancel-ai-review_io.javelit.components.input.buttoncomponent_"] {
@@ -38,3 +37,33 @@
     --jt-theme-active: #991b1b;
   }
 </style>
+<script>
+  /* Javelit's "?" help tooltips keep their text on one line (white-space: nowrap) and centre it over
+     the icon, inside a shadow DOM that page CSS cannot reach. A long hint ran off the page, and one
+     inside an upload panel was clipped by the panel's edge. This runs before Javelit defines
+     <jt-tooltip> and adds rules to each tooltip's shadow root: wrap the text, and start the box at
+     the icon so it opens to the right, with its arrow kept under the "?". It relies on the class
+     name .tooltip-content in Javelit's tooltip.html.mustache; check it after upgrading. */
+  (function () {
+    var css = ".tooltip-content{white-space:normal;width:max-content;max-width:280px;"
+        + "line-height:1.4;text-align:left;left:-4px;transform:none}"
+        + ".tooltip-content::after{left:12px}";
+    var define = customElements.define.bind(customElements);
+    customElements.define = function (name, element, options) {
+      if (name === "jt-tooltip" && typeof CSSStyleSheet === "function") {
+        var connected = element.prototype.connectedCallback;
+        element.prototype.connectedCallback = function () {
+          if (connected) connected.call(this);
+          var root = this.shadowRoot;
+          if (root && !root.wrapFixApplied && "adoptedStyleSheets" in root) {
+            var sheet = new CSSStyleSheet();
+            sheet.replaceSync(css);
+            root.adoptedStyleSheets = root.adoptedStyleSheets.concat(sheet);
+            root.wrapFixApplied = true;
+          }
+        };
+      }
+      return define(name, element, options);
+    };
+  })();
+</script>

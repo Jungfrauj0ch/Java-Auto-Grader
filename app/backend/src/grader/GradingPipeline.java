@@ -26,6 +26,9 @@ public final class GradingPipeline {
     private final Path testersOverride;
     private final TestExecutor executor;
     private final ResultStore resultStore;
+    // Java files the starter code gives students, by lower-case question folder. Students write these
+    // classes, so a compiled .class of one is never graded in place of its missing source.
+    private final Map<String, List<String>> starterSources;
 
     /**
      * @param config          loaded config
@@ -38,6 +41,40 @@ public final class GradingPipeline {
         this.testersOverride = testersOverride;
         this.executor = new ProcessTestExecutor(settings.runTimeout(), settings.compileTimeout());
         this.resultStore = new ResultStore(settings.resultsDir());
+        this.starterSources = readStarterSources(config);
+    }
+
+    private static Map<String, List<String>> readStarterSources(AppConfig config) {
+        Map<String, List<String>> sources = new HashMap<>();
+        Optional<Path> starter = config.starterTemplateDir();
+        if (starter.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            for (Path question : filesystem.FileTree.list(starter.get())) {
+                if (!java.nio.file.Files.isDirectory(question)) {
+                    continue;
+                }
+                List<String> javaFiles = new ArrayList<>();
+                for (Path file : filesystem.FileTree.list(question)) {
+                    String name = file.getFileName().toString();
+                    if (java.nio.file.Files.isRegularFile(file) && name.endsWith(".java")) {
+                        javaFiles.add(name);
+                    }
+                }
+                sources.put(question.getFileName().toString().toLowerCase(Locale.ROOT), List.copyOf(javaFiles));
+            }
+        } catch (IOException unreadable) {
+            return Map.of(); // grading still works; only the stale-class guard for starter files is lost
+        }
+        return Map.copyOf(sources);
+    }
+
+    /** Student-written files for a question: the testers' answer files plus the starter's Java files. */
+    private List<String> studentFiles(MarkingScheme scheme, String question) {
+        Set<String> files = new LinkedHashSet<>(scheme.answerFilesFor(question));
+        files.addAll(starterSources.getOrDefault(question.toLowerCase(Locale.ROOT), List.of()));
+        return List.copyOf(files);
     }
 
     /** Outcome of a run: the graded results and the folder they were saved to. */
@@ -217,7 +254,7 @@ public final class GradingPipeline {
         }
 
         Path questionDir = submission.getArrangedDir().resolve(tester.question());
-        return executor.executeTester(user, questionDir, tester, scheme.answerFilesFor(tester.question()));
+        return executor.executeTester(user, questionDir, tester, studentFiles(scheme, tester.question()));
     }
 
     private Result saveResults(List<StudentResult> results, MarkingScheme scheme, RunWorkspace workspace,

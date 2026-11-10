@@ -121,7 +121,10 @@ public class ProcessTestExecutor implements TestExecutor {
             String name = file.getFileName().toString();
             if (name.endsWith(".class")) {
                 String className = name.replaceFirst("(\\$.*)?\\.class$", "");
+                // Only submitted source is marked: a student-written class with its .java missing must
+                // fail to compile rather than run from a .class the student compiled earlier.
                 if (Files.exists(questionDir.resolve(className + ".java"))
+                        || answers.contains((className + ".java").toLowerCase(Locale.ROOT))
                         || helperClasses.contains(className.toLowerCase(Locale.ROOT))) {
                     continue;
                 }

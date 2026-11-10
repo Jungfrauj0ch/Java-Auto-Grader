@@ -120,16 +120,10 @@ public final class App {
         // Keep the plagiarism option above the buttons, with its switch near its label.
         var options = Jt.columns(2).widths(List.of(0.22, 0.78)).gap(ColumnsComponent.Gap.SMALL).use();
         boolean checkPlagiarism = busy ? inputs.getBoolean("similarity")
-                : Jt.toggle("Check plagiarism").value(SETTINGS.checkPlagiarism())
+                : Jt.toggle("Check code similarity").value(SETTINGS.checkPlagiarism())
                         .key("include-similarity")
                         .help("After grading, compare students' code for each question. Similarity needs instructor review.")
                         .use(options.col(0));
-        if (!busy && Boolean.TRUE.equals(state.remove("clear-grading-inputs-when-idle"))) {
-            // Javelit can reset only widgets present in the previous render. Draw the form
-            // once after the worker stops, then clear its uploaders before the next render.
-            state.put("restore-grading-inputs", true);
-            Jt.rerun();
-        }
         inputs.putAll(inputSnapshot(submissions, testers, checkPlagiarism));
 
         var actions = Jt.columns(3).widths(List.of(0.18, 0.18, 0.64)).gap(ColumnsComponent.Gap.SMALL)
@@ -144,18 +138,21 @@ public final class App {
             if (Jt.button("Clear uploads").key("clear-grading-inputs")
                     .help("Remove the selected student submissions and tester files.")
                     .disabled(submissions.isEmpty() && testers.isEmpty()).use(actions.col(1))) {
-                clearGradingInputs(state, inputs, checkPlagiarism, false);
+                clearGradingInputs(state, inputs, checkPlagiarism);
                 Jt.rerun();
             }
         }
         if (busy) {
-            showBusy(task.status());
+            // The button comes first so this same pass already shows "Cancelling". No Jt.rerun() here:
+            // restarting mid-render while the results tabs are on screen makes Javelit's page drop an
+            // update ("Nested container not found") and can freeze it half drawn.
             if (Jt.button("Cancel grading").type("primary").key("cancel-grading").disabled(task.cancellationRequested())
                     .use(actions.col(1))) {
                 task.cancel();
-                clearGradingInputs(state, inputs, checkPlagiarism, true);
-                Jt.rerun();
+                // The uploads are left untouched, as after a finished batch, so it can be run again.
+                // Javelit's setComponentState cannot put uploaded files back into an uploader.
             }
+            showBusy(task.status());
             new GradingStatusUpdate.Builder().key("grading-status-update").noPersist().use();
         }
         String gradingError = state.getString("grading-error", "");
@@ -249,9 +246,9 @@ public final class App {
         return (List<JtUploadedFile>) values.getOrDefault(key, List.of());
     }
 
-    private static void clearGradingInputs(TypedMap state, TypedMap inputs, boolean similarity, boolean busy) {
+    private static void clearGradingInputs(TypedMap state, TypedMap inputs, boolean similarity) {
         inputs.putAll(inputSnapshot(List.of(), List.of(), similarity));
-        state.put(busy ? "clear-grading-inputs-when-idle" : "restore-grading-inputs", true);
+        state.put("restore-grading-inputs", true);
     }
 
     @SuppressWarnings("unchecked")
@@ -395,7 +392,8 @@ public final class App {
             return "The app could not read or save a file. Close files open in other programs and check that the app's folder "
                     + "allows saving, then retry.";
         }
-        return "Ensure folders are zipped. If it stops again, check the technical details below";
+        return "Open Technical details below to see which file or step failed. Fix or replace that upload, "
+                + "then click Run Batch Grading again. Marks from earlier runs are still in Past gradings.";
     }
 
     private static JtUploadedFile scoresheetTemplateUpload(JtContainer container) {
@@ -514,7 +512,7 @@ public final class App {
         if (task.cancellationRequested()) {
             state.put("grading-notice", result != null && result.run() != null
                     ? "The batch stopped after marks were saved. You can review those marks below."
-                    : "Grading cancelled. Both input selections have been cleared. Previous saved marks are available in Past gradings.");
+                    : "Grading cancelled. Previous saved marks are available in Past gradings.");
         } else if (task.failure() != null) {
             state.put("grading-error",
                     Objects.toString(task.failure().getMessage(), "The grading process stopped unexpectedly."));
@@ -705,7 +703,7 @@ public final class App {
                         : "Code similarity ("
                                 + (flaggedPairs.getAsInt() == 0 ? "none flagged" : flaggedPairs.getAsInt() + " flagged")
                                 + ")";
-        var tabs = Jt.tabs(List.of("Performance dashboard", "Score Report", similarityTab, "AI review"))
+        var tabs = Jt.tabs(List.of("Performance dashboard", "Marks", similarityTab, "AI review"))
                 .key(tabsKey).use();
         GradingRun run = showPerformanceDashboard(folder, tabsKey, tabs.tab(0));
         JtContainer marks = tabs.tab(1);
@@ -746,7 +744,7 @@ public final class App {
                 showAiReview(folder, scores.content(), run, tabs.tab(3));
             } else {
                 Jt.info("AI review needs an available scores preview. "
-                        + "Open Score Report to check the scores report.").use(tabs.tab(3));
+                        + "Open the Marks tab to check the scores report.").use(tabs.tab(3));
             }
         } catch (IllegalArgumentException e) {
             showError("These saved marks could not be displayed.",
@@ -789,7 +787,7 @@ public final class App {
             return run;
         } catch (IOException | IllegalArgumentException | IllegalStateException e) {
             showError("The performance dashboard could not be loaded.",
-                    "Open Score Report for the saved scores, or choose another run in Past gradings.",
+                    "Open the Marks tab for the saved scores, or choose another run in Past gradings.",
                     e.getMessage(), parent);
             return null;
         }
@@ -843,7 +841,7 @@ public final class App {
             Path report = reportFolder(log).toAbsolutePath().normalize();
             if (!Files.isRegularFile(report.resolve("pairs.csv"))
                     || !Files.isRegularFile(report.resolve("index.html"))) {
-                throw new IOException("The plagiarism job did not save a complete report.");
+                throw new IOException("The code similarity check did not save a complete report.");
             }
             Files.writeString(uploadRun.resolve("plagiarism-report.txt"), report.toString(), StandardCharsets.UTF_8);
             return "";
@@ -856,7 +854,7 @@ public final class App {
         String error = Jt.sessionState().getString("plagiarism-error-" + savedRun.toAbsolutePath().normalize(), "");
         if (!error.isBlank()) {
             showError("The code similarity check did not finish.",
-                    "Your marks are saved. To try the check again, run a new batch with Check plagiarism enabled.",
+                    "Your marks are saved. To try the check again, run a new batch with Check code similarity turned on.",
                     error, parent);
         }
         Path marker = similarityMarker(savedRun);
@@ -865,7 +863,7 @@ public final class App {
                     + "Enable the code similarity check when grading a new batch to generate one.").use(parent);
             return;
         }
-        Jt.subheader("Plagiarism Check").use(parent);
+        Jt.subheader("Code similarity").use(parent);
         try {
             Path report = Path.of(ReportFiles.readBounded(marker, SETTINGS.reports().previewBytes()).trim());
             String pairs = ReportFiles.readBounded(report.resolve("pairs.csv"), SETTINGS.reports().previewBytes());
@@ -881,7 +879,7 @@ public final class App {
             Jt.html(DOWNLOADS.reportLink(report)).use(parent);
         } catch (IOException | IllegalArgumentException e) {
             showError("The saved code similarity report could not be opened.",
-                    "Choose another saved run, or run this batch again with Check plagiarism enabled.", e.getMessage(),
+                    "Choose another saved run, or run this batch again with Check code similarity turned on.", e.getMessage(),
                     parent);
         }
     }
@@ -922,7 +920,7 @@ public final class App {
     static Path reportFolder(String log) throws IOException {
         String folder = lineValue(log, "Report: ");
         if (folder.isBlank()) {
-            throw new IOException("The plagiarism job did not say where it wrote its report.");
+            throw new IOException("The code similarity check did not say where it saved its report.");
         }
         return Path.of(folder.trim());
     }
@@ -931,7 +929,7 @@ public final class App {
         List<List<String>> rows = parseCsv(csv);
         List<String> required = List.of("question", "student_a", "student_b", "similarity", "overlap", "flagged");
         if (rows.isEmpty() || !rows.get(0).containsAll(required)) {
-            throw new IllegalArgumentException("The plagiarism report is missing required columns.");
+            throw new IllegalArgumentException("The code similarity report is missing required columns.");
         }
         List<String> header = rows.get(0);
         List<String> labels = List.of("Question", "Student A", "Student B", "Similarity", "Overlap");
