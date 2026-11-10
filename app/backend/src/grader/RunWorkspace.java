@@ -6,6 +6,7 @@ import java.nio.file.*;
 
 import config.AppConfig;
 import filesystem.FileTree;
+import report.ArrangementReport;
 final class RunWorkspace implements AutoCloseable {
     final AppConfig config;
     final List<Path> submissions;
@@ -64,7 +65,7 @@ final class RunWorkspace implements AutoCloseable {
             }
             AppConfig config = original.with("work.dir", work.resolve("extracted").toString())
                     .with("arranged.dir", arranged.toString())
-                    .with("report.file", work.resolve("arrangement-report.csv").toString());
+                    .with("report.file", work.resolve(ArrangementReport.FILE_NAME).toString());
             return new RunWorkspace(config, copies, work, arranged);
         } catch (IOException | RuntimeException | Error failure) {
             try { FileTree.deleteRecursively(work); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }

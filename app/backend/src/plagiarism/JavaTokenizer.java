@@ -1,9 +1,8 @@
 package plagiarism;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
+// AI-generated (Claude Code): normalises Java source into tokens that survive renaming and reformatting.
 /**
  * Splits Java source into tokens that ignore cosmetic changes.
  *
@@ -13,6 +12,10 @@ import java.util.Set;
  * statements are dropped because every student writes the same ones.
  */
 public final class JavaTokenizer {
+
+    /** Normalised token kind and its 1-based source line for highlighting matches. */
+    public record Token(String kind, int line) {
+    }
 
     static final String IDENTIFIER = "ID";
     static final String LITERAL = "LIT";
@@ -34,10 +37,12 @@ public final class JavaTokenizer {
 
     private static final String TEXT_BLOCK_QUOTE = "\"\"\"";
 
+    // AI-generated (Claude Code): lexes the source and drops package and import statements.
     public List<Token> tokenize(String source) {
         return withoutImports(new Lexer(source).readAll());
     }
 
+    // AI-generated (Claude Code): keeps keywords, maps true/false/null to LIT and every other word to ID.
     private static String kindOf(String word) {
         if (KEYWORDS.contains(word)) {
             return word;
@@ -45,6 +50,7 @@ public final class JavaTokenizer {
         return LITERAL_WORDS.contains(word) ? LITERAL : IDENTIFIER;
     }
 
+    // AI-generated (Claude Code): skips tokens from each import/package keyword up to its semicolon.
     /** Drops every {@code import ...;} and {@code package ...;} statement. */
     private static List<Token> withoutImports(List<Token> tokens) {
         List<Token> kept = new ArrayList<>(tokens.size());
@@ -61,6 +67,7 @@ public final class JavaTokenizer {
         return kept;
     }
 
+    // AI-generated (Claude Code): single-pass lexer that tracks line numbers for highlighting.
     /** Reads the source once from start to end, keeping track of the current line. */
     private static final class Lexer {
         private final String source;
@@ -72,6 +79,8 @@ public final class JavaTokenizer {
             this.source = source;
         }
 
+        // AI-generated (Claude Code): skips whitespace and comments and emits literal, word and operator
+        // tokens.
         List<Token> readAll() {
             while (pos < source.length()) {
                 char c = source.charAt(pos);
@@ -100,7 +109,7 @@ public final class JavaTokenizer {
 
         /** Records the token from here to {@code end} and moves past it. */
         private void add(String kind, int end) {
-            tokens.add(new Token(kind, source.substring(pos, end), line));
+            tokens.add(new Token(kind, line));
             moveTo(end);
         }
 
@@ -121,6 +130,8 @@ public final class JavaTokenizer {
             return close < 0 ? source.length() : close + 2;
         }
 
+        // AI-generated (Claude Code): finds the closing quote, skipping escapes; unclosed literals stop at
+        // the line end.
         /**
          * Index just past the closing quote, skipping backslash escapes. An unclosed string or
          * char literal stops at the end of its line.
@@ -149,6 +160,7 @@ public final class JavaTokenizer {
                     || (c == '.' && pos + 1 < source.length() && Character.isDigit(source.charAt(pos + 1)));
         }
 
+        // AI-generated (Claude Code): scans decimal, hex, underscore, suffix and exponent number forms.
         /** Covers forms like {@code 42}, {@code 0x1F}, {@code 1_000L}, {@code 3.5e-2} and {@code 0x1p+3}. */
         private int endOfNumber() {
             boolean hex = source.startsWith("0x", pos) || source.startsWith("0X", pos);
@@ -171,6 +183,7 @@ public final class JavaTokenizer {
             return i;
         }
 
+        // AI-generated (Claude Code): matches the longest operator first so >>>= stays one token.
         private String operatorHere() {
             for (String operator : OPERATORS) {
                 if (source.startsWith(operator, pos)) { return operator; }

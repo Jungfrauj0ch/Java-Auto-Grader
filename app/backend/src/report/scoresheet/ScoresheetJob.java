@@ -1,9 +1,7 @@
 package report.scoresheet;
 
-import java.io.IOException;
-import java.io.PrintStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.*;
+import java.nio.file.*;
 import java.util.List;
 
 import config.AppConfig;
@@ -64,7 +62,7 @@ public final class ScoresheetJob {
     private static void printPreview(ExportPreview preview, PrintStream out, PrintStream err) {
         out.println("Course scoresheet preview for run " + preview.runId());
         out.println("Template: " + preview.source());
-        out.println("Scope: every student in the selected run.");
+        out.println("Scope: matching students in the existing scoresheet rows. No new rows are added.");
         out.printf("Template rows: %d | matched: %d | changes: %d%n",
                 preview.rowCount(), preview.matchedCount(), preview.changes().size());
         for (ExportPreview.Change change : preview.changes()) {

@@ -43,7 +43,7 @@ ai.model=openai/gpt-oss-120b
 ai.api.key.env=GROQ_API_KEY
 ai.timeout.seconds=90
 ai.max.output.tokens=3000
-ai.max.input.characters=18000
+ai.max.input.characters=48000
 ```
 
 Generation supports Groq only. No provider selection is required. An older configuration
@@ -51,8 +51,8 @@ that explicitly selects OpenAI must be updated to these settings.
 
 An optional third candidate is `ai.model=qwen/qwen3.8-27b`. Groq lists strict JSON-schema
 support and the same published free limits as the two GPT-OSS models, but Qwen is a preview
-model. Confirm account access and project permissions, then verify the model label in a
-fresh preview. Production GPT-OSS models offer a more stable lifecycle for a fixed marking
+model. Confirm account access and project permissions, then verify `ai.model` in the
+configuration. Production GPT-OSS models offer a more stable lifecycle for a fixed marking
 walkthrough; no model is approved merely because it generates valid JSON. There is no
 automatic model fallback or frontend model selector. Sources:
 [Groq models](https://console.groq.com/docs/models),
@@ -141,47 +141,69 @@ grading, not from an AI response.
    **Run Batch Grading**. Confirm the six totals above.
 4. In **Score Report**, under **CSV reports**, download `scores.csv` as the before-generation copy.
 5. Open the **AI review** tab, set **Review type** to **Student feedback** and
-   **Student** to `jing.lim.2021`. Leave **Assessment context (optional)** empty.
-6. Click **Preview AI input**. Confirm the provider is Groq and the model matches your
-   chosen profile (`openai/gpt-oss-120b` above), the key is configured,
-   and no request has yet been sent. Read
-   the evidence and its IDs. This student's sample contains compilation failures;
-   the preview does not contain the full compiler logs or source code.
-7. Click **Generate AI report** once after reviewing the preview. Wait for either the
-   report or a clear provider error. Repeated clicks are unnecessary.
-8. Inspect **Review report**, then download `ai-review.txt`. In new reports, open
+   **Student** to `jing.lim.2021` and **Question to review** to `Q1`. Paste the actual Q1
+   requirements into **Assessment context (optional)**; do not substitute invented requirements.
+6. Read the notice above **Generate AI report**. Student feedback sends Q1's complete
+   available retained Java files, recorded results and assessment context to Groq and uses
+   the account's quota. Check the retained source and context for sensitive text.
+7. Click **Generate AI report** once. Input preparation and generation run together.
+   Wait for the report or read the visible error reason and next step. Expand
+   **Technical details (for troubleshooting)** when more detail is needed.
+8. Inspect **Review report**, confirm its model matches the configured profile, then
+   download `ai-review.txt`. In new reports, open
    **All recorded results (Java)** for the full fact summary, then read the suggestion cards. Each check pairs
-   **Recorded observations (Java)** with **Suggested check (AI)**. The model selects IDs
-   and proposes actions; Java writes the observations. Review each suggestion against
+   **Recorded observations (Java)** with **Feedback (AI)** for student feedback, or
+   **Suggested check (AI)** for class review. The model selects IDs and writes advice;
+   Java writes the observations. Review each suggestion against
    those facts and the question requirements; valid JSON and IDs do not prove correctness.
+   New student reports describe supported strengths and improvements for **Q1 only**,
+   with no numerical AI ratings. Advice may discuss code quality, the approach and Java
+   usage where the source supports it. Missing source limits feedback to recorded results.
+   Full-code requests use more tokens. If input preparation exceeds the local character limit it
+   stops without sending; if Groq rejects the request, check the account's token limits.
 9. Expand **Saved AI reports**, choose the new report by its date, review type and model,
    then click **Open saved report**. It should show the same saved report and one download
    without a new AI call.
 10. Download `scores.csv` again from the same grading run. It must be unchanged. The AI
     report should suggest checks or learning next steps, not award replacement marks.
 
-Successful generation saves the preview, structured response, readable report and
+Successful generation saves the request input, structured response, readable report and
 metadata beside the selected run in `<results>/.ai-reviews/<run>/<review>/`. Preserve
 that entire review folder if the team wants a saved example for the presentation.
 Label it as an earlier generated report when demonstrating it; reopening it is not
 fresh inference.
 
+For the starter-code regression, select `chee.teo.2022` (or its exact saved username)
+and Q1, then generate another report. The request should include both complete Java files
+and declared review/context-only line ranges before each supplied `main`.
+The review should not criticize repeated `inputs`
+initialization in the supplied tests, propose accepting floating-point numbers in Q1b,
+or require extra logging. Optional Q1a refactoring is acceptable; Q1b may need no change.
+Use the actual Q1 requirements as context. Confirm these points
+against the generated prose: automated tests validate the evidence and report handling,
+not whether a particular live response follows every instruction.
+
+For the final demonstration check, review three representative cases: correct code,
+a partially correct answer and a compilation failure. Select the matching question and
+use its actual requirements each time. Check that the advice is useful for the observed
+case, does not invent requirements, contains no numerical AI ratings, and leaves marks
+unchanged. Also reopen a saved report and check its download. Record what was actually
+tested; these examples do not establish accuracy for every student or future response.
+
 ## What to record
 
-Record the submitted application commit/version, provider, model, displayed reasoning setting, configuration above,
-sample filenames, selected task/student, empty context, input hash and generation time.
+Record the submitted application commit/version, provider, model, reasoning setting, configuration above,
+sample filenames, selected task/student/question, the exact context, input hash and generation time.
 The report already records the provider, model, prompt version, input hash and timestamp. Keep
 the grading outputs and the generated report together for comparison.
 
-The displayed **Preview hash** binds Groq, the selected model, reasoning setting and output
-budget to the evidence. Changing any of these after preview requires a fresh preview.
-Changing only the model configuration does not require restarting Javelit, because the
-backend reloads it for each operation. After a backend-only rebuild with `compile.bat`,
-preview again; each operation starts a fresh backend JVM. Environment changes require
-restarting from the shell with the key, and frontend code changes may require a restart.
-After the v5 upgrade, create a fresh preview and confirm `Prompt version: grading-assistant-v5`.
+Each Generate action reads fresh evidence and configuration in one backend operation.
+Changing the model configuration takes effect on the next Generate action. A backend-only
+rebuild with `compile.bat` also takes effect on the next action, which starts a fresh backend JVM.
+Environment changes require restarting from the shell with the key, and frontend code changes
+may require a restart. Confirm `grading-assistant-v12` in the generated report's details.
 Prompt versions intentionally produce different input hashes, even for identical task data.
-Previously saved v1–v4 reports remain readable with their original text.
+The optional CLI preview and hash check are described in [AI_ASSISTANCE.md](AI_ASSISTANCE.md#backend-job).
 
 ## Small model comparison
 
@@ -193,16 +215,16 @@ prefer GPT-OSS, not proof of better advice: the saved reports show mistakes from
 Sources: [Groq model catalogue](https://console.groq.com/docs/models) and
 [structured outputs](https://console.groq.com/docs/structured-outputs).
 
-First evaluate v5 with the current `openai/gpt-oss-120b` profile and the assessment context
+First evaluate the current prompt with the `openai/gpt-oss-120b` profile and the assessment context
 used for the latest saved report. For an optional model comparison, change only `ai.model`
-to `qwen/qwen3.8-27b` or `openai/gpt-oss-20b`, then preview again. Keep the run, task,
+to `qwen/qwen3.8-27b` or `openai/gpt-oss-20b`, then generate another report. Keep the run, task,
 context and budgets identical. No additional integration or new key is needed. Record
 each model's reasoning setting and confirm project access. A successful call does not
 establish report accuracy.
 
 Generate one **Class review** per model from the same saved run, context and
-unchanged budgets. Preview again after changing `ai.model`; confirm the **Input hash**
-matches across models using the same prompt version. Rename downloaded copies by model.
+unchanged budgets. Confirm the **Input hash** in the reports matches across models using
+the same prompt version. Rename downloaded copies by model.
 Compare the relevance, usefulness and clarity of the suggested checks. The Java observations
 should match across models; the AI should not recount them or generalise samples inside
 its advice. Do not treat the number of checks or report length as quality. Record failed
@@ -213,7 +235,7 @@ answer; GPT-OSS uses `low`. Record this difference alongside the model compariso
 previous Qwen JSON-validation failure mentioned the completion limit; hidden reasoning
 still used tokens. The user's saved report on 2026-10-29 confirms a successful live Qwen
 generation with reasoning disabled; one success does not establish reliability or better
-report quality. Prepare a fresh preview after a prompt or settings change.
+report quality. Generate another report to evaluate a prompt or settings change.
 
 On 2026-10-26 the user generated v1 reviews for 20b and 120b from run `20261021-101031`.
 That historical run contains seven entries, including `T2`, and is separate from the six-file
@@ -245,14 +267,14 @@ For a focused comparison with the latest saved v4 report:
 1. Choose saved run `20261021-101031` and **Class review**. This is the historical
    seven-entry run, separate from the six-file clean-package exercise above.
 2. Keep `openai/gpt-oss-120b`, reasoning `low`, the 3,000-token output limit and the
-   18,000-character input limit. Paste the same Q1–Q3 context from the local file
+   48,000-character input limit. Paste the same Q1–Q3 context from the local file
    `output/assessment-context-is442.txt` into **Assessment context (optional)**. That file
    belongs to this development workspace; include an approved copy separately if needed
    for submission rather than assuming ignored output files accompany a clean checkout.
-3. Preview again. Confirm `grading-assistant-v5`, all 45 evidence records and zero omitted
-   records. Compare the context and task data with the saved v4 review. The input hash
-   changes with the prompt version even when the task data is identical.
-4. Generate once, download the report, and keep the earlier v4 report for comparison.
+3. Generate once and confirm `grading-assistant-v12` in **Report details**. The saved
+   `request.json` records the exact task data and evidence coverage for comparison with the
+   saved v4 review. The input hash changes with the prompt version even when task data is identical.
+4. Download the report and keep the earlier v4 report for comparison.
    Check that each action is useful alongside its Java observations and follows the
    supplied question requirements.
 
@@ -269,11 +291,11 @@ Assess the new report against:
 | Compilation and submission warnings | Four compilation events affect two students. Treat possible links between warnings and failures as hypotheses, with a check to confirm them. |
 | Samples and causes | An example output does not describe every student's result or prove why the code behaved that way. |
 
-The context was prepared from the actual question requirements; student source code is
-still excluded from the AI request. The new structure prevents AI from replacing Java's
-factual sections, but free-text `next_step` suggestions can still contain unsupported
-claims. Review them rather than treating them as verified diagnoses. No live v5 generation
-is claimed by this guide; the workflow above is the remaining manual evaluation.
+The context was prepared from the actual question requirements. Class review uses aggregate
+results; student reviews include complete available retained Java files for one selected question. The structure
+prevents AI from replacing Java's factual sections, but descriptive feedback can still be
+mistaken. Check it against the question and cited code. The current prompt still requires
+a live, instructor-reviewed evaluation; old successful calls do not verify a new prompt.
 
 ## Acceptance checklist
 
@@ -286,9 +308,10 @@ Before handing over the submission, the team should record actual results for:
 
 - [ ] A clean extracted package launches on the evaluation machine.
 - [ ] The six sample marks match the table.
-- [ ] Preview works with no API key and makes no network request.
-- [ ] With the evaluation key, Groq returns a report for the inspected preview.
+- [ ] Generate shows a clear configuration error when the API key is missing.
+- [ ] With the evaluation key, Generate returns a Groq report for the selected inputs.
 - [ ] A team member checks the report's claims and limitations against the sample evidence.
+- [ ] Correct, partial and compilation-failure examples receive useful descriptive feedback without numerical AI ratings.
 - [ ] Download and reopening work; the marks CSV remains unchanged.
 - [ ] The guide identifies the exact tested commit/model and the key's agreed active period.
 
@@ -299,13 +322,14 @@ synthetic responses from a localhost server and never prove that a real key/mode
 
 | Result | Next step |
 | --- | --- |
-| `GROQ_API_KEY` is not set | Stop the app, set the variable in the same shell, and relaunch. Preview and grading still work. |
-| HTTP 400 | Rebuild the backend with `compile.bat`, preview again and verify the model/settings. Qwen uses reasoning `none` with a JSON-compatible format. `json_validate_failed` mentioning `max_completion_tokens` suggests budget pressure but does not prove it. If it still fails, record the safe type/code/parameter labels for review. No automatic retry or budget increase is made. |
+| `GROQ_API_KEY` is not set | Stop the app, set the variable in the same shell, and relaunch. Then click Generate again. |
+| HTTP 400 | Rebuild the backend with `compile.bat`, verify the model/settings and click Generate again. Qwen uses reasoning `none` with a JSON-compatible format. `json_validate_failed` mentioning `max_completion_tokens` suggests budget pressure but does not prove it. If it still fails, record the safe type/code/parameter labels for review. No automatic retry or budget increase is made. |
 | HTTP 401 or 403 | Ask the team to check the key and project/model permissions. Do not paste the key into the UI or an error report. |
 | HTTP 429 | Check the account's remaining quota/reset time and wait before a deliberate retry. Creating another key does not create another organisation quota. |
+| HTTP 413 | The request is too large. Student feedback now reviews one question at a time; keep optional context specific to that question. If it still fails, shorten that context or check provider limits. Raising the local character limit or repeatedly retrying the same input will not fix it. |
 | Timeout or transport error | Check internet access and provider availability, then retry deliberately. No automatic retry or provider switch occurs. |
 | Incomplete or invalid response | No report is saved. Keep the grading result and let the team review model/settings before retrying. |
 
 For the code walkthrough, see the small class-responsibility table in
 [AI_ASSISTANCE.md](AI_ASSISTANCE.md#saved-reports-and-implementation). The same
-`AiReviewService` serves Javelit and the CLI; the deterministic grader never calls AI.
+`AiReviewService` serves Javelit through `AiReviewJob`; the deterministic grader never calls AI.

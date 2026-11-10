@@ -1,10 +1,8 @@
 package grader;
 
-import java.util.*;
 import java.nio.file.Path;
 import java.time.Duration;
 
-import analytics.ClassAnalytics;
 import config.AppConfig;
 
 /**
@@ -24,7 +22,7 @@ public record GraderSettings(
         Duration runTimeout,
         Duration compileTimeout,
         int threads,
-        ClassAnalytics.Settings analytics) {
+        double passPercent) {
 
     public static GraderSettings from(AppConfig config) {
         String configuredPassPercent = config.optional("analytics.pass.percent", "50");
@@ -43,6 +41,6 @@ public record GraderSettings(
                 Duration.ofSeconds(config.testerTimeoutSeconds()),
                 Duration.ofSeconds(config.compileTimeoutSeconds()),
                 config.positiveInt("execution.threads", Math.min(4, Runtime.getRuntime().availableProcessors())),
-                new ClassAnalytics.Settings(passPercent));
+                passPercent);
     }
 }

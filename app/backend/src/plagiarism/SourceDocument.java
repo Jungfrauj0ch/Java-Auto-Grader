@@ -1,10 +1,11 @@
 package plagiarism;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import plagiarism.Fingerprinter.Fingerprint;
+import plagiarism.JavaTokenizer.Token;
 
+import java.util.*;
+
+// AI-generated (Claude Code): holds one student's files, tokens and fingerprints for one question.
 /**
  * One student's code for one question, ready to compare.
  *
@@ -25,6 +26,7 @@ public record SourceDocument(String username, String question, List<SourceFile> 
         fingerprints = List.copyOf(fingerprints);
     }
 
+    // AI-generated (Claude Code): collects the fingerprint hashes into a set for fast intersection.
     public Set<Long> hashes() {
         Set<Long> hashes = new HashSet<>();
         for (Fingerprint fingerprint : fingerprints) {
@@ -33,6 +35,7 @@ public record SourceDocument(String username, String question, List<SourceFile> 
         return hashes;
     }
 
+    // AI-generated (Claude Code): returns a copy with starter-code fingerprints removed.
     /** The same document with fingerprints in {@code excluded} removed. */
     public SourceDocument without(Set<Long> excluded) {
         if (excluded.isEmpty()) {

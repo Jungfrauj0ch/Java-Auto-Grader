@@ -1,8 +1,8 @@
 package marking;
 
-
 import java.util.*;
 import model.*;
+import marking.TesterOutputParser.TesterOutput;
 
 /*
  * Converts tester runs into marks for one student.
@@ -33,10 +33,6 @@ public final class GradingEngine {
 
     public GradingEngine(MarkingScheme scheme) {
         this.scheme = scheme;
-    }
-
-    public MarkingScheme scheme() {
-        return scheme;
     }
 
     /*
@@ -97,7 +93,7 @@ public final class GradingEngine {
         }
     }
 
-    /* Grades one tester run. Package-private so the self-test can exercise each rule directly. */
+    /** Grades one tester run, preserving failures as reviewable results. */
     PartResult gradePart(TesterInfo spec, ExecutionResult execution) {
         double max = MarkingScheme.safeMax(spec);
         List<String> remarks = new ArrayList<>();
@@ -140,10 +136,15 @@ public final class GradingEngine {
             remarks.add(REVIEW_PREFIX + "captured output was cut off");
         }
 
-        if (execution.status() == ExecutionStatus.COMPLETED && output.finished()) {
+        // A numeric debug line is not a final score if the tester started but did not finish its tests.
+        // CSV summaries can omit individual verdicts, so keep their existing scoring behaviour.
+        boolean incompleteTests = !output.componentScores() && !output.testCases().isEmpty()
+                && cases.stream().anyMatch(test -> test.outcome() == TestCaseResult.Outcome.NOT_RUN);
+        if (execution.status() == ExecutionStatus.COMPLETED && output.finished() && !incompleteTests) {
             double reported = output.reportedScore().getAsDouble();
             double awarded = MarkMath.round(MarkMath.clamp(reported, 0, max));
-            if (Math.abs(reported - passed * perTest) > MarkMath.EPSILON) {
+            if (!output.componentScores() && !output.testCases().isEmpty()
+                    && Math.abs(reported - passed * perTest) > MarkMath.EPSILON) {
                 remarks.add(REVIEW_PREFIX + "tester reported " + MarkMath.format(reported) + " but "
                         + passed + " test(s) printed Passed");
             }
@@ -151,12 +152,16 @@ public final class GradingEngine {
                 remarks.add(REVIEW_PREFIX + "reported score " + MarkMath.format(reported)
                         + " is outside 0.." + MarkMath.format(max) + ", clamped");
             }
-            remarks.add(0, passed + "/" + cases.size() + " tests passed");
+            remarks.add(0, output.testCases().isEmpty()
+                    ? "Tester reported " + MarkMath.format(reported) + "/" + MarkMath.format(max)
+                    : passed + "/" + cases.size() + " tests passed");
             return result(spec, max, awarded, GradeStatus.forScore(awarded, max), cases, remarks, raw);
         }
 
         GradeStatus status = failureStatus(execution);
-        String what = failureDescription(execution, output);
+        String what = execution.status() == ExecutionStatus.COMPLETED && output.finished() && incompleteTests
+                ? "Exited before completing all tests; ignored the reported score"
+                : failureDescription(execution, output);
 
         double awarded = scheme.partialCredit() ? MarkMath.round(MarkMath.clamp(passed * perTest, 0, max)) : 0;
         remarks.add(0, what + "; " + (scheme.partialCredit()

@@ -1,6 +1,6 @@
 package ai;
 
-import java.util.Locale;
+import java.util.*;
 
 /** Instructor-requested assistance; none of these tasks awards or changes marks. */
 public enum AiTask {
@@ -13,6 +13,9 @@ public enum AiTask {
     AiTask(String label, String option) { this.label = label; this.option = option; }
     public String label() { return label; }
     public String option() { return option; }
+
+    /** Test ideas remains readable in saved history, but is no longer offered for new reviews. */
+    public static List<AiTask> available() { return List.of(CLASS_REVIEW, STUDENT_FEEDBACK); }
 
     public static AiTask parse(String value) {
         return switch (value.toLowerCase(Locale.ROOT)) {

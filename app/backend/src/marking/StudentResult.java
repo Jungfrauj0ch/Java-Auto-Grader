@@ -42,19 +42,13 @@ public record StudentResult(
 
     /* Sum of question marks minus penalties, never below zero. */
     public double total() {
-        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
-        for (QuestionResult question : questions) {
-            marks.accept(question.awarded());
-        }
-        return MarkMath.round(Math.max(0, marks.getSum() - penalty));
+        double questionMarks = questions.stream().mapToDouble(QuestionResult::awarded).sum();
+        return MarkMath.round(Math.max(0, questionMarks - penalty));
     }
 
     public double maxTotal() {
-        DoubleSummaryStatistics marks = new DoubleSummaryStatistics();
-        for (QuestionResult question : questions) {
-            marks.accept(question.maxMarks());
-        }
-        return MarkMath.round(marks.getSum());
+        double maximumMarks = questions.stream().mapToDouble(QuestionResult::maxMarks).sum();
+        return MarkMath.round(maximumMarks);
     }
 
     /* Total as a percentage of the maximum, 0..100. */
@@ -77,11 +71,9 @@ public record StudentResult(
     }
 
     public Optional<PartResult> part(String name) {
-        for (QuestionResult question : questions) {
-            for (PartResult part : question.parts()) {
-                if (part.part().equals(name)) {
-                    return Optional.of(part);
-                }
+        for (PartResult part : parts()) {
+            if (part.part().equals(name)) {
+                return Optional.of(part);
             }
         }
         return Optional.empty();

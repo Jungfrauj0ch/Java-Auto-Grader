@@ -1,26 +1,13 @@
 package ai;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
+import java.io.*;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.net.http.*;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.StringJoiner;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Flow;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.*;
+import java.util.concurrent.*;
 import java.util.function.Function;
 
 /** Bounded HTTP requests; GroqProvider owns the request and response JSON format. */
@@ -89,13 +76,38 @@ final class AiHttpClient {
             throw new IOException("AI provider rejected the credentials or access permissions (HTTP " + status + ").");
         }
         if (status == 429) {
-            throw new IOException("AI provider rate or quota limit reached (HTTP 429). No automatic retry was made.");
+            throw new IOException("AI provider rate or quota limit reached (HTTP 429). "
+                    + retryGuidance(response) + " No automatic retry was made.");
+        }
+        if (status == 413) {
+            throw new IOException("AI request is too large for the provider (HTTP 413). "
+                    + "Use student feedback for one question and shorten its assessment context, "
+                    + "or check the provider's request limits. Raising the local character limit will not fix this. "
+                    + "No automatic retry was made.");
         }
         if (status < 200 || status >= 300) {
-            throw new IOException("AI provider returned HTTP " + status + rejectionDetails(response.body())
-                    + ". No automatic retry was made.");
+            String details = rejectionDetails(response.body());
+            String guidance = details.contains("code: json_validate_failed")
+                    ? " Groq could not generate the required JSON report format. No report was saved. You can retry manually."
+                    : "";
+            throw new IOException("AI provider returned HTTP " + status + details + "." + guidance
+                    + " No automatic retry was made.");
         }
         return response.body();
+    }
+
+    /** Groq's Retry-After header gives seconds to wait; never show raw provider text. */
+    private static String retryGuidance(HttpResponse<?> response) {
+        try {
+            long seconds = response.headers().firstValueAsLong("Retry-After").orElse(-1);
+            if (seconds >= 0) {
+                return "Groq suggests waiting " + seconds + (seconds == 1 ? " second" : " seconds")
+                        + " before trying again.";
+            }
+        } catch (NumberFormatException ignored) {
+            // A missing or invalid wait time should not hide the rate-limit error.
+        }
+        return "Groq did not provide a usable retry time.";
     }
 
     /** Report only known machine labels; provider messages can echo keys, prompts or failed output. */
@@ -188,5 +200,7 @@ final class AiHttpClient {
         public void onComplete() { result.complete(bytes.toByteArray()); }
     }
 
-    private static final class ResponseTooLargeException extends IOException { }
+    private static final class ResponseTooLargeException extends IOException {
+        private static final long serialVersionUID = 1L;
+    }
 }

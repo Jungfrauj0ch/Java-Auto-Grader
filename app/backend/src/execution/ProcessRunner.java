@@ -2,10 +2,10 @@ package execution;
 
 import java.util.*;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.*;
-import java.util.function.BiConsumer;
 
 import model.ProcessEvidence;
 
@@ -14,6 +14,19 @@ import model.ProcessEvidence;
  * expires.
  */
 public class ProcessRunner {
+
+    /** Output and completion status of one operating-system process. */
+    public record Result(int exitCode, String stdout, String stderr,
+            boolean timedOut, long durationMs, boolean outputTruncated) {
+        public boolean succeeded() {
+            return !timedOut && exitCode == 0;
+        }
+
+        public ProcessEvidence evidence(String phase) {
+            return new ProcessEvidence(phase, exitCode, durationMs, timedOut, outputTruncated, stdout, stderr);
+        }
+    }
+
     private static final int NO_EXIT_CODE = -1;
     // Check often enough to discover children before their parent exits.
     private static final Duration CHILD_PROCESS_CHECK_INTERVAL = Duration.ofMillis(25);
@@ -22,7 +35,8 @@ public class ProcessRunner {
     private static final Map<Process, Set<ProcessHandle>> ACTIVE_PROCESS_TREES = new ConcurrentHashMap<>();
 
     static {
-        // Java runs this thread during JVM shutdown to stop tracked compilers and testers.
+        // Java runs this thread during JVM shutdown to stop tracked compilers and
+        // testers.
         Thread shutdownCleanup = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -48,17 +62,7 @@ public class ProcessRunner {
         }
     }
 
-    public ExecutionResult run(List<String> command, Path workingDirectory) {
-        return run(command, workingDirectory, null);
-    }
-
-    /*
-     * Runs a command and notifies an optional observer after cleanup, even if the
-     * command fails.
-     * Interruption cancels the run; launch and cleanup errors abort grading.
-     */
-    public ExecutionResult run(List<String> command, Path workingDirectory,
-            BiConsumer<String, ExecutionResult> observer) {
+    public Result run(List<String> command, Path workingDirectory) {
         if (command == null || command.isEmpty()) {
             throw new IllegalArgumentException("A subprocess command is required");
         }
@@ -141,31 +145,9 @@ public class ProcessRunner {
         if (failure == null && Thread.currentThread().isInterrupted()) {
             failure = cancellationException(null);
         }
-        ExecutionResult result = new ExecutionResult(exitCode, stdout.text(), stderr.text(), timedOut,
+        Result result = new Result(exitCode, stdout.text(), stderr.text(), timedOut,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - executionStartNanos),
                 captureIncomplete || stdout.truncated() || stderr.truncated());
-        if (observer != null) {
-            try {
-                String outcome;
-                if (process == null) {
-                    outcome = ProcessEvidence.NOT_STARTED;
-                } else if (failure instanceof CancellationException) {
-                    outcome = ProcessEvidence.CANCELLED;
-                } else if (failure != null) {
-                    outcome = ProcessEvidence.FAILED;
-                } else if (timedOut) {
-                    outcome = ProcessEvidence.TIMEOUT;
-                } else if (exitCode == 0) {
-                    outcome = ProcessEvidence.COMPLETED;
-                } else {
-                    outcome = ProcessEvidence.FAILED;
-                }
-                observer.accept(outcome, result);
-            } catch (RuntimeException | Error observerFailure) {
-                failure = keepOriginalFailure(failure, observerFailure);
-            }
-        }
-
         if (failure instanceof RuntimeException runtime) {
             throw runtime;
         }
@@ -232,7 +214,7 @@ public class ProcessRunner {
         }
     }
 
-    // Keep the original error; cleanup and observer errors remain available as context.
+    // Keep the original error when cleanup also fails.
     private static Throwable keepOriginalFailure(Throwable original, Throwable additional) {
         if (original == null) {
             return additional;
@@ -249,5 +231,98 @@ public class ProcessRunner {
             cancellation.initCause(cause);
         }
         return cancellation;
+    }
+
+    /*
+     * Keeps a bounded prefix while continuing to read all output, so the child
+     * cannot block on a full pipe.
+     */
+    private static final class ProcessOutput {
+        private static final int BUFFER_SIZE = 8192;
+        private static final int MAX_OUTPUT_BYTES = 1_000_000;
+        private static final long OUTPUT_WAIT_MILLIS = 1000;
+
+        private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        private InputStream input;
+        private Thread reader;
+        private volatile boolean truncated;
+
+        void start(InputStream input) {
+            this.input = input;
+            reader = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    byte[] chunk = new byte[BUFFER_SIZE];
+                    try (InputStream stream = ProcessOutput.this.input) {
+                        int count;
+                        while ((count = stream.read(chunk)) != -1) {
+                            int room = MAX_OUTPUT_BYTES - buffer.size();
+                            buffer.write(chunk, 0, Math.min(room, count));
+                            if (count > room) {
+                                truncated = true;
+                            }
+                        }
+                    } catch (IOException ignored) {
+                    }
+                }
+            }, "grader-process-output");
+            reader.setDaemon(true);
+            reader.start();
+        }
+
+        String text() {
+            return buffer.toString(StandardCharsets.UTF_8);
+        }
+
+        boolean truncated() {
+            return truncated;
+        }
+
+        boolean finish() {
+            if (reader == null || waitForThread(reader)) {
+                return true;
+            }
+            // Closing a pipe can also block, so do it on a separate daemon thread.
+            Thread closer = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        input.close();
+                    } catch (IOException ignored) {
+                        // The process may already have closed the pipe.
+                    }
+                }
+            }, "close-grader-process-output");
+            closer.setDaemon(true);
+            closer.start();
+            waitForThread(reader);
+            waitForThread(closer);
+            return false;
+        }
+
+        private static boolean waitForThread(Thread thread) {
+            // join waits for the reader to finish before its captured output is used.
+            boolean interrupted = Thread.interrupted();
+            long start = System.nanoTime();
+            try {
+                while (thread.isAlive()) {
+                    long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+                    long remaining = OUTPUT_WAIT_MILLIS - elapsed;
+                    if (remaining <= 0) {
+                        return false;
+                    }
+                    try {
+                        thread.join(remaining);
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    }
+                }
+                return true;
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
     }
 }

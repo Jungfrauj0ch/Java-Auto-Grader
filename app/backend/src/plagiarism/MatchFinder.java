@@ -1,13 +1,11 @@
 package plagiarism;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import plagiarism.Fingerprinter.Fingerprint;
+import plagiarism.PairMatch.MatchRegion;
 
+import java.util.*;
+
+// AI-generated (Claude Code): turns shared fingerprints into line ranges for the side-by-side report.
 /**
  * Turns the fingerprints two answers share into matching line ranges for the report.
  *
@@ -28,6 +26,8 @@ final class MatchFinder {
         this.maxGap = kgram + window;
     }
 
+    // AI-generated (Claude Code): builds blocks, removes duplicate and enclosed regions, and numbers the
+    // rest.
     List<MatchRegion> find(SourceDocument a, SourceDocument b, Set<Long> shared) {
         List<Block> blocks = buildBlocks(a, b, shared);
         Collections.sort(blocks);
@@ -45,6 +45,8 @@ final class MatchFinder {
         return numbered;
     }
 
+    // AI-generated (Claude Code): greedily extends open blocks with shared fingerprints that follow in order
+    // in both answers.
     private List<Block> buildBlocks(SourceDocument a, SourceDocument b, Set<Long> shared) {
         Map<Long, List<Fingerprint>> placesInB = placesOf(b, shared);
         List<Block> blocks = new ArrayList<>();
@@ -69,6 +71,7 @@ final class MatchFinder {
         return blocks;
     }
 
+    // AI-generated (Claude Code): drops open blocks too far behind to be extended.
     /** Drops the open blocks that fingerprint {@code inA} is too far from to ever extend. */
     private void closeUnreachable(List<Block> open, Fingerprint inA) {
         Iterator<Block> blocks = open.iterator();
@@ -79,6 +82,7 @@ final class MatchFinder {
         }
     }
 
+    // AI-generated (Claude Code): finds the first open block that this fingerprint pair continues.
     private Block firstAccepting(List<Block> open, Fingerprint inA, Fingerprint inB) {
         for (Block block : open) {
             if (block.accepts(inA, inB, maxGap)) {
@@ -88,6 +92,8 @@ final class MatchFinder {
         return null;
     }
 
+    // AI-generated (Claude Code): indexes where shared fingerprints occur, capped so repeated code stays
+    // cheap; refactored with Claude Opus 5.5 to use computeIfAbsent.
     /** Where each shared fingerprint occurs in the document, up to {@link #MAX_OCCURRENCES} places each. */
     private static Map<Long, List<Fingerprint>> placesOf(SourceDocument document, Set<Long> shared) {
         Map<Long, List<Fingerprint>> places = new HashMap<>();
@@ -95,11 +101,7 @@ final class MatchFinder {
             if (!shared.contains(fingerprint.hash())) {
                 continue;
             }
-            List<Fingerprint> list = places.get(fingerprint.hash());
-            if (list == null) {
-                list = new ArrayList<>();
-                places.put(fingerprint.hash(), list);
-            }
+            List<Fingerprint> list = places.computeIfAbsent(fingerprint.hash(), hash -> new ArrayList<>());
             if (list.size() < MAX_OCCURRENCES) {
                 list.add(fingerprint);
             }
@@ -107,6 +109,7 @@ final class MatchFinder {
         return places;
     }
 
+    // AI-generated (Claude Code): converts k-gram positions into 1-based line ranges.
     private MatchRegion toRegion(Block block, SourceDocument a, SourceDocument b) {
         SourceDocument.SourceFile fileA = a.files().get(block.fileA);
         SourceDocument.SourceFile fileB = b.files().get(block.fileB);
@@ -125,6 +128,7 @@ final class MatchFinder {
         return file.tokens().get(lastToken).line();
     }
 
+    // AI-generated (Claude Code): keeps only regions that are not inside another region.
     /** Repeated code inside a block also matches itself at other offsets; keep only the enclosing block. */
     private static List<MatchRegion> withoutEnclosed(List<MatchRegion> regions) {
         List<MatchRegion> kept = new ArrayList<>();
@@ -143,6 +147,7 @@ final class MatchFinder {
         return kept;
     }
 
+    // AI-generated (Claude Code): a growing run of shared fingerprints in the same order in both answers.
     /**
      * A run of shared fingerprints, in the same order in both answers. Positions are k-gram indexes.
      * Blocks sort by where they start in answer A.

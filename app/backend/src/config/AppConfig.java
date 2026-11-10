@@ -5,6 +5,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.regex.Pattern;
 
+/** Immutable application properties, with typed access and copies for individual runs. */
 public final class AppConfig {
 
     private final Properties props;
@@ -46,7 +47,7 @@ public final class AppConfig {
     }
 
     public String testerSuffix() {
-        return required("tester.suffix");
+        return optional("tester.suffix", "Tester.java");
     }
 
     public int testerTimeoutSeconds() {
@@ -75,6 +76,9 @@ public final class AppConfig {
     }
 
     public List<String> questions() {
+        if (optional("questions", "").isEmpty()) {
+            return List.of();
+        }
         return requiredList("questions");
     }
 
@@ -92,7 +96,7 @@ public final class AppConfig {
         return value == null || value.isBlank() ? defaultValue : value.trim();
     }
 
-    /* Compatibility for CLI and per-run overrides. */
+    /** Copies the configuration with one overridden value. */
     public AppConfig with(String key, String value) {
         return with(Map.of(key, value));
     }

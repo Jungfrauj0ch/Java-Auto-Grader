@@ -1,10 +1,10 @@
 package plagiarism;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import plagiarism.JavaTokenizer.Token;
 
+import java.util.*;
+
+// AI-generated (Claude Code): turns token streams into MOSS-style winnowed fingerprints.
 /**
  * Hashes every run of k tokens and keeps a small, position-independent sample using
  * winnowing (Schleimer, Wilkerson and Aiken, 2003, the algorithm behind MOSS).
@@ -15,23 +15,30 @@ import java.util.Set;
  */
 public final class Fingerprinter {
 
+    /** Selected k-gram hash, source-file index and starting token index. */
+    public record Fingerprint(long hash, int file, int start) {
+    }
+
     private static final long BASE = 1_000_003L;
 
-    private final int k;
-    private final int window;
+    private final int kgramSize;
+    private final int windowSize;
 
-    public Fingerprinter(int k, int window) {
-        if (k < 1 || window < 1) {
+    // AI-generated (Claude Code): validates the k-gram and window sizes.
+    public Fingerprinter(int kgramSize, int windowSize) {
+        if (kgramSize < 1 || windowSize < 1) {
             throw new IllegalArgumentException("k-gram size and window must be at least 1");
         }
-        this.k = k;
-        this.window = window;
+        this.kgramSize = kgramSize;
+        this.windowSize = windowSize;
     }
 
     public int k() {
-        return k;
+        return kgramSize;
     }
 
+    // AI-generated (Claude Code): keeps the rightmost minimum hash of each window and skips repeats of the
+    // previous pick.
     /** Winnowed fingerprints for one file; empty when the file is shorter than k tokens. */
     public List<Fingerprint> winnow(List<Token> tokens, int file) {
         long[] hashes = kgramHashes(tokens);
@@ -39,47 +46,66 @@ public final class Fingerprinter {
         if (hashes.length == 0) {
             return selected;
         }
-        int windows = Math.max(1, hashes.length - window + 1);
-        int last = -1;
-        for (int start = 0; start < windows; start++) {
-            int end = Math.min(start + window, hashes.length);
-            int min = start;
-            for (int i = start; i < end; i++) {
-                if (hashes[i] <= hashes[min]) { min = i; } // rightmost minimum, as in the paper
+        int windowCount = Math.max(1, hashes.length - windowSize + 1);
+        int lastSelected = -1;
+        for (int start = 0; start < windowCount; start++) {
+            int end = Math.min(start + windowSize, hashes.length);
+            int minimum = rightmostMinimum(hashes, start, end);
+            if (minimum == lastSelected) {
+                continue;
             }
-            if (min != last) {
-                selected.add(new Fingerprint(hashes[min], file, min));
-                last = min;
-            }
+            selected.add(new Fingerprint(hashes[minimum], file, minimum));
+            lastSelected = minimum;
         }
         return selected;
     }
 
+    // AI-generated (Claude Code): finds a window's smallest hash, preferring the rightmost on ties.
+    /** Ties go to the rightmost hash, so overlapping windows can reuse a fingerprint. */
+    private static int rightmostMinimum(long[] hashes, int start, int end) {
+        int minimum = start;
+        for (int index = start + 1; index < end; index++) {
+            if (hashes[index] <= hashes[minimum]) {
+                minimum = index;
+            }
+        }
+        return minimum;
+    }
+
+    // AI-generated (Claude Code): collects every k-gram hash so starter code can be removed completely.
     /** Every k-gram hash, used for starter code so that none of it survives in a student's fingerprints. */
     public Set<Long> allHashes(List<Token> tokens) {
         Set<Long> all = new HashSet<>();
-        for (long hash : kgramHashes(tokens)) { all.add(hash); }
+        for (long hash : kgramHashes(tokens)) {
+            all.add(hash);
+        }
         return all;
     }
 
+    // AI-generated (Claude Code): computes a rolling polynomial hash per k-gram in one pass, then mixes each
+    // one.
     /** Rolling polynomial hash of each k-gram, mixed so that the minimum in a window is well spread. */
     long[] kgramHashes(List<Token> tokens) {
-        int count = tokens.size() - k + 1;
+        int count = tokens.size() - kgramSize + 1;
         if (count <= 0) {
             return new long[0];
         }
-        long highest = 1;
-        for (int i = 1; i < k; i++) { highest *= BASE; }
+        long highestPower = 1;
+        for (int index = 1; index < kgramSize; index++) {
+            highestPower *= BASE;
+        }
+
+        // Build the first hash, then slide by removing one token and adding the next.
+        long rollingHash = 0;
+        for (int index = 0; index < kgramSize; index++) {
+            rollingHash = rollingHash * BASE + tokenHash(tokens.get(index));
+        }
         long[] hashes = new long[count];
-        long rolling = 0;
-        for (int i = 0; i < tokens.size(); i++) {
-            if (i >= k) {
-                rolling -= tokenHash(tokens.get(i - k)) * highest;
-            }
-            rolling = rolling * BASE + tokenHash(tokens.get(i));
-            if (i >= k - 1) {
-                hashes[i - k + 1] = mix(rolling);
-            }
+        hashes[0] = mix(rollingHash);
+        for (int start = 1; start < count; start++) {
+            rollingHash -= tokenHash(tokens.get(start - 1)) * highestPower;
+            rollingHash = rollingHash * BASE + tokenHash(tokens.get(start + kgramSize - 1));
+            hashes[start] = mix(rollingHash);
         }
         return hashes;
     }
@@ -88,13 +114,14 @@ public final class Fingerprinter {
         return token.kind().hashCode() & 0xffffffffL;
     }
 
+    // AI-generated (Claude Code): applies the MurmurHash3 finaliser so similar k-grams get unrelated hashes.
     /** MurmurHash3 finaliser. */
-    private static long mix(long h) {
-        h ^= h >>> 33;
-        h *= 0xff51afd7ed558ccdL;
-        h ^= h >>> 33;
-        h *= 0xc4ceb9fe1a85ec53L;
-        h ^= h >>> 33;
-        return h;
+    private static long mix(long hash) {
+        hash ^= hash >>> 33;
+        hash *= 0xff51afd7ed558ccdL;
+        hash ^= hash >>> 33;
+        hash *= 0xc4ceb9fe1a85ec53L;
+        hash ^= hash >>> 33;
+        return hash;
     }
 }

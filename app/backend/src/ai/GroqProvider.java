@@ -4,12 +4,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.nio.charset.*;
+import java.util.*;
 import java.util.function.Function;
 
 /** Groq Chat Completions adapter: one request for advisory JSON, with no tools or retries. */
@@ -44,7 +40,7 @@ public final class GroqProvider implements AiProvider {
         body.put("max_completion_tokens", settings.maxOutputTokens());
         body.put("stream", false);
         body.put("response_format", Map.of("type", "json_schema", "json_schema",
-                Map.of("name", "grading_assistant", "strict", true, "schema", AiReport.schema())));
+                Map.of("name", "grading_assistant", "strict", true, "schema", AiReport.schema(request))));
         if (!settings.reasoningEffort().isEmpty()) {
             body.put("reasoning_effort", settings.reasoningEffort());
         }

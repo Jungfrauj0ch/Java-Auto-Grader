@@ -2,6 +2,7 @@ package grader;
 
 import java.util.*;
 import compile.FileChecker;
+import compile.TesterFiles;
 import config.AppConfig;
 import filesystem.FileTree;
 import marking.*;
@@ -16,16 +17,8 @@ final class PreparedInputs implements AutoCloseable {
     final MarkingScheme scheme;
     final AppConfig config;
     private final Path scratch;
-    private boolean retained;
 
-    private PreparedInputs(List<Path> submissions, MarkingScheme scheme, AppConfig config, Path scratch) {
-        this.submissions = List.copyOf(submissions);
-        this.scheme = scheme;
-        this.config = config;
-        this.scratch = scratch;
-    }
-
-    static PreparedInputs prepare(AppConfig config, GraderSettings settings, Path testersOverride,
+    PreparedInputs(AppConfig config, GraderSettings settings, Path testersOverride,
             PipelineListener listener) throws IOException {
         listener.checkCancelled();
         validateConfiguration(config);
@@ -57,7 +50,8 @@ final class PreparedInputs implements AutoCloseable {
                 new ZipExtractor().extract(testers, unpacked);
                 testers = unpacked;
             }
-            List<Path> testerFiles = findTesters(testers, config.testerSuffix(), listener);
+            testers = unpackTesterZips(testers, scratch, listener);
+            List<Path> testerFiles = findTesters(testers, listener);
             listener.checkCancelled();
             MarkingScheme scheme = MarkingScheme.build(testerFiles, config);
             Map<String, List<String>> filesByQuestion = new LinkedHashMap<>();
@@ -67,7 +61,9 @@ final class PreparedInputs implements AutoCloseable {
                     files = new ArrayList<>();
                     filesByQuestion.put(part.question(), files);
                 }
-                files.add(part.part() + ".java");
+                for (String answer : part.answerFiles()) {
+                    if (!files.contains(answer)) { files.add(answer); }
+                }
             }
             AppConfig runConfig = config.withExpectedFiles(filesByQuestion);
 
@@ -101,12 +97,19 @@ final class PreparedInputs implements AutoCloseable {
                 if (!Files.isRegularFile(file) || file.getFileName().toString().startsWith(".")) {
                     continue;
                 }
-                if (!isZip(file) && (outerZip || !sourceFolder.equals(file.getParent()))) {
+                if (isInsideStudentFolder(file, studentFolders)) {
                     continue;
                 }
-                if (!isInsideStudentFolder(file, studentFolders)) {
-                    submissions.add(file);
+                if (!isZip(file) && (outerZip || !sourceFolder.equals(file.getParent()))) {
+                    // Never silently drop a student's Java files because their question folders are missing.
+                    if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".java")) {
+                        String relative = sourceFolder.relativize(file).toString().replace('\\', '/');
+                        throw new IOException("Could not associate Java source '" + relative + "' with a student. "
+                                + "Restore each student's question folders, or ZIP each student's folder and upload again.");
+                    }
+                    continue;
                 }
+                submissions.add(file);
             }
             Collections.sort(submissions);
             if (submissions.isEmpty()) {
@@ -115,7 +118,10 @@ final class PreparedInputs implements AutoCloseable {
                         : "No submission files in " + source);
             }
             RunWorkspace.validateIdentities(submissions);
-            return new PreparedInputs(submissions, scheme, runConfig, scratch);
+            this.submissions = List.copyOf(submissions);
+            this.scheme = scheme;
+            this.config = runConfig;
+            this.scratch = scratch;
         } catch (IOException | RuntimeException | Error failure) {
             try { FileTree.deleteRecursively(scratch); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
             throw failure;
@@ -137,7 +143,6 @@ final class PreparedInputs implements AutoCloseable {
         simpleName(config.placeholderFolder(), "placeholder.folder");
         if (config.headerScanLines() <= 0) { throw new IllegalStateException("header.scan.lines must be above 0"); }
         Map<String, List<String>> expected = config.expectedFiles();
-        if (expected.isEmpty()) { throw new IllegalStateException("questions must contain at least one question"); }
         for (var question : expected.entrySet()) {
             simpleName(question.getKey(), "questions");
             if (question.getValue().isEmpty()) { throw new IllegalStateException("question." + question.getKey() + " must list files"); }
@@ -171,15 +176,67 @@ final class PreparedInputs implements AutoCloseable {
         if (studentContainer) { RunWorkspace.validateIdentities(submissions); }
     }
 
-    private static List<Path> findTesters(Path root, String suffix, PipelineListener listener) throws IOException {
+    /** Unpack question ZIPs one level at a time in a private copy of the tester folder. */
+    private static Path unpackTesterZips(Path source, Path scratch, PipelineListener listener) throws IOException {
+        List<Path> paths = FileTree.walk(source);
+        List<Path> archives = paths.stream().filter(PreparedInputs::isTesterZip).toList();
+        if (archives.isEmpty()) {
+            return source;
+        }
+        Path expanded = scratch.resolve("expanded-testers");
+        for (Path path : paths) {
+            listener.checkCancelled();
+            Path target = expanded.resolve(source.relativize(path));
+            if (Files.isDirectory(path)) Files.createDirectories(target);
+            else Files.copy(path, target);
+        }
+        List<Path> pending = new ArrayList<>();
+        for (Path archive : archives) {
+            pending.add(expanded.resolve(source.relativize(archive)));
+        }
+        for (int depth = 0; !pending.isEmpty(); depth++) {
+            if (depth >= 8) {
+                throw new IOException("Tester ZIPs are nested too deeply: " + pending.get(0));
+            }
+            List<Path> nextLevel = new ArrayList<>();
+            for (Path archive : pending) {
+                listener.checkCancelled();
+                validateZipEntries(archive, false);
+                String name = archive.getFileName().toString();
+                Path target = archive.resolveSibling(name.substring(0, name.length() - 4));
+                if (Files.exists(target)) {
+                    throw new IOException("Tester ZIP conflicts with an existing file or folder: " + archive);
+                }
+                new ZipExtractor().extract(archive, target);
+                for (Path file : FileTree.walk(target)) {
+                    if (isTesterZip(file)) {
+                        nextLevel.add(file);
+                    }
+                }
+            }
+            pending = nextLevel;
+        }
+        return expanded;
+    }
+
+    private static boolean isTesterZip(Path file) {
+        return Files.isRegularFile(file) && isZip(file) && !file.getFileName().toString().startsWith(".");
+    }
+
+    private static List<Path> findTesters(Path root, PipelineListener listener) throws IOException {
         Map<String, Path> selected = new LinkedHashMap<>();
         List<Path> candidates = FileTree.walk(root);
         candidates.sort(FileTree.SHALLOWEST_FIRST);
         for (Path file : candidates) {
-            if (!Files.isRegularFile(file) || !file.getFileName().toString().endsWith(suffix)) {
+            if (!Files.isRegularFile(file) || !file.getFileName().toString().endsWith(".java")) {
                 continue;
             }
             listener.checkCancelled();
+            TesterFiles.Source source = TesterFiles.inspect(file);
+            if (!source.runnable()) { continue; }
+            if (!source.packageName().isEmpty()) {
+                throw new IOException("Tester classes must use the default package: " + file);
+            }
             String key = file.getFileName().toString().toLowerCase(Locale.ROOT);
             Path existing = selected.putIfAbsent(key, file);
             if (existing != null) {
@@ -189,7 +246,10 @@ final class PreparedInputs implements AutoCloseable {
                 listener.warn("IDENTICAL_TESTER_COPY", "Ignoring identical duplicate tester: " + file);
             }
         }
-        if (selected.isEmpty()) { throw new IOException("No *" + suffix + " files in " + root); }
+        if (selected.isEmpty()) {
+            throw new IOException("No runnable tester Java files in " + root
+                    + ". Include a class with public static void main(String[] args), together with its helper files.");
+        }
         return List.copyOf(selected.values());
     }
 
@@ -206,9 +266,13 @@ final class PreparedInputs implements AutoCloseable {
             for (int j = 0; j < i; j++) {
                 if (overlaps(output, outputs.get(j))) { throw new IOException("Output directories must be separate: " + output + " / " + outputs.get(j)); }
             }
-            requireWritableParent(output);
         }
-
+        for (Path output : outputs) {
+            Files.createDirectories(output);
+            if (!Files.isWritable(output)) {
+                throw new IOException("Output location is not writable: " + output);
+            }
+        }
     }
 
     private static boolean overlaps(Path a, Path b) { return a.startsWith(b) || b.startsWith(a); }
@@ -224,16 +288,7 @@ final class PreparedInputs implements AutoCloseable {
         return ancestor.toRealPath().resolve(ancestor.relativize(absolute)).normalize();
     }
 
-    private static void requireWritableParent(Path path) throws IOException {
-        Path existing = path;
-        while (!Files.exists(existing)) { existing = existing.getParent(); }
-        if (!Files.isWritable(existing)) { throw new IOException("Output location is not writable: " + path); }
-        if (!Files.isDirectory(existing) && !existing.equals(path)) { throw new IOException("Output parent is not a directory: " + existing); }
-    }
-
-
     static boolean isZip(Path file) { return file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip"); }
 
-    void retain() { retained = true; }
-    @Override public void close() throws IOException { if (!retained) { FileTree.deleteRecursively(scratch); } }
+    @Override public void close() throws IOException { FileTree.deleteRecursively(scratch); }
 }

@@ -5,7 +5,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 
-/* Shared operations for listing and safely removing filesystem trees. */
+/* Shared operations for listing, resolving and safely removing filesystem trees. */
 public final class FileTree {
     /* Orders paths by depth, then by their text for a stable tie-break. */
     public static final Comparator<Path> SHALLOWEST_FIRST = new Comparator<Path>() {
@@ -20,6 +20,11 @@ public final class FileTree {
     };
 
     private FileTree() {
+    }
+
+    /** Prints the real folder spelling for the launchers; Javelit requires exact path casing. */
+    public static void main(String[] args) throws IOException {
+        System.out.println(Path.of(args.length > 0 ? args[0] : "").toRealPath());
     }
 
     /* All paths in traversal order, without following symbolic links. */

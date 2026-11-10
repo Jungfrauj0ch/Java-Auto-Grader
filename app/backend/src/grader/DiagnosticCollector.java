@@ -7,28 +7,25 @@ import model.*;
 import report.diagnostics.*;
 import report.diagnostics.DiagnosticEntry.Severity;
 
-import java.io.*;
 import java.time.Instant;
 
+/**
+ * Collects submission problems, compiler/tester output and grading decisions for
+ * one batch. ResultStore saves structured records and evidence for AI review.
+ */
 final class DiagnosticCollector {
-
-    private static final int MAX_STACK_TRACE_CHARACTERS = 131072;
 
     private final String attemptId = UUID.randomUUID().toString();
     private final Instant startedAt = Instant.now();
     private final String source;
     private final List<DiagnosticEntry> entries = new ArrayList<>();
 
-    private boolean sealed;
-
     DiagnosticCollector(String source) {
         this.source = source;
     }
 
     synchronized void add(DiagnosticEntry entry) {
-        if (!sealed) {
-            entries.add(entry);
-        }
+        entries.add(entry);
     }
 
     void message(String stage, String code, Severity severity, String message) {
@@ -52,6 +49,9 @@ final class DiagnosticCollector {
     }
 
     void executed(ExecutionResult result, TesterInfo tester) {
+        for (ProcessEvidence evidence : result.evidence()) {
+            phase(result.username(), tester, evidence);
+        }
         boolean completed = result.status() == ExecutionStatus.COMPLETED;
         DiagnosticEntry.Builder entry = DiagnosticEntry.builder(
                 "TESTING",
@@ -73,7 +73,7 @@ final class DiagnosticCollector {
         add(entry.build());
     }
 
-    void phase(String student, TesterInfo tester, ProcessEvidence evidence) {
+    private void phase(String student, TesterInfo tester, ProcessEvidence evidence) {
         boolean completed = evidence.outcome().equals(ProcessEvidence.COMPLETED);
         boolean cancelled = evidence.outcome().equals(ProcessEvidence.CANCELLED);
         Severity severity = Severity.ERROR;
@@ -133,47 +133,16 @@ final class DiagnosticCollector {
         }
     }
 
-    void failure(String stage, String student, String tester, Throwable failure) {
-        StringWriter writer = new StringWriter();
-        failure.printStackTrace(new PrintWriter(writer));
-
-        String trace = writer.toString();
-        boolean truncated = trace.length() > MAX_STACK_TRACE_CHARACTERS;
-
-        if (truncated) {
-            trace = trace.substring(0, MAX_STACK_TRACE_CHARACTERS)
-                    + "\n... exception trace truncated";
-        }
-
-        add(DiagnosticEntry.builder(
-                stage, "INFRASTRUCTURE_FAILURE", Severity.ERROR)
-                .student(student)
-                .tester(tester)
-                .detail(failure.toString())
-                .outputTruncated(truncated)
-                .evidence("exception", trace)
-                .build());
-    }
-
-    synchronized RunDiagnostics snapshot(
-            String runId, RunDiagnostics.Outcome outcome) {
-
-        RunDiagnostics.Coverage coverage = outcome == RunDiagnostics.Outcome.COMPLETED
-                ? RunDiagnostics.Coverage.COMPLETE
-                : RunDiagnostics.Coverage.PARTIAL;
-
+    /** Returns an immutable report without exposing the live collection. */
+    synchronized RunDiagnostics snapshot(String runId) {
         return new RunDiagnostics(
                 attemptId,
                 runId,
-                outcome,
-                coverage,
+                RunDiagnostics.Outcome.COMPLETED,
+                RunDiagnostics.Coverage.COMPLETE,
                 startedAt,
                 Instant.now(),
                 source,
                 List.copyOf(entries));
-    }
-
-    synchronized void seal() {
-        sealed = true;
     }
 }

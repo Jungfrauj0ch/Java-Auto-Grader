@@ -1,5 +1,7 @@
 package marking;
 
+import marking.TestCaseResult.Outcome;
+
 import java.util.*;
 import java.util.regex.*;
 
@@ -18,17 +20,19 @@ import java.util.regex.*;
  *
  * Anything else, such as debug prints from the student's own code, is ignored.
  * A test that printed its header but no verdict (the tester was killed or crashed
- * mid-test) is recorded as TestOutcome.NOT_RUN.
+ * mid-test) is recorded as Outcome.NOT_RUN.
  *
  * Instances are stateless and safe to share between threads.
  */
 public final class TesterOutputParser {
 
-    private static final Pattern TEST_HEADER = Pattern.compile("^Test\\s+(\\d+)\\s*:\\s?(.*)$");
+    private static final Pattern TEST_HEADER = Pattern.compile("^Test\\s+(\\d+)\\s*:\\s?(.*)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern SCORED_TEST = Pattern.compile("^TC\\s+(\\d+)\\s*:\\s*(-?\\d+(?:\\.\\d+)?)$");
-    private static final Pattern TOTAL_SCORE = Pattern.compile("^Total:\\s*(-?\\d+(?:\\.\\d+)?)\\s*/\\s*-?\\d+(?:\\.\\d+)?$");
+    private static final Pattern TOTAL_SCORE = Pattern.compile("^(?:Total|Score):\\s*(-?\\d+(?:\\.\\d+)?)\\s*/\\s*-?\\d+(?:\\.\\d+)?$");
     private static final Pattern EXPECTED = Pattern.compile("^Expected\\s*:\\|(.*)$");
     private static final Pattern ACTUAL = Pattern.compile("^Actual\\s*:\\|(.*)$");
+    private static final Pattern PLAIN_EXPECTED = Pattern.compile("^Expected\\s*:\\s?(.*)$");
+    private static final Pattern PLAIN_ACTUAL = Pattern.compile("^Actual\\s*:\\s?(.*)$");
     private static final Pattern FAILED = Pattern.compile("^Failed\\b(.*)$");
     private static final Pattern NUMBER = Pattern.compile("^-?\\d+(\\.\\d+)?([eE][-+]?\\d+)?$");
 
@@ -36,15 +40,9 @@ public final class TesterOutputParser {
         String[] lines = (stdout == null ? "" : stdout).split("\\R", -1);
         int end = lastNonBlank(lines);
 
-        OptionalDouble reported = OptionalDouble.empty();
-        if (end >= 0 && NUMBER.matcher(lines[end].trim()).matches()) {
-            reported = OptionalDouble.of(Double.parseDouble(lines[end].trim()));
-        } else if (end >= 0) {
-            Matcher total = TOTAL_SCORE.matcher(lines[end].trim());
-            if (total.matches()) {
-                reported = OptionalDouble.of(Double.parseDouble(total.group(1)));
-            }
-        }
+        String scoreLine = end < 0 ? "" : lines[end].trim();
+        OptionalDouble reported = readReportedScore(scoreLine);
+        boolean componentScores = reported.isPresent() && scoreLine.startsWith(",");
         if (reported.isEmpty()) {
             end = lines.length; // no score line, so every line may belong to a test
         }
@@ -57,17 +55,22 @@ public final class TesterOutputParser {
 
             Matcher header = TEST_HEADER.matcher(line);
             if (header.matches()) {
-                if (current != null) {
-                    cases.add(current.build());
+                int number = testNumber(header.group(1));
+                if (number < 0) {
+                    continue;
                 }
-                current = new Builder(Integer.parseInt(header.group(1)), header.group(2));
+                completeTest(current, cases);
+                current = new Builder(number, header.group(2));
                 continue;
             }
             Matcher scoredTest = SCORED_TEST.matcher(line);
             if (scoredTest.matches()) {
+                int number = testNumber(scoredTest.group(1));
                 double score = Double.parseDouble(scoredTest.group(2));
-                cases.add(new TestCaseResult(Integer.parseInt(scoredTest.group(1)), "", "", "",
-                        score > 0 ? TestOutcome.PASSED : TestOutcome.FAILED, ""));
+                if (number >= 0 && Double.isFinite(score)) {
+                    cases.add(new TestCaseResult(number, "", "", "",
+                            score > 0 ? Outcome.PASSED : Outcome.FAILED, ""));
+                }
                 continue;
             }
             if (current == null || current.outcome != null) {
@@ -76,31 +79,137 @@ public final class TesterOutputParser {
 
             Matcher expected = EXPECTED.matcher(line);
             Matcher actual = ACTUAL.matcher(line);
+            Matcher plainExpected = PLAIN_EXPECTED.matcher(line);
+            Matcher plainActual = PLAIN_ACTUAL.matcher(line);
 
             if (expected.matches()) {
                 Piped value = readPiped(lines, i, end, expected.group(1));
                 current.expected = value.text;
                 i = value.lastLine;
-            } else if (actual.matches()) {
+                continue;
+            }
+            if (actual.matches()) {
                 Piped value = readPiped(lines, i, end, actual.group(1));
                 current.actual = value.text;
                 i = value.lastLine;
-            } else if (line.equals("Passed")) {
-                current.outcome = TestOutcome.PASSED;
-            } else {
-                String reason = failureReason(line);
-                if (reason == null) {
-                    continue;
-                }
-                boolean exception = reason.equalsIgnoreCase("Exception");
-                current.outcome = exception ? TestOutcome.EXCEPTION : TestOutcome.FAILED;
-                current.detail = exception ? "" : reason;
+                continue;
             }
+            if (plainExpected.matches()) {
+                Piped value = readPlain(lines, i, end, plainExpected.group(1));
+                current.expected = value.text;
+                i = value.lastLine;
+                continue;
+            }
+            if (plainActual.matches()) {
+                Piped value = readPlain(lines, i, end, plainActual.group(1));
+                current.actual = value.text;
+                i = value.lastLine;
+                continue;
+            }
+            readVerdict(current, line);
         }
+        completeTest(current, cases);
+        return new TesterOutput(cases, reported, componentScores);
+    }
+
+    private static void completeTest(Builder current, List<TestCaseResult> cases) {
         if (current != null) {
             cases.add(current.build());
         }
-        return new TesterOutput(cases, reported);
+    }
+
+    /** Accept a final numeric score, a Total:n/max or Score:n/max line, or a CSV summary. */
+    private static OptionalDouble readReportedScore(String line) {
+        if (NUMBER.matcher(line).matches()) {
+            return finiteScore(line);
+        }
+        Matcher total = TOTAL_SCORE.matcher(line);
+        if (total.matches()) {
+            return finiteScore(total.group(1));
+        }
+        return csvScore(line);
+    }
+
+    /** Student debug output can resemble a test header without containing a usable identifier. */
+    private static int testNumber(String text) {
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException invalid) {
+            return -1;
+        }
+    }
+
+    private static OptionalDouble finiteScore(String text) {
+        double score = Double.parseDouble(text);
+        return Double.isFinite(score) ? OptionalDouble.of(score) : OptionalDouble.empty();
+    }
+
+    private static void readVerdict(Builder current, String line) {
+        if (isPassed(line)) {
+            current.outcome = Outcome.PASSED;
+            return;
+        }
+        String reason = failureReason(line);
+        if (reason == null) {
+            return;
+        }
+        boolean exception = reason.equalsIgnoreCase("Exception");
+        current.outcome = exception ? Outcome.EXCEPTION : Outcome.FAILED;
+        current.detail = exception ? "" : reason;
+    }
+
+    private static boolean isPassed(String line) {
+        return line.equals("Passed") || line.equals("PASS");
+    }
+
+    /** Accept a comma-prefixed score, or component marks followed by their checked total. */
+    private static OptionalDouble csvScore(String line) {
+        if (!line.startsWith(",")) {
+            return OptionalDouble.empty();
+        }
+        String[] cells = line.substring(1).split(",", -1);
+        if (cells.length == 1) {
+            String score = cells[0].trim();
+            return NUMBER.matcher(score).matches() ? finiteScore(score) : OptionalDouble.empty();
+        }
+        double sum = 0;
+        for (int i = 0; i < cells.length; i++) {
+            String cell = cells[i].trim();
+            if (!NUMBER.matcher(cell).matches()) {
+                return OptionalDouble.empty();
+            }
+            double value = Double.parseDouble(cell);
+            if (!Double.isFinite(value)) {
+                return OptionalDouble.empty();
+            }
+            if (i == cells.length - 1) {
+                return Math.abs(sum - value) <= 0.000001 ? OptionalDouble.of(value) : OptionalDouble.empty();
+            }
+            sum += value;
+        }
+        return OptionalDouble.empty();
+    }
+
+    private static Piped readPlain(String[] lines, int start, int end, String first) {
+        StringBuilder value = new StringBuilder(first);
+        int last = start;
+        for (int i = start + 1; i < end; i++) {
+            String next = lines[i].trim();
+            if (isTestBoundary(next)) {
+                break;
+            }
+            if (!value.isEmpty()) {
+                value.append('\n');
+            }
+            value.append(lines[i]);
+            last = i;
+        }
+        return new Piped(value.toString().stripTrailing(), last);
+    }
+
+    private static boolean isTestBoundary(String line) {
+        return TEST_HEADER.matcher(line).matches() || PLAIN_EXPECTED.matcher(line).matches()
+                || PLAIN_ACTUAL.matcher(line).matches() || isPassed(line) || failureReason(line) != null;
     }
 
     /*
@@ -128,6 +237,9 @@ public final class TesterOutputParser {
     }
 
     private static String failureReason(String line) {
+        if (line.equals("FAIL")) {
+            return "";
+        }
         Matcher failed = FAILED.matcher(line);
         if (!failed.matches()) {
             return null;
@@ -159,7 +271,7 @@ public final class TesterOutputParser {
         final String description;
         String expected = "";
         String actual = "";
-        TestOutcome outcome;
+        Outcome outcome;
         String detail = "";
 
         Builder(int number, String description) {
@@ -169,31 +281,31 @@ public final class TesterOutputParser {
 
         TestCaseResult build() {
             if (outcome == null) {
-                return new TestCaseResult(number, description, expected, actual, TestOutcome.NOT_RUN,
+                return new TestCaseResult(number, description, expected, actual, Outcome.NOT_RUN,
                         "No verdict printed");
             }
             return new TestCaseResult(number, description, expected, actual, outcome, detail);
         }
     }
-}
 
-record TesterOutput(List<TestCaseResult> testCases, OptionalDouble reportedScore) {
-
-    TesterOutput {
-        testCases = List.copyOf(testCases);
-    }
-
-    long passedCount() {
-        long passed = 0;
-        for (TestCaseResult testCase : testCases) {
-            if (testCase.passed()) {
-                passed++;
-            }
+    /** Parsed test evidence and the optional final total; the collection is immutable. */
+    public record TesterOutput(List<TestCaseResult> testCases, OptionalDouble reportedScore, boolean componentScores) {
+        public TesterOutput {
+            testCases = List.copyOf(testCases);
         }
-        return passed;
-    }
 
-    boolean finished() {
-        return reportedScore.isPresent();
+        long passedCount() {
+            long passed = 0;
+            for (TestCaseResult testCase : testCases) {
+                if (testCase.passed()) {
+                    passed++;
+                }
+            }
+            return passed;
+        }
+
+        boolean finished() {
+            return reportedScore.isPresent();
+        }
     }
 }

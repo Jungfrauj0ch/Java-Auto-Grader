@@ -2,23 +2,12 @@ package ai;
 
 import filesystem.FileTree;
 
-import java.io.IOException;
-import java.io.StringReader;
-import java.io.StringWriter;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
-import java.util.List;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Properties;
-import java.util.UUID;
+import java.util.*;
 
 /** Immutable enrichment artifacts outside the published grading bundle. */
 final class AiReportStore {
@@ -67,10 +56,6 @@ final class AiReportStore {
         }
     }
 
-    static String load(Path file) throws IOException {
-        return loadData(file).text();
-    }
-
     /** Both text downloads and the UI use the same integrity and provenance checks. */
     static AiReport loadData(Path file) throws IOException {
         Path report = file.toAbsolutePath().normalize();
@@ -115,7 +100,7 @@ final class AiReportStore {
                     metadata.getProperty("provider", ""));
             AiReport restored = new AiReport(task, parsed.runId(), parsed.student(), parsed.model(), parsed.provider(),
                     Instant.parse(metadata.getProperty("generated.at")), hash, parsed.summary(),
-                    parsed.findings(), parsed.limitations(), parsed.promptVersion(), parsed.observedFacts());
+                    parsed.findings(), parsed.limitations(), parsed.promptVersion(), parsed.observedFacts(), parsed.ratings(), parsed.question());
             if (!restored.text().equals(contents.get("report.txt"))) { throw new IllegalArgumentException(); }
             return restored;
         } catch (RuntimeException e) {

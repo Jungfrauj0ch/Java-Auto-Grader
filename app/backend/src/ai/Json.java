@@ -1,16 +1,13 @@
 package ai;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Small strict JSON codec for the dependency-free Java 17 backend.
  * Rejects duplicate keys, trailing data, invalid numbers and excessive nesting.
  */
-// AI-assisted with Codex: the network boundary parses structured data, never executable text.
+// the network boundary parses structured data, never executable text.
 final class Json {
     private Json() { }
 

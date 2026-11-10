@@ -6,6 +6,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.zip.*;
 
+/** Extracts submission archives while rejecting paths outside the destination. */
 public class ZipExtractor {
 
     /*

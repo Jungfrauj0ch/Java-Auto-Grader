@@ -1,133 +1,144 @@
 package execution;
 
-import java.util.*;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Duration;
+import java.util.*;
 import java.util.concurrent.CancellationException;
-import java.util.function.Consumer;
-import java.util.regex.*;
 
+import compile.TesterCompiler;
+import compile.TesterFiles;
 import filesystem.FileTree;
+import marking.TesterInfo;
 import model.*;
 
-/*
+/**
  * Adapts the execution module to the grading engine's result contract. Each
  * tester is compiled and run through ProcessRunner in an isolated scratch
  * folder.
  * javac pulls in only the student classes referenced by that tester.
  */
 public class ProcessTestExecutor implements TestExecutor {
-    private static final Pattern SUPERCLASS = Pattern.compile("class\\s+\\w+\\s+extends\\s+(\\w+)");
-    private final ProcessRunner compileRunner;
+    private static final int CLEANUP_ATTEMPTS = 3;
+    private static final long CLEANUP_RETRY_MILLIS = 200;
+    private final TesterCompiler compiler;
     private final ProcessRunner testRunner;
     private final Duration compileTimeout;
 
     public ProcessTestExecutor(Duration runTimeout, Duration compileTimeout) {
-        this.compileRunner = new ProcessRunner(compileTimeout);
+        this.compiler = new TesterCompiler(compileTimeout);
         this.testRunner = new ProcessRunner(runTimeout);
         this.compileTimeout = compileTimeout;
     }
 
     @Override
-    public model.ExecutionResult execute(String username, Path questionDir, Path testerFile) {
-        return execute(username, questionDir, testerFile, evidence -> { });
-    }
-
-    // Observe each process before failures or cancellation propagate to the controller.
-    @Override
-    public model.ExecutionResult execute(String username, Path questionDir, Path testerFile,
-            Consumer<ProcessEvidence> observer) {
-        Objects.requireNonNull(observer, "observer");
+    public ExecutionResult executeTester(String username, Path questionDir, TesterInfo tester,
+            Collection<String> questionAnswers) {
         checkCancellation();
+        Path testerFile = tester.testerFile();
         String testerName = testerFile.getFileName().toString().replaceFirst("\\.java$", "");
         long start = System.nanoTime();
         if (questionDir == null || !Files.isDirectory(questionDir)) {
-            return model.ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
+            return ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
                     "Question folder not found: " + (questionDir == null ? "?" : questionDir.getFileName()));
         }
 
         Path workingDirectory = null;
         List<ProcessEvidence> evidence = new ArrayList<>();
         try {
-            String required = requiredSource(testerFile);
-            if (required != null && !Files.isRegularFile(questionDir.resolve(required + ".java"))) {
-                return model.ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
-                        required + ".java not found in " + questionDir.getFileName());
+            for (String required : tester.answerFiles()) {
+                if (!Files.isRegularFile(questionDir.resolve(required))) {
+                    return ExecutionResult.notRun(username, testerName, ExecutionStatus.MISSING_SOURCE,
+                            required + " not found in " + questionDir.getFileName());
+                }
             }
+            // Unique per invocation: concurrent students cannot overwrite each
+            // other's source files or compiled classes. A folder is not a security sandbox.
             workingDirectory = Files.createTempDirectory("autograder-");
-            prepareWorkingDirectory(questionDir, testerFile, workingDirectory);
+            copyTestFiles(questionDir, testerFile, questionAnswers, workingDirectory);
             checkCancellation();
-            execution.ExecutionResult compilation = compile(workingDirectory,
-                    workingDirectory.resolve(testerFile.getFileName()), evidence, observer);
+            ProcessRunner.Result compilation = compiler.compile(workingDirectory,
+                    workingDirectory.resolve(testerFile.getFileName()));
+            evidence.add(compilation.evidence(ProcessEvidence.COMPILATION));
             if (!compilation.succeeded()) {
                 return compilationFailure(username, testerName, workingDirectory, start, compilation, evidence);
             }
-            return run(username, testerName, workingDirectory, start, evidence, observer);
+            return run(username, testerName, workingDirectory, start, evidence);
         } catch (IOException e) {
             checkCancellation();
-            return new model.ExecutionResult(username, testerName, ExecutionStatus.RUNTIME_ERROR, -1,
+            return new ExecutionResult(username, testerName, ExecutionStatus.RUNTIME_ERROR, -1,
                     "", "Could not run tester: " + e.getMessage(), "", elapsed(start), false, evidence);
         } finally {
             deleteQuietly(workingDirectory);
         }
     }
 
-    private model.ExecutionResult compilationFailure(String username, String testerName, Path workingDirectory,
+    // AI-generated (OpenAI Codex): combines compiler streams with timeout and truncation details in the error result.
+    private ExecutionResult compilationFailure(String username, String testerName, Path workingDirectory,
             long start,
-            execution.ExecutionResult compilation, List<ProcessEvidence> evidence) {
+            ProcessRunner.Result compilation, List<ProcessEvidence> evidence) {
         String diagnostics = compilation.stdout() + compilation.stderr();
         if (compilation.timedOut()) {
             diagnostics = "javac did not finish within " + compileTimeout.toMillis()
                     + "ms\n" + diagnostics;
         }
-        return new model.ExecutionResult(username, testerName, ExecutionStatus.COMPILE_ERROR, -1,
+        return new ExecutionResult(username, testerName, ExecutionStatus.COMPILE_ERROR, -1,
                 "", "", stripWorkingDirectory(diagnostics, workingDirectory), elapsed(start),
                 compilation.outputTruncated(), evidence);
     }
 
-    /* The student class the tester extends, e.g. Q1a for Q1aTester extends Q1a. */
-    private static String requiredSource(Path testerFile) throws IOException {
-        Matcher m = SUPERCLASS.matcher(Files.readString(testerFile, StandardCharsets.UTF_8));
-        return m.find() ? m.group(1) : null;
-    }
-
-    private static void prepareWorkingDirectory(Path questionDir, Path testerFile, Path workingDirectory)
+    // AI-generated (OpenAI Codex): stages the selected tester and helpers while preventing stale student binaries
+    // from overriding source files or official helpers.
+    private static void copyTestFiles(Path questionDir, Path testerFile,
+            Collection<String> answerFiles, Path workingDirectory)
             throws IOException {
+        Set<String> answers = new HashSet<>();
+        for (String answer : answerFiles) {
+            answers.add(answer.toLowerCase(Locale.ROOT));
+        }
+        List<Path> helpers = new ArrayList<>();
+        List<Path> resources = new ArrayList<>();
+        Set<String> helperClasses = new HashSet<>();
+        for (Path file : FileTree.list(testerFile.toAbsolutePath().getParent())) {
+            checkCancellation();
+            String name = file.getFileName().toString();
+            if (Files.isRegularFile(file) && name.endsWith(".java")
+                    && !answers.contains(name.toLowerCase(Locale.ROOT)) && !TesterFiles.inspect(file).runnable()) {
+                helpers.add(file);
+                helperClasses.add(name.substring(0, name.length() - 5).toLowerCase(Locale.ROOT));
+            }
+            if (Files.isRegularFile(file) && !name.endsWith(".java") && !name.endsWith(".class")) {
+                resources.add(file);
+            }
+        }
+
+        // Copy into a temporary folder. Old student binaries must not override source or official helpers.
         for (Path file : FileTree.list(questionDir)) {
+            checkCancellation();
             if (!Files.isRegularFile(file)) {
                 continue;
             }
-            checkCancellation();
+            String name = file.getFileName().toString();
+            if (name.endsWith(".class")) {
+                String className = name.replaceFirst("(\\$.*)?\\.class$", "");
+                if (Files.exists(questionDir.resolve(className + ".java"))
+                        || helperClasses.contains(className.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+            }
             Files.copy(file, workingDirectory.resolve(file.getFileName()), StandardCopyOption.REPLACE_EXISTING);
         }
-        // Stale .class files the student compiled themselves must not shadow their
-        // source.
-        for (Path file : FileTree.list(workingDirectory)) {
-            if (!file.getFileName().toString().endsWith(".class")) {
-                continue;
-            }
-            String base = file.getFileName().toString().replaceFirst("(\\$.*)?\\.class$", "");
-            if (Files.exists(workingDirectory.resolve(base + ".java"))) {
-                Files.delete(file);
-            }
+        // Official helpers may replace helper copies, while student answer files stay in place.
+        for (Path helper : helpers) {
+            checkCancellation();
+            Files.copy(helper, workingDirectory.resolve(helper.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        }
+        // Official fixture data takes priority over same-named files in a submission.
+        for (Path resource : resources) {
+            checkCancellation();
+            Files.copy(resource, workingDirectory.resolve(resource.getFileName()), StandardCopyOption.REPLACE_EXISTING);
         }
         Files.copy(testerFile, workingDirectory.resolve(testerFile.getFileName()), StandardCopyOption.REPLACE_EXISTING);
-    }
-
-    private execution.ExecutionResult compile(Path workingDirectory, Path tester,
-            List<ProcessEvidence> evidence, Consumer<ProcessEvidence> observer) {
-        List<String> command = new ArrayList<>(List.of(
-                javaTool("javac"),
-                "-d", workingDirectory.toString(),
-                "-cp", workingDirectory.toString(),
-                "-sourcepath", workingDirectory.toString(),
-                "-encoding", "UTF-8",
-                "-proc:none", "-nowarn", "-Xlint:none"));
-        command.add(tester.toString());
-        return compileRunner.run(command, workingDirectory,
-                (outcome, result) -> observe(ProcessEvidence.COMPILATION, outcome, result, evidence, observer));
     }
 
     /*
@@ -138,15 +149,15 @@ public class ProcessTestExecutor implements TestExecutor {
         return diagnostics.replace(workingDirectory.toString() + File.separator, "").trim();
     }
 
-    private model.ExecutionResult run(String username, String testerName, Path workingDirectory, long start,
-            List<ProcessEvidence> evidence, Consumer<ProcessEvidence> observer) {
+    private ExecutionResult run(String username, String testerName, Path workingDirectory, long start,
+            List<ProcessEvidence> evidence) {
+        // Output capture reads UTF-8, so set both streams explicitly for Windows.
         List<String> command = List.of(
-                javaTool("java"),
-                "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8",
+                JavaToolchain.executable("java"),
                 "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
-                "-cp", workingDirectory.toString(), testerName);
-        execution.ExecutionResult result = testRunner.run(command, workingDirectory,
-                (outcome, captured) -> observe(ProcessEvidence.EXECUTION, outcome, captured, evidence, observer));
+                "-cp", ".", testerName);
+        ProcessRunner.Result result = testRunner.run(command, workingDirectory);
+        evidence.add(result.evidence(ProcessEvidence.EXECUTION));
         ExecutionStatus status;
         if (result.timedOut()) {
             status = ExecutionStatus.TIMEOUT;
@@ -155,22 +166,8 @@ public class ProcessTestExecutor implements TestExecutor {
         } else {
             status = ExecutionStatus.RUNTIME_ERROR;
         }
-        return new model.ExecutionResult(username, testerName, status, result.exitCode(),
+        return new ExecutionResult(username, testerName, status, result.exitCode(),
                 result.stdout(), result.stderr(), "", elapsed(start), result.outputTruncated(), evidence);
-    }
-
-    private static void observe(String phase, String outcome, execution.ExecutionResult result,
-            List<ProcessEvidence> evidence, Consumer<ProcessEvidence> observer) {
-        ProcessEvidence captured = new ProcessEvidence(phase, outcome, result.exitCode(), result.durationMs(),
-                result.timedOut(), result.outputTruncated(), result.stdout(), result.stderr());
-        evidence.add(captured);
-        observer.accept(captured);
-    }
-
-    private static String javaTool(String tool) {
-        boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
-        Path executable = Path.of(System.getProperty("java.home"), "bin", tool + (windows ? ".exe" : ""));
-        return Files.isExecutable(executable) ? executable.toString() : tool;
     }
 
     private static void checkCancellation() {
@@ -180,7 +177,7 @@ public class ProcessTestExecutor implements TestExecutor {
     }
 
     private static long elapsed(long startNanos) {
-        return (System.nanoTime() - startNanos) / 1_000_000;
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
     }
 
     private static void deleteQuietly(Path dir) {
@@ -191,12 +188,12 @@ public class ProcessTestExecutor implements TestExecutor {
         // releasing files.
         boolean interrupted = Thread.interrupted();
         try {
-            for (int attempt = 0; attempt < 3 && Files.exists(dir); attempt++) {
+            for (int attempt = 0; attempt < CLEANUP_ATTEMPTS && Files.exists(dir); attempt++) {
                 try {
                     FileTree.deleteRecursively(dir);
                 } catch (IOException e) {
                     try {
-                        Thread.sleep(200);
+                        Thread.sleep(CLEANUP_RETRY_MILLIS);
                     } catch (InterruptedException cancelled) {
                         interrupted = true;
                     }

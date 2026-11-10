@@ -27,30 +27,33 @@ Use one laptop and one browser. Keep a previously completed run ready as a clear
 | --- | --- | --- |
 | User interaction | `app/frontend/App.java` | Remembers the selected uploads/run and renders results. It does not decide marks. |
 | Frontend process handling | `ui.javelit.BackendRunner` | Starts the compiled backend, waits for grading without an arbitrary batch deadline, and shows a bounded log preview while retaining the complete log. |
+| Upload preparation | `ui.javelit.UploadPreparer` | Inspects nested ZIP files through the ZIP filesystem, validates upload paths and prepares one run's inputs. |
+| Report configuration | `ui.javelit.ReportSettings` | Holds validated preview, upload and download limits loaded from the external properties file. |
 | Report discovery and previews | `ui.javelit.ReportFiles` | Finds the saved reports, prepares bounded previews, and omits legacy section columns without rewriting the original files. |
 | Report downloads | `ui.javelit.ReportDownloads` | Streams complete CSV files through the existing local download server; preview limits do not truncate downloads. |
 | Main controller | `grader.GradingPipeline` | Orders preparation, arrangement, execution, grading and saving. |
 | Input preparation | `grader.PreparedInputs`, `grader.RunWorkspace` | Checks configuration and creates private working copies, preserving original submissions. |
 | Arrangement | `validation.ArrangementPipeline`, `loader.ZipExtractor` | Finds files, repairs supported structural mistakes and records anomalies. |
 | Execution contract | `execution.TestExecutor` | Describes how one tester is executed; a substitute can be supplied in tests. |
-| Real execution | `execution.ProcessTestExecutor`, `execution.ProcessRunner` | Runs javac/java separately, captures output and enforces process limits. |
+| Compilation | `compile.TesterCompiler` | Compiles each prepared tester and its student dependencies with a separate process timeout. |
+| Real execution | `execution.ProcessTestExecutor`, `execution.ProcessRunner` | Prepares isolated tester folders, runs Java, captures output and enforces process limits. |
 | Marking | `marking.GradingEngine`, `marking.MarkingScheme` | Turns execution evidence into part/question/student marks and review flags. |
 | Saved results | `marking.ResultStore` | Writes a complete run into a staging folder, then publishes it; reloads without regrading. |
 | Diagnostics | `report.diagnostics` | Retains failures, anomalies and relevant evidence, including failed attempts. |
-| Analytics | `analytics.ClassAnalytics` | Computes statistics from marks already awarded. |
+| Analytics | `analytics.Statistics`, `App.PerformanceDashboard` | Computes the displayed summary and charts from marks already awarded. |
 | Performance dashboard | `App.PerformanceDashboard` (nested in `App.java`) | Summarises a saved run into score cards and three class-level charts; it never regrades. |
 | Similarity review | `plagiarism.SimilarityChecker`, `Fingerprinter` | Compares student-authored token fingerprints; requires human review. |
 | Optional AI | `ai.AiReviewService`, `ai.AiProvider` | Sends previewed evidence after an explicit action, validates advice and stores it separately. |
 
-The existing `RunPersistence` boundary lets tests simulate storage failures. `AiProvider` lets tests use a local fake provider. These are examples of abstraction and polymorphism with a concrete purpose. Avoid saying that every interface is needed just to demonstrate OOP.
+`GradingPipeline` saves results through `ResultStore` and calls testers through the `TestExecutor` interface. `AiReviewService` accepts an `AiProvider`, which lets tests supply a local provider. These are examples of abstraction and polymorphism with a concrete purpose. The current pipeline constructs its real executor internally; it does not expose executor or storage injection.
 
 Encapsulation: execution details belong to the executor, marking rules to the engine, and persistence to the store. Composition: the controller collaborates with these objects. Polymorphism: the same `TestExecutor`/`AiProvider` calls can invoke different implementations. The project primarily uses composition and interfaces; do not invent an inheritance hierarchy for the presentation.
 
 ## Handoff to the dashboard teammate
 
-The Javelit layout remains in `App.java`: the upload columns, grading action, saved-run selector, scores overview, optional template export, similarity display and AI controls. The helper extraction reduces this file from about 1,350 to about 950 lines without introducing a new dashboard framework. The teammate can continue changing the layout and rendering methods there.
+The Javelit layout remains in `App.java`: the upload columns, grading action, saved-run selector, scores overview, optional template export, similarity display and AI controls. The teammate can continue changing the layout and rendering methods there, while backend helpers handle grading, saved files and process execution.
 
-Keep process launching in `BackendRunner`, report discovery/preview rules in `ReportFiles`, and local download serving in `ReportDownloads`. The relevant App fields are `BACKEND` and `DOWNLOADS`; `generatedCsvReports` delegates to `ReportFiles.list`. Use a report's `available()` to decide whether it can be downloaded and `previewAvailable()` to decide whether it can be displayed. A large report can be available for download even when its preview is omitted.
+Keep process launching in `BackendRunner`, upload inspection and file preparation in `UploadPreparer`, report preview rules in `ReportFiles`, and local download serving in `ReportDownloads`. The relevant App fields are `BACKEND` and `DOWNLOADS`; the report helpers receive the configured limits from `FrontendSettings.reports()`. Use a report's `available()` to decide whether it can be downloaded and `previewAvailable()` to decide whether it can be displayed. A large report can be available for download even when its preview is omitted.
 
 Start with `run.bat` or `run.sh`. These compile the backend/helpers and supply Javelit's additional classpath through `-cp`, plus `-Dautograder.classes` for subprocesses. Running the Java source directly without that classpath will not find the extracted helpers. The launchers use `app/backend/classes` in the working repository and `classes` in the release layout. Restart through the launcher after editing helper source so the compiled helper classes are refreshed. Each backend task runs as its own job through `BackendRunner`: `grader.UploadedGradingJob` for grading, `plagiarism.PlagiarismJob` for similarity, `ai.AiReviewJob` for AI review and `report.scoresheet.ScoresheetJob` for the optional template export. The command-line interface and the separate web dashboard were removed so that this app is the only interface.
 
@@ -66,6 +69,42 @@ The long-batch and clean-release checks are separate from the layout handoff. Re
 6. `ResultStore` publishes scores, part/test details and diagnostics together. Javelit reads those files for display and download.
 
 For a simple explanation, use a synthetic three-test part worth three marks: if one test passes before an infinite loop, partial credit can award one mark when enabled. State that this is an illustration of the configured fallback rule. Normal completed testers use their reported score, with bounds and consistency checks. Do not claim the fallback reconstructs arbitrary nonuniform test weights.
+
+## Code walkthrough for the presentation
+
+Start with this explanation: "We copy and arrange each submission, compile and run the course testers against it, turn the captured results into marks, and save the results for later review."
+
+Open these methods in order:
+
+| Method | What to explain |
+| --- | --- |
+| `BackendRunner.grade` | Starts the grading backend as a separate Java process. `waitForCompletion` follows progress while it runs. |
+| `GradingPipeline.runBatch` | Shows the main stages: prepare inputs, arrange submissions, grade students, save results. |
+| `GradingPipeline.gradeStudent` | Runs one student's testers in order and passes their results to the marking engine. Different students can run in parallel. |
+| `ProcessTestExecutor.executeWithAnswers` | Checks required sources, creates a temporary folder, compiles the tester, runs it, and cleans up. |
+| `GradingEngine.gradePart` | Handles missing files and compilation failures, then applies the printed-score or partial-credit rule. |
+| `QuestionResult.awarded`, `StudentResult.total` | Adds part marks with the question weight, then adds question marks and subtracts penalties. |
+| `ResultStore.save` | Publishes a complete saved run. Reloading a saved run does not run student code again. |
+
+For the data objects, `TesterInfo` describes a tester before execution; `model.ExecutionResult` records what happened during execution; `TestCaseResult` describes an individual test; and `StudentResult` holds the student's final marks. Java records keep these values together, while the service classes perform the work.
+
+The mark calculation is:
+
+```text
+question marks = sum of part marks × question weight
+student marks = max(0, sum of question marks − penalties)
+percentage    = student marks ÷ maximum available marks × 100
+```
+
+Question and student totals are rounded to two decimal places. If the maximum is zero, the percentage is zero.
+
+`DiagnosticsIO` saves supporting evidence, such as compiler errors and tester output. Its checksum and file checks detect missing or changed evidence when a saved report is reopened. It does not award marks. Timeouts, cancellation and cleanup keep a failed tester or stopped batch from leaving grading processes running.
+
+For the smaller algorithms, follow the named steps rather than tracing deeply nested blocks:
+
+- `Fingerprinter.winnow` calculates hashes and selects a minimum for each window. `rightmostMinimum` handles the selection; `kgramHashes` builds the first hash and then slides forward one token at a time.
+- `TesterOutputParser.readReportedScore` reads the final score. The main loop reads each test, and `readVerdict` handles its pass/fail result. Each recognised line finishes its branch immediately.
+- `ResultStore.writeRunMetadata` writes the run identity, part records, test records and diagnostics through separate helpers. Publication still happens only after those files are complete.
 
 ## Algorithms and alternatives
 

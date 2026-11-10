@@ -3,6 +3,7 @@ package model;
 import java.util.*;
 import java.nio.file.Path;
 
+/** Tracks one submission's identity, arranged working copy and validation anomalies. */
 public class Submission {
 
     private String username;
@@ -59,14 +60,5 @@ public class Submission {
 
     public List<Anomaly> getAnomalies() {
         return List.copyOf(anomalies);
-    }
-
-    public boolean needsAttention() {
-        for (Anomaly anomaly : anomalies) {
-            if (!anomaly.autoFixed()) {
-                return true;
-            }
-        }
-        return false;
     }
 }

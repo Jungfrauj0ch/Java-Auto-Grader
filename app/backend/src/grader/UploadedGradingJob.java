@@ -4,7 +4,10 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 import config.AppConfig;
+import analytics.Statistics;
+import marking.GradingRun;
 import marking.StudentResult;
+import java.util.Locale;
 
 /* Runs one Javelit upload in a separate JVM. */
 public final class UploadedGradingJob {
@@ -71,29 +74,30 @@ public final class UploadedGradingJob {
                 }
             });
 
-            var summary = analytics.ClassAnalytics.compute(result.run().students(), null, result.settings().analytics());
-            var totals = summary.totals();
-            System.out.println("\nClass summary");
-            System.out.println("Students: " + summary.size());
-            System.out.printf(java.util.Locale.ROOT, "Mean: %.2f / %.2f (%.1f%%)%n",
-                    totals.mean(), summary.maxTotal(), summary.percents().mean());
-            System.out.printf(java.util.Locale.ROOT, "Median: %.2f / %.2f (%.1f%%)%n",
-                    totals.median(), summary.maxTotal(), summary.percents().median());
-            System.out.printf(java.util.Locale.ROOT, "Standard deviation: %.2f%n", totals.stdDev());
-            System.out.printf(java.util.Locale.ROOT, "Range: %.2f - %.2f%n", totals.min(), totals.max());
-            System.out.printf(java.util.Locale.ROOT, "Lower / upper quartile: %.2f / %.2f%n", totals.q1(), totals.q3());
-            System.out.printf(java.util.Locale.ROOT, "Pass rate: %.1f%% (pass mark: %.1f%%)%n",
-                    summary.passRate() * 100, summary.settings().passPercent());
-            System.out.println("Needs review: " + summary.needingReview().size());
-
-            System.out.println("\nQuestion averages");
-            for (var question : summary.questions()) {
-                System.out.printf(java.util.Locale.ROOT, "%s: %.2f / %.2f (%s)%n",
-                        question.name(), question.stats().mean(), question.maxMarks(), question.difficulty());
-            }
+            printSummary(result.run(), result.settings().passPercent());
         } catch (IOException | RuntimeException e) {
             System.err.println("Error: " + e.getMessage());
             System.exit(1);
         }
+    }
+
+    /** Keep the backend log focused on the same summary shown in the dashboard. */
+    private static void printSummary(GradingRun run, double benchmark) {
+        var assessable = run.students().stream().filter(student -> student.maxTotal() > 0).toList();
+        Statistics percentages = Statistics.of(assessable.stream().map(StudentResult::percent).toList());
+        Statistics totals = Statistics.of(assessable.stream().map(StudentResult::total).toList());
+        System.out.println("\nClass summary");
+        System.out.println("Students: " + run.students().size());
+        if (percentages.isEmpty()) {
+            System.out.println("No available marks for a class summary.");
+            return;
+        }
+        long passed = assessable.stream().filter(student -> student.percent() >= benchmark).count();
+        System.out.printf(Locale.ROOT, "Class average: %.2f%%%n", percentages.mean());
+        System.out.printf(Locale.ROOT, "Median: %.2f%%%n", percentages.median());
+        System.out.printf(Locale.ROOT, "Minimum score: %.2f%n", totals.min());
+        System.out.printf(Locale.ROOT, "Maximum score: %.2f%n", totals.max());
+        System.out.printf(Locale.ROOT, "Meet benchmark: %d out of %d (at least %.1f%%)%n",
+                passed, assessable.size(), benchmark);
     }
 }
