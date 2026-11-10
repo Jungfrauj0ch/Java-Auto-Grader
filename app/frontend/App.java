@@ -140,7 +140,7 @@ public final class App {
             Jt.rerun();
         }
         if (!busy) {
-            if (Jt.button("Cancel grading").key("clear-grading-inputs")
+            if (Jt.button("Cancel grading").type("primary").key("clear-grading-inputs")
                     .disabled(submissions.isEmpty() && testers.isEmpty()).use(actions.col(1))) {
                 clearGradingInputs(state, inputs, checkPlagiarism, false);
                 Jt.rerun();
@@ -148,7 +148,7 @@ public final class App {
         }
         if (busy) {
             showBusy(task.status());
-            if (Jt.button("Cancel grading").key("cancel-grading").disabled(task.cancellationRequested())
+            if (Jt.button("Cancel grading").type("primary").key("cancel-grading").disabled(task.cancellationRequested())
                     .use(actions.col(1))) {
                 task.cancel();
                 clearGradingInputs(state, inputs, checkPlagiarism, true);
@@ -951,7 +951,7 @@ public final class App {
                 .use(parent);
         JtUploadedFile template = scoresheetTemplateUpload(container);
         if (state.getBoolean("scoresheet-export-active", false)) {
-            if (Jt.button("Cancel scoresheet export").key("cancel-scoresheet-export").use(container)) {
+            if (Jt.button("Cancel scoresheet export").type("primary").key("cancel-scoresheet-export").use(container)) {
                 state.put("cancel-scoresheet", true);
                 Jt.rerun();
             }
@@ -986,7 +986,7 @@ public final class App {
         if (Jt.button(state.getString("scoresheet-error", "").isEmpty()
                 ? "Fill course scoresheet for selected run"
                 : "Retry course scoresheet export")
-                .key("fill-course-scoresheet").use(container)) {
+                .type("primary").key("fill-course-scoresheet").use(container)) {
             fillCourseScoresheet(run, template);
         }
         String error = state.getString("scoresheet-error", "");
@@ -1175,7 +1175,7 @@ public final class App {
                 state.put("ai-error", "AI generation interrupted. Saved grades remain available.");
             }
         }
-        if (Jt.button("Clear review").key("cancel-ai-review")
+        if (Jt.button("Clear review").type("primary").key("cancel-ai-review")
                 .help("Clear the open report and error message. Saved reports are available in history.")
                 .use(actions.col(1))) {
             clearState(state, "ai-error", "ai-active-report");
