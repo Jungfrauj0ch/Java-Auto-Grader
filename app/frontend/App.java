@@ -865,7 +865,7 @@ public final class App {
             String pairs = ReportFiles.readBounded(report.resolve("pairs.csv"), SETTINGS.reports().previewBytes());
             var flagged = flaggedPairsTable(pairs);
             if (flagged.rowCount() == 0) {
-                Jt.info("No pair reached the configured similarity threshold. This does not establish originality.")
+                Jt.info("No pair reached the configured similarity threshold.")
                         .use(parent);
             } else {
                 Jt.warning(flagged.rowCount() + " pair(s) reached the similarity threshold. Compare their code "
