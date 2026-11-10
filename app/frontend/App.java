@@ -455,7 +455,8 @@ public final class App {
         }
     }
 
-    // AI-generated (Claude Code): confirms the template passed its checks and points out pre-filled
+    // AI-generated (Claude Code): confirms the template passed its checks and
+    // points out pre-filled
     // marks, which would block the export unless they equal the grader's marks.
     private static void showTemplateSummary(report.scoresheet.ScoresheetTemplate template, JtContainer container) {
         int rows = template.rows().size();
@@ -955,8 +956,7 @@ public final class App {
                 state.put("cancel-scoresheet", true);
                 Jt.rerun();
             }
-            Jt.text("Cancel removes this template selection and preview. The original CSV and saved marks are kept.")
-                    .use(container);
+
         }
         String automaticRun = state.getString("scoresheet-auto-run", "");
         state.remove("scoresheet-auto-run");
@@ -1032,8 +1032,12 @@ public final class App {
 
     private static final int MAX_SCORESHEET_PROBLEMS = 15;
 
-    // AI-generated (Claude Code): pulls the job's Conflict and Error lines out of a failed export's log.
-    /** The reasons a scoresheet export was blocked, without the log's prefixes; empty when none were printed. */
+    // AI-generated (Claude Code): pulls the job's Conflict and Error lines out of a
+    // failed export's log.
+    /**
+     * The reasons a scoresheet export was blocked, without the log's prefixes;
+     * empty when none were printed.
+     */
     static List<String> scoresheetProblems(String error) {
         List<String> problems = new ArrayList<>();
         for (String line : error.lines().toList()) {
@@ -1046,7 +1050,8 @@ public final class App {
         return problems;
     }
 
-    // AI-generated (Claude Code): picks the instruction that fixes the most common blocking reasons.
+    // AI-generated (Claude Code): picks the instruction that fixes the most common
+    // blocking reasons.
     static String scoresheetFix(List<String> problems) {
         List<String> fixes = new ArrayList<>();
         if (problems.stream().anyMatch(p -> p.contains("existing mark"))) {
@@ -1058,7 +1063,8 @@ public final class App {
         if (problems.stream().anyMatch(p -> p.contains("No students matched"))) {
             fixes.add("check that the Username column matches this run's students");
         }
-        String start = fixes.isEmpty() ? "Fix the problems listed below" : "In the template, " + String.join(" and ", fixes);
+        String start = fixes.isEmpty() ? "Fix the problems listed below"
+                : "In the template, " + String.join(" and ", fixes);
         return start + ". Upload the corrected CSV above, then retry the export. No file was written.";
     }
 
