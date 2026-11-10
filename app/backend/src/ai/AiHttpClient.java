@@ -76,7 +76,8 @@ final class AiHttpClient {
             throw new IOException("AI provider rejected the credentials or access permissions (HTTP " + status + ").");
         }
         if (status == 429) {
-            throw new IOException("AI provider rate or quota limit reached (HTTP 429). No automatic retry was made.");
+            throw new IOException("AI provider rate or quota limit reached (HTTP 429). "
+                    + retryGuidance(response) + " No automatic retry was made.");
         }
         if (status == 413) {
             throw new IOException("AI request is too large for the provider (HTTP 413). "
@@ -93,6 +94,20 @@ final class AiHttpClient {
                     + " No automatic retry was made.");
         }
         return response.body();
+    }
+
+    /** Groq's Retry-After header gives seconds to wait; never show raw provider text. */
+    private static String retryGuidance(HttpResponse<?> response) {
+        try {
+            long seconds = response.headers().firstValueAsLong("Retry-After").orElse(-1);
+            if (seconds >= 0) {
+                return "Groq suggests waiting " + seconds + (seconds == 1 ? " second" : " seconds")
+                        + " before trying again.";
+            }
+        } catch (NumberFormatException ignored) {
+            // A missing or invalid wait time should not hide the rate-limit error.
+        }
+        return "Groq did not provide a usable retry time.";
     }
 
     /** Report only known machine labels; provider messages can echo keys, prompts or failed output. */

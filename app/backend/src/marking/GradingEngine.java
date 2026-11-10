@@ -136,7 +136,11 @@ public final class GradingEngine {
             remarks.add(REVIEW_PREFIX + "captured output was cut off");
         }
 
-        if (execution.status() == ExecutionStatus.COMPLETED && output.finished()) {
+        // A numeric debug line is not a final score if the tester started but did not finish its tests.
+        // CSV summaries can omit individual verdicts, so keep their existing scoring behaviour.
+        boolean incompleteTests = !output.componentScores() && !output.testCases().isEmpty()
+                && cases.stream().anyMatch(test -> test.outcome() == TestCaseResult.Outcome.NOT_RUN);
+        if (execution.status() == ExecutionStatus.COMPLETED && output.finished() && !incompleteTests) {
             double reported = output.reportedScore().getAsDouble();
             double awarded = MarkMath.round(MarkMath.clamp(reported, 0, max));
             if (!output.componentScores() && Math.abs(reported - passed * perTest) > MarkMath.EPSILON) {
@@ -152,7 +156,9 @@ public final class GradingEngine {
         }
 
         GradeStatus status = failureStatus(execution);
-        String what = failureDescription(execution, output);
+        String what = execution.status() == ExecutionStatus.COMPLETED && output.finished() && incompleteTests
+                ? "Exited before completing all tests; ignored the reported score"
+                : failureDescription(execution, output);
 
         double awarded = scheme.partialCredit() ? MarkMath.round(MarkMath.clamp(passed * perTest, 0, max)) : 0;
         remarks.add(0, what + "; " + (scheme.partialCredit()

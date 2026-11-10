@@ -1215,6 +1215,12 @@ public final class App {
                     + "You do not need to generate again or use more Groq quota. If it still cannot open, "
                     + "share the technical details below.";
         }
+        if (error.contains("HTTP 429")) {
+            return "Student feedback and class review share your Groq limits. Wait for the suggested time shown above, "
+                    + "or wait 1–2 minutes if no time is provided, then click Generate AI report again. "
+                    + "You can keep the same selections. If it still fails, check Limits and Usage in Groq Console; "
+                    + "a daily limit may take longer to reset. Your marks are saved.";
+        }
         if (error.contains("json_validate_failed")) {
             return "Groq rejected its generated response because it did not match the report format. "
                     + "No report was saved for this attempt. A new review selection starts another request; "

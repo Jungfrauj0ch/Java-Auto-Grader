@@ -97,12 +97,19 @@ final class PreparedInputs implements AutoCloseable {
                 if (!Files.isRegularFile(file) || file.getFileName().toString().startsWith(".")) {
                     continue;
                 }
-                if (!isZip(file) && (outerZip || !sourceFolder.equals(file.getParent()))) {
+                if (isInsideStudentFolder(file, studentFolders)) {
                     continue;
                 }
-                if (!isInsideStudentFolder(file, studentFolders)) {
-                    submissions.add(file);
+                if (!isZip(file) && (outerZip || !sourceFolder.equals(file.getParent()))) {
+                    // Never silently drop a student's Java files because their question folders are missing.
+                    if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".java")) {
+                        String relative = sourceFolder.relativize(file).toString().replace('\\', '/');
+                        throw new IOException("Could not associate Java source '" + relative + "' with a student. "
+                                + "Restore each student's question folders, or ZIP each student's folder and upload again.");
+                    }
+                    continue;
                 }
+                submissions.add(file);
             }
             Collections.sort(submissions);
             if (submissions.isEmpty()) {
