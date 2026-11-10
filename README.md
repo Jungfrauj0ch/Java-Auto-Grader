@@ -25,7 +25,7 @@ The sidebar has two pages:
 
 - **Run grading** (home): drop ZIP files or folders under **Student submissions** and **Tester files**,
   Tester ZIPs can contain question folders or question ZIPs;
-  keep helper files beside their tester classes. Leave **Check plagiarism** on or off, then click **Run Batch Grading**.
+  keep helper files beside their tester classes. Leave **Check code similarity** on or off, then click **Run Batch Grading**.
 - **Past gradings**: allow users to view historical runs.
 
 A run's results have four tabs:
@@ -33,7 +33,7 @@ A run's results have four tabs:
 | Tab                       | What it shows                                                                                                                                                                      |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Performance dashboard** | Summary cards and class-level charts for the run (see below)                                                                                                                       |
-| **Score Report**          | The marks table with flags coloured by severity and a class summary, the `scores.csv` and `issues-report.csv` downloads, the optional course scoresheet export and the backend log |
+| **Marks**                 | The marks table with flags coloured by severity and a class summary, the `scores.csv` and `issues-report.csv` downloads, the optional course scoresheet export and the backend log |
 | **Code similarity**       | Pairs of students whose code reached the similarity threshold, with a side-by-side HTML report                                                                                     |
 | **AI review**             | AI feedback for one selected student question or a class review;                                                                                                                   |
 
@@ -57,14 +57,14 @@ unchanged on disk.
 
 ### Optional course scoresheet export
 
-Open **Optional: export using an existing course scoresheet** in **Score Report** (or on
+Open **Optional: export using an existing course scoresheet** in **Marks** (or on
 **Run grading** before the first batch), upload the course template (one CSV, up to 2 MiB by default), then
 click **Fill course scoresheet for selected run**. A template uploaded before grading is filled
 automatically when the batch finishes.
 
 ### Code similarity
 
-With **Check plagiarism** on, the arranged submissions are compared after grading using
+With **Check code similarity** on, the arranged submissions are compared after grading using
 token fingerprints; no AI key is needed. The HTML report shows matched regions side by side
 and `pairs.csv` lists the compared pairs. Similarity is evidence for an instructor to review, not a plagiarism verdict, and it never changes marks. The `plagiarism.*` settings control the threshold (60% by default), the
 minimum student-written tokens (50) and the fingerprint size; reports go to `output/plagiarism`.

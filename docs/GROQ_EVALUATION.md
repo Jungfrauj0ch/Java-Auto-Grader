@@ -137,9 +137,9 @@ grading, not from an AI response.
 
 1. Open **Run grading**. Under **Step 1: Student submissions**, choose `groq-demo-submissions`.
 2. Under **Step 2: Tester files**, choose `data/Tester-Files`.
-3. Turn **Check plagiarism** off for this focused AI exercise, then click
+3. Turn **Check code similarity** off for this focused AI exercise, then click
    **Run Batch Grading**. Confirm the six totals above.
-4. In **Score Report**, under **CSV reports**, download `scores.csv` as the before-generation copy.
+4. In **Marks**, under **CSV reports**, download `scores.csv` as the before-generation copy.
 5. Open the **AI review** tab, set **Review type** to **Student feedback** and
    **Student** to `jing.lim.2021` and **Question to review** to `Q1`. Paste the actual Q1
    requirements into **Assessment context (optional)**; do not substitute invented requirements.

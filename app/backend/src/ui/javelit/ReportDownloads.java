@@ -272,7 +272,7 @@ public final class ReportDownloads implements AutoCloseable {
     private String reportAnchor(String token) {
         return "<a href='http://127.0.0.1:" + server.getAddress().getPort()
                 + "/plagiarism/" + token + "/index.html' target='_blank' rel='noopener' style='" + BUTTON_STYLE + "'>"
-                + "<span aria-hidden='true'>&#x2197;</span>Open the full plagiarism report</a>";
+                + "<span aria-hidden='true'>&#x2197;</span>Open the full code similarity report</a>";
     }
 
     @Override
