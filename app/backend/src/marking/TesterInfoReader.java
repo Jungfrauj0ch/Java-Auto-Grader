@@ -16,6 +16,8 @@ final class TesterInfoReader {
     private static final Pattern SCORE_INCREMENT = Pattern.compile("\\bscore\\s*\\+=\\s*([^;]+);");
     private static final Pattern TEST_PRINT = Pattern.compile("\"Test\\s+%d");
     private static final Pattern TOTAL_PRINT = Pattern.compile("\\\"Total:%d\\s*/\\s*(\\d+(?:\\.\\d+)?)");
+    private static final Pattern SCORE_PRINT = Pattern.compile(
+            "\"Score:\\s*\"\\s*\\+[^;]*?\\+\\s*\"\\s*/\\s*(\\d+(?:\\.\\d+)?)\\s*\"");
     private static final Pattern CSV_MAXIMUM = Pattern.compile("\\bTotal\\((\\d+(?:\\.\\d+)?)\\)");
     private static final Pattern TEST_COUNTER = Pattern.compile("\\bnumTests\\s*\\+\\+");
     private static final Pattern NUMBER = Pattern.compile("\\d+(\\.\\d+)?");
@@ -89,7 +91,7 @@ final class TesterInfoReader {
                 testCount, score.maximumMarks(), answers);
     }
 
-    /** Prefer literal score increments, then a printed total or CSV maximum. */
+    /** A Score summary declares its maximum explicitly; increments are only a fallback. */
     private static ScoreSummary readScores(String source) {
         int count = 0;
         double marks = 0;
@@ -104,6 +106,11 @@ final class TesterInfoReader {
             }
         }
         double maximum = count == 0 ? Double.NaN : marks;
+        Matcher score = SCORE_PRINT.matcher(source);
+        if (score.find()) {
+            // Mixed score++ and score += weights cannot be summed by SCORE_INCREMENT alone.
+            maximum = Double.parseDouble(score.group(1));
+        }
         if (Double.isNaN(maximum)) {
             Matcher total = TOTAL_PRINT.matcher(source);
             Matcher csv = CSV_MAXIMUM.matcher(source);

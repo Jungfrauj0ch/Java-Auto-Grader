@@ -52,6 +52,8 @@ public class ProcessTestExecutor implements TestExecutor {
                             required + " not found in " + questionDir.getFileName());
                 }
             }
+            // Unique per invocation: concurrent students cannot overwrite each
+            // other's source files or compiled classes. A folder is not a security sandbox.
             workingDirectory = Files.createTempDirectory("autograder-");
             copyTestFiles(questionDir, testerFile, questionAnswers, workingDirectory);
             checkCancellation();
@@ -95,6 +97,7 @@ public class ProcessTestExecutor implements TestExecutor {
             answers.add(answer.toLowerCase(Locale.ROOT));
         }
         List<Path> helpers = new ArrayList<>();
+        List<Path> resources = new ArrayList<>();
         Set<String> helperClasses = new HashSet<>();
         for (Path file : FileTree.list(testerFile.toAbsolutePath().getParent())) {
             checkCancellation();
@@ -103,6 +106,9 @@ public class ProcessTestExecutor implements TestExecutor {
                     && !answers.contains(name.toLowerCase(Locale.ROOT)) && !TesterFiles.inspect(file).runnable()) {
                 helpers.add(file);
                 helperClasses.add(name.substring(0, name.length() - 5).toLowerCase(Locale.ROOT));
+            }
+            if (Files.isRegularFile(file) && !name.endsWith(".java") && !name.endsWith(".class")) {
+                resources.add(file);
             }
         }
 
@@ -126,6 +132,11 @@ public class ProcessTestExecutor implements TestExecutor {
         for (Path helper : helpers) {
             checkCancellation();
             Files.copy(helper, workingDirectory.resolve(helper.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        }
+        // Official fixture data takes priority over same-named files in a submission.
+        for (Path resource : resources) {
+            checkCancellation();
+            Files.copy(resource, workingDirectory.resolve(resource.getFileName()), StandardCopyOption.REPLACE_EXISTING);
         }
         Files.copy(testerFile, workingDirectory.resolve(testerFile.getFileName()), StandardCopyOption.REPLACE_EXISTING);
     }
