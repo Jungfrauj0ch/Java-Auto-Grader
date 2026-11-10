@@ -28,6 +28,12 @@ The sidebar has two pages:
   keep helper files beside their tester classes. Leave **Check plagiarism** on or off, then click **Run Batch Grading**.
 - **Past gradings**: allow users to view historical runs.
 
+In **Past gradings**, open **Prepare feedback email** to choose a student and select AI
+feedback from their saved reports. Compile the selected notes, review/edit the recipient,
+subject and message, then open a draft in your email app. The message includes only question/part
+labels and selected advice. Sending happens in the email app; no email credentials are needed
+by the grader. A text download is available if the email app cannot open the complete draft.
+
 A run's results have four tabs:
 
 | Tab                       | What it shows                                                                                                                                                                      |

@@ -58,6 +58,13 @@ final class AiReportStore {
 
     /** Both text downloads and the UI use the same integrity and provenance checks. */
     static AiReport loadData(Path file) throws IOException {
+        return load(file).report();
+    }
+
+    /** Keep the validated report and its cited input together when preparing feedback. */
+    record SavedReport(AiReport report, AiRequest request) { }
+
+    static SavedReport load(Path file) throws IOException {
         Path report = file.toAbsolutePath().normalize();
         if (!report.getFileName().toString().equals("report.txt")) {
             throw new IOException("Select an AI report.txt file.");
@@ -102,7 +109,7 @@ final class AiReportStore {
                     Instant.parse(metadata.getProperty("generated.at")), hash, parsed.summary(),
                     parsed.findings(), parsed.limitations(), parsed.promptVersion(), parsed.observedFacts(), parsed.ratings(), parsed.question());
             if (!restored.text().equals(contents.get("report.txt"))) { throw new IllegalArgumentException(); }
-            return restored;
+            return new SavedReport(restored, request);
         } catch (RuntimeException e) {
             throw new IOException("AI report provenance or content is inconsistent.");
         }
