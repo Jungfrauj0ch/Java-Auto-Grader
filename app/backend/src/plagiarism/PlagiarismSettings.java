@@ -4,6 +4,7 @@ import java.nio.file.*;
 
 import config.AppConfig;
 
+// AI-generated (Claude Code): reads and validates the plagiarism.* settings.
 /**
  * The {@code plagiarism.*} settings.
  *
@@ -19,6 +20,7 @@ import config.AppConfig;
 public record PlagiarismSettings(Path outputDir, int kgram, int window, double threshold, int minTokens,
         int top, Path templateDir) {
 
+    // AI-generated (Claude Code): applies defaults and rejects thresholds outside 0 to 100.
     public static PlagiarismSettings from(AppConfig config) {
         String thresholdText = config.optional("plagiarism.threshold", "60");
         double threshold;
@@ -41,6 +43,7 @@ public record PlagiarismSettings(Path outputDir, int kgram, int window, double t
                 templateDir(config));
     }
 
+    // AI-generated (Claude Code): uses the configured starter folder, else the placeholder folder, or none.
     /** {@code plagiarism.template.dir}, else the placeholder folder next to the testers when it exists; "none" turns it off. */
     private static Path templateDir(AppConfig config) {
         String configured = config.optional("plagiarism.template.dir", "");

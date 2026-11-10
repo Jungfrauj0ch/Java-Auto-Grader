@@ -140,7 +140,7 @@ public final class App {
             Jt.rerun();
         }
         if (!busy) {
-            if (Jt.button("Cancel grading").key("clear-grading-inputs")
+            if (Jt.button("Cancel grading").type("primary").key("clear-grading-inputs")
                     .disabled(submissions.isEmpty() && testers.isEmpty()).use(actions.col(1))) {
                 clearGradingInputs(state, inputs, checkPlagiarism, false);
                 Jt.rerun();
@@ -148,7 +148,7 @@ public final class App {
         }
         if (busy) {
             showBusy(task.status());
-            if (Jt.button("Cancel grading").key("cancel-grading").disabled(task.cancellationRequested())
+            if (Jt.button("Cancel grading").type("primary").key("cancel-grading").disabled(task.cancellationRequested())
                     .use(actions.col(1))) {
                 task.cancel();
                 clearGradingInputs(state, inputs, checkPlagiarism, true);
@@ -397,10 +397,27 @@ public final class App {
         String uploadLimit = ReportFiles.sizeLabel(SETTINGS.reports().maxUploadBytes());
         Jt.text("Upload a course scoresheet CSV (max " + uploadLimit + ") to fill").use(container);
         var format = Jt.expander("Required course scoresheet format").key("scoresheet-format").use(container);
-        Jt.text("Keep these column names in this order. Student usernames and maximum marks must match the selected grading run.")
+        Jt.text("Upload the grade export from eLearn (Brightspace). Keep this header exactly:")
                 .use(format);
         Jt.code(String.join(",", report.scoresheet.ScoresheetTemplate.HEADER)).language("text").wrapLines(true)
                 .use(format);
+        Jt.markdown("""
+                **Columns**
+                - **OrgDefinedId**: required, unique.
+                - **Username**: required, unique. Matches each row to a graded student (case and leading `#` ignored).
+                - **Calculated Final Grade Numerator**: leave blank. The export fills it in.
+                - **Calculated Final Grade Denominator**: the run's total marks, e.g. `20`. Marks are not rescaled.
+                - **End-of-Line Indicator**: `#`.
+
+                **File**
+                - Eight cells per row. No blank rows between students.
+                - CSV UTF-8 format.
+                - Not `scores.csv`. That file is grading output, not a template.
+
+                **Export**
+                - Graded students with no row in the template are skipped and listed.
+                - Any other row error stops the export. No file is written.
+                """).use(format);
         List<JtUploadedFile> uploads = Jt.fileUploader("Course scoresheet template")
                 .type(List.of(".csv")).acceptMultipleFiles(MultipleFiles.FALSE)
                 .help("One CSV file, up to " + uploadLimit
@@ -424,7 +441,9 @@ public final class App {
                 throw new IOException("Choose exactly one course scoresheet CSV.");
             }
             JtUploadedFile template = uploads.get(0);
-            validateScoresheetTemplate(template.filename(), template.content(), SETTINGS.reports().maxUploadBytes());
+            var checked = validateScoresheetTemplate(template.filename(), template.content(),
+                    SETTINGS.reports().maxUploadBytes());
+            showTemplateSummary(checked, container);
             return template;
         } catch (IOException e) {
             clearScoresheetState(state);
@@ -433,6 +452,23 @@ public final class App {
                     e.getMessage() + " Replace it using Course scoresheet template above. You can still run grading.",
                     null, container);
             return null;
+        }
+    }
+
+    // AI-generated (Claude Code): confirms the template passed its checks and points out pre-filled
+    // marks, which would block the export unless they equal the grader's marks.
+    private static void showTemplateSummary(report.scoresheet.ScoresheetTemplate template, JtContainer container) {
+        int rows = template.rows().size();
+        List<String> denominators = template.denominators();
+        Jt.info("Template format OK: " + rows + (rows == 1 ? " student row" : " student rows") + ", denominator "
+                + String.join(" / ", denominators) + ". The denominator must equal the grading run's total.")
+                .use(container);
+        int prefilled = template.prefilledMarks();
+        if (prefilled > 0) {
+            Jt.warning(prefilled + (prefilled == 1 ? " row already has" : " rows already have")
+                    + " a value in Calculated Final Grade Numerator. Each of those rows blocks the export unless it equals "
+                    + "the grader's mark. To let the grader fill them, clear that column and upload the template again.")
+                    .use(container);
         }
     }
 
@@ -915,7 +951,7 @@ public final class App {
                 .use(parent);
         JtUploadedFile template = scoresheetTemplateUpload(container);
         if (state.getBoolean("scoresheet-export-active", false)) {
-            if (Jt.button("Cancel scoresheet export").key("cancel-scoresheet-export").use(container)) {
+            if (Jt.button("Cancel scoresheet export").type("primary").key("cancel-scoresheet-export").use(container)) {
                 state.put("cancel-scoresheet", true);
                 Jt.rerun();
             }
@@ -950,15 +986,20 @@ public final class App {
         if (Jt.button(state.getString("scoresheet-error", "").isEmpty()
                 ? "Fill course scoresheet for selected run"
                 : "Retry course scoresheet export")
-                .key("fill-course-scoresheet").use(container)) {
+                .type("primary").key("fill-course-scoresheet").use(container)) {
             fillCourseScoresheet(run, template);
         }
         String error = state.getString("scoresheet-error", "");
         if (!error.isEmpty()) {
-            showError("The course scoresheet could not be filled.",
-                    "Check that the template uses the course format and matching student identifiers and maximum marks. "
-                            + "Upload a corrected CSV above, then retry the export.",
-                    error, container);
+            List<String> problems = scoresheetProblems(error);
+            showError("The course scoresheet could not be filled.", scoresheetFix(problems), error, container);
+            int shown = Math.min(problems.size(), MAX_SCORESHEET_PROBLEMS);
+            for (String problem : problems.subList(0, shown)) {
+                Jt.text("• " + problem).use(container);
+            }
+            if (problems.size() > shown) {
+                Jt.text("…and " + (problems.size() - shown) + " more (see Technical details).").use(container);
+            }
         }
         String csv = state.getString("scoresheet-csv", "");
         if (!csv.isEmpty()) {
@@ -987,6 +1028,38 @@ public final class App {
                         "Use Fill course scoresheet for selected run to prepare it again.", e.getMessage(), container);
             }
         }
+    }
+
+    private static final int MAX_SCORESHEET_PROBLEMS = 15;
+
+    // AI-generated (Claude Code): pulls the job's Conflict and Error lines out of a failed export's log.
+    /** The reasons a scoresheet export was blocked, without the log's prefixes; empty when none were printed. */
+    static List<String> scoresheetProblems(String error) {
+        List<String> problems = new ArrayList<>();
+        for (String line : error.lines().toList()) {
+            for (String prefix : List.of("Conflict: ", "Error: ")) {
+                if (line.startsWith(prefix)) {
+                    problems.add(line.substring(prefix.length()));
+                }
+            }
+        }
+        return problems;
+    }
+
+    // AI-generated (Claude Code): picks the instruction that fixes the most common blocking reasons.
+    static String scoresheetFix(List<String> problems) {
+        List<String> fixes = new ArrayList<>();
+        if (problems.stream().anyMatch(p -> p.contains("existing mark"))) {
+            fixes.add("clear the Calculated Final Grade Numerator column");
+        }
+        if (problems.stream().anyMatch(p -> p.contains("template denominator"))) {
+            fixes.add("set Calculated Final Grade Denominator to the grading run's total");
+        }
+        if (problems.stream().anyMatch(p -> p.contains("No students matched"))) {
+            fixes.add("check that the Username column matches this run's students");
+        }
+        String start = fixes.isEmpty() ? "Fix the problems listed below" : "In the template, " + String.join(" and ", fixes);
+        return start + ". Upload the corrected CSV above, then retry the export. No file was written.";
     }
 
     // Clear the previous download before exporting so a failed attempt cannot show
@@ -1102,7 +1175,7 @@ public final class App {
                 state.put("ai-error", "AI generation interrupted. Saved grades remain available.");
             }
         }
-        if (Jt.button("Clear review").key("cancel-ai-review")
+        if (Jt.button("Clear review").type("primary").key("cancel-ai-review")
                 .help("Clear the open report and error message. Saved reports are available in history.")
                 .use(actions.col(1))) {
             clearState(state, "ai-error", "ai-active-report");

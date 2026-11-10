@@ -216,6 +216,29 @@ supported header is exactly these eight columns, in this order:
 OrgDefinedId,Username,Last Name,First Name,Email,Calculated Final Grade Numerator,Calculated Final Grade Denominator,End-of-Line Indicator
 ```
 
+Use the grade export from eLearn (Brightspace). The template is checked on upload, using the same rules as the export.
+
+**Columns**
+
+| Column | Rule |
+| --- | --- |
+| OrgDefinedId | Required, unique. Not used for matching. |
+| Username | Required, unique. Matches each row to a graded student (case and leading `#` ignored). |
+| Calculated Final Grade Numerator | Leave blank. The export fills it in. An existing value that differs from the computed mark is a conflict. |
+| Calculated Final Grade Denominator | The run's total marks. Marks are not rescaled. |
+| End-of-Line Indicator | `#` |
+
+**File**
+
+- Eight cells per row. Blank rows at the end are ignored; blank rows between students are rejected.
+- UTF-8 encoding.
+- Not `scores.csv`, which is grading output.
+
+**Export**
+
+- Graded students with no template row are skipped and listed. No rows are added.
+- Any conflict stops the export, and no file is written. The reasons are shown above the technical details.
+
 ## Project layout
 
 ```

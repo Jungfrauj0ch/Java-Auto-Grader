@@ -8,6 +8,7 @@ import static plagiarism.Html.percent;
 
 import java.util.*;
 
+// AI-generated (Claude Code): renders the side-by-side comparison page for one pair.
 /**
  * {@code pair-<n>.html}: both answers side by side. Each matching block has its own colour,
  * and its line numbers link to the same block on the other side.
@@ -16,6 +17,7 @@ final class PairPage {
 
     private static final int COLOURS = 6;
 
+    // AI-generated (Claude Code): maps side A or B to the matching region fields and element ids.
     /** Which student's half of the page is being drawn. Element ids are {@code a-<id>} or {@code b-<id>}. */
     private enum Side {
         A, B;
@@ -44,6 +46,7 @@ final class PairPage {
     private PairPage() {
     }
 
+    // AI-generated (Claude Code): assembles the header, block list and both answers.
     static String render(SimilarityReport report, PairMatch pair) {
         String title = pair.question() + ": " + pair.a().username() + " vs " + pair.b().username();
         String body = header(title, pair, report.settings().threshold())
@@ -64,6 +67,7 @@ final class PairPage {
                 percent(pair.jaccard()));
     }
 
+    // AI-generated (Claude Code): lists each matching block as a coloured link to both sides.
     /** A coloured chip per block, linking to it on each side. */
     private static String regionList(PairMatch pair) {
         if (pair.regions().isEmpty()) {
@@ -79,6 +83,7 @@ final class PairPage {
         return list.append("</ol>\n").toString();
     }
 
+    // AI-generated (Claude Code): renders one student's files.
     private static String side(SourceDocument document, PairMatch pair, Side side) {
         StringBuilder html = new StringBuilder("<section class=\"side\"><h2>")
                 .append(escape(document.username())).append("</h2>\n");
@@ -88,6 +93,7 @@ final class PairPage {
         return html.append("</section>\n").toString();
     }
 
+    // AI-generated (Claude Code): maps each line to the first block that covers it.
     /** For each line of the file, the first matching block that covers it. */
     private static Map<Integer, MatchRegion> regionsByLine(SourceDocument.SourceFile file, PairMatch pair, Side side) {
         Map<Integer, MatchRegion> byLine = new HashMap<>();
@@ -101,6 +107,7 @@ final class PairPage {
         return byLine;
     }
 
+    // AI-generated (Claude Code): renders a file's lines and marks where each block starts.
     private static String file(SourceDocument.SourceFile file, Map<Integer, MatchRegion> regionsByLine, Side side) {
         StringBuilder html = new StringBuilder("<div class=\"file\"><h3>")
                 .append(escape(file.name())).append("</h3><div class=\"code\">");
@@ -115,6 +122,7 @@ final class PairPage {
         return html.append("</div></div>\n").toString();
     }
 
+    // AI-generated (Claude Code): renders one line, coloured and linked to the other side when matched.
     /** One code line. Lines in a block are coloured; the first line of a block is its link target. */
     private static String line(int number, String text, MatchRegion region, boolean startsBlock, Side side) {
         String code = "<span class=\"src\">" + escape(text.replace("\t", "    ")) + "</span>";

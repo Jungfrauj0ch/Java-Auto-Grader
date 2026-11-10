@@ -23,11 +23,14 @@ public final class CourseScoresheetExporter {
         this.settings = Objects.requireNonNull(settings);
     }
 
+    // AI-generated (Claude Code): also applies the export's template rules at upload time, so a bad
+    // template is reported before grading or export instead of after.
     /**
-     * Checks the file type, content and upload-size boundary before export.
+     * Checks the file type, size, encoding, header and every row before export, and
+     * returns the parsed template.
      */
-    public static void validateScoresheetTemplate(String filename, byte[] templateBytes, int maxUploadBytes)
-            throws IOException {
+    public static report.scoresheet.ScoresheetTemplate validateScoresheetTemplate(String filename,
+            byte[] templateBytes, int maxUploadBytes) throws IOException {
         if (maxUploadBytes <= 0) {
             throw new IllegalArgumentException("Scoresheet upload limit must be positive.");
         }
@@ -41,6 +44,13 @@ public final class CourseScoresheetExporter {
             throw new IOException("The template exceeds the " + ReportFiles.sizeLabel(maxUploadBytes)
                     + " upload limit.");
         }
+        String text;
+        try {
+            text = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(templateBytes)).toString();
+        } catch (java.nio.charset.CharacterCodingException e) {
+            throw new IOException("The template is not UTF-8 text. Save it again as \"CSV UTF-8\".", e);
+        }
+        return report.scoresheet.ScoresheetTemplate.parse(text, filename);
     }
 
     /**

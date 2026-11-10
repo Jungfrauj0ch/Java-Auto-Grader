@@ -3,6 +3,7 @@ package plagiarism;
 import java.nio.file.Path;
 import java.util.*;
 
+// AI-generated (Claude Code): bundles the per-question counts and reported pairs of one check.
 /**
  * Result of one similarity check.
  *
@@ -21,16 +22,19 @@ public record SimilarityReport(Path source, PlagiarismSettings settings, Map<Str
         pairs = List.copyOf(pairs);
     }
 
+    // AI-generated (Claude Code): lists the checked questions in sorted order.
     public List<String> questions() {
         List<String> questions = new ArrayList<>(compared.keySet());
         Collections.sort(questions);
         return questions;
     }
 
+    // AI-generated (Claude Code): applies the configured similarity threshold.
     public boolean flagged(PairMatch pair) {
         return pair.similarity() >= settings.threshold();
     }
 
+    // AI-generated (Claude Code): counts the pairs at or above the threshold.
     public long flaggedCount() {
         long count = 0;
         for (PairMatch pair : pairs) {

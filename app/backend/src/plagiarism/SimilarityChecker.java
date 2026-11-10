@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 
+// AI-generated (Claude Code): runs the pairwise comparison for every question.
 /**
  * Compares every pair of students, one question at a time.
  *
@@ -14,21 +15,13 @@ import java.util.*;
  */
 public final class SimilarityChecker {
 
+    // AI-generated (Claude Code): orders pairs by similarity, then question, then student; refactored with
+    // Claude Opus 5.5 to use a comparator chain.
     /** Most similar first; ties by question, then by the first student's name. */
-    private static final Comparator<PairMatch> MOST_SIMILAR_FIRST = new Comparator<PairMatch>() {
-        @Override
-        public int compare(PairMatch left, PairMatch right) {
-            int bySimilarity = Double.compare(right.similarity(), left.similarity());
-            if (bySimilarity != 0) {
-                return bySimilarity;
-            }
-            int byQuestion = left.question().compareTo(right.question());
-            if (byQuestion != 0) {
-                return byQuestion;
-            }
-            return left.a().username().compareTo(right.a().username());
-        }
-    };
+    private static final Comparator<PairMatch> MOST_SIMILAR_FIRST =
+            Comparator.comparingDouble(PairMatch::similarity).reversed()
+                    .thenComparing(PairMatch::question)
+                    .thenComparing(pair -> pair.a().username());
 
     private final PlagiarismSettings settings;
     private final Fingerprinter fingerprinter;
@@ -42,28 +35,45 @@ public final class SimilarityChecker {
         this.matchFinder = new MatchFinder(settings.kgram(), settings.window());
     }
 
+    // AI-generated (Claude Code): checks each question and collects counts and pairs; refactored with Claude
+    // Opus 5.5 to split it into smaller helpers.
+    /**
+     * For each question: load every student's answer, drop the ones too short to compare, compare
+     * every remaining pair and keep the pairs worth showing.
+     *
+     * @param questions the configured question folders; empty to use every folder found
+     */
     public SimilarityReport check(Path arranged, Collection<String> questions) throws IOException {
         List<Path> students = SourceLoader.studentFolders(arranged);
-        Map<String, Integer> compared = new LinkedHashMap<>();
-        Map<String, Integer> skipped = new LinkedHashMap<>();
+        Map<String, Integer> comparedPerQuestion = new LinkedHashMap<>();
+        Map<String, Integer> skippedPerQuestion = new LinkedHashMap<>();
         List<PairMatch> reported = new ArrayList<>();
 
-        List<String> sortedQuestions = new ArrayList<>(questions);
-        if (sortedQuestions.isEmpty()) {
-            sortedQuestions.addAll(discoverQuestions(students));
-        }
-        Collections.sort(sortedQuestions);
-        for (String question : sortedQuestions) {
-            List<SourceDocument> answers = answers(students, question);
-            compared.put(question, answers.size());
-            skipped.put(question, students.size() - answers.size());
-            reported.addAll(worthShowing(compareAll(answers)));
+        for (String question : questionsToCheck(questions, students)) {
+            List<SourceDocument> answers = comparableAnswers(students, question);
+            comparedPerQuestion.put(question, answers.size());
+            skippedPerQuestion.put(question, students.size() - answers.size());
+            reported.addAll(pairsToShow(compareEveryPair(answers)));
         }
 
         reported.sort(MOST_SIMILAR_FIRST);
-        return new SimilarityReport(arranged, settings, compared, skipped, reported);
+        return new SimilarityReport(arranged, settings, comparedPerQuestion, skippedPerQuestion, reported);
     }
 
+    // AI-generated (Claude Code): uses the configured questions or discovers them from student folders;
+    // extracted from check() with Claude Opus 5.5.
+    /** The configured questions, or every question folder any student has when none are configured. Sorted. */
+    private static List<String> questionsToCheck(Collection<String> configured, List<Path> students)
+            throws IOException {
+        List<String> questions = new ArrayList<>(configured);
+        if (questions.isEmpty()) {
+            questions.addAll(discoverQuestions(students));
+        }
+        Collections.sort(questions);
+        return questions;
+    }
+
+    // AI-generated (Claude Code): gathers every question folder name across students.
     private static Set<String> discoverQuestions(List<Path> students) throws IOException {
         Set<String> questions = new HashSet<>();
         for (Path student : students) {
@@ -72,6 +82,7 @@ public final class SimilarityChecker {
         return questions;
     }
 
+    // AI-generated (Claude Code): lists one student's visible question folders.
     private static List<String> questionFolders(Path student) throws IOException {
         List<String> questions = new ArrayList<>();
         for (Path folder : FileTree.list(student)) {
@@ -84,11 +95,13 @@ public final class SimilarityChecker {
         return questions;
     }
 
+    // AI-generated (Claude Code): loads answers, removes starter code and skips answers below minTokens;
+    // refactored with Claude Opus 5.5 to rename it from answers().
     /**
      * Every student's answer with starter code removed. Answers where the student wrote fewer than
      * {@code minTokens} tokens of their own are left out, so an unattempted question is not compared.
      */
-    private List<SourceDocument> answers(List<Path> students, String question) throws IOException {
+    private List<SourceDocument> comparableAnswers(List<Path> students, String question) throws IOException {
         Set<Long> starterCode = starterHashes(question);
         List<SourceDocument> answers = new ArrayList<>();
         for (Path student : students) {
@@ -100,26 +113,30 @@ public final class SimilarityChecker {
         return answers;
     }
 
+    // AI-generated (Claude Code): counts tokens not covered by a starter-code k-gram; refactored with Claude
+    // Opus 5.5 to rename its variables.
     /** Tokens the student wrote themselves: every token that is not inside a run of starter code. */
     private int ownTokenCount(SourceDocument answer, Set<Long> starterCode) {
-        int own = 0;
+        int ownTokens = 0;
         for (SourceDocument.SourceFile file : answer.files()) {
-            long[] kgrams = fingerprinter.kgramHashes(file.tokens());
+            // Mark every token covered by a k-gram that also appears in the starter code.
+            long[] kgramHashes = fingerprinter.kgramHashes(file.tokens());
             boolean[] fromStarter = new boolean[file.tokens().size()];
-            for (int start = 0; start < kgrams.length; start++) {
-                if (starterCode.contains(kgrams[start])) {
+            for (int start = 0; start < kgramHashes.length; start++) {
+                if (starterCode.contains(kgramHashes[start])) {
                     Arrays.fill(fromStarter, start, start + settings.kgram(), true);
                 }
             }
             for (boolean starter : fromStarter) {
                 if (!starter) {
-                    own++;
+                    ownTokens++;
                 }
             }
         }
-        return own;
+        return ownTokens;
     }
 
+    // AI-generated (Claude Code): hashes every k-gram of the question's starter code.
     /** Every k-gram hash of the starter code for this question; empty when there is no template. */
     private Set<Long> starterHashes(String question) throws IOException {
         Set<Long> hashes = new HashSet<>();
@@ -135,7 +152,11 @@ public final class SimilarityChecker {
         return hashes;
     }
 
-    private List<PairMatch> compareAll(List<SourceDocument> answers) {
+    // AI-generated (Claude Code): compares each unordered pair once, reusing each answer's hash set;
+    // refactored with Claude Opus 5.5 to rename it from compareAll().
+    /** Each pair of answers once (A with B, never also B with A); pairs that share nothing are left out. */
+    private List<PairMatch> compareEveryPair(List<SourceDocument> answers) {
+        // Each answer's fingerprint set is built once, not once per pair.
         List<Set<Long>> hashes = new ArrayList<>();
         for (SourceDocument answer : answers) {
             hashes.add(answer.hashes());
@@ -144,26 +165,39 @@ public final class SimilarityChecker {
         for (int i = 0; i < answers.size(); i++) {
             for (int j = i + 1; j < answers.size(); j++) {
                 PairMatch pair = compare(answers.get(i), hashes.get(i), answers.get(j), hashes.get(j));
-                if (pair != null) { pairs.add(pair); }
+                if (pair != null) {
+                    pairs.add(pair);
+                }
             }
         }
         return pairs;
     }
 
-    /** The pair's similarity and matching blocks, or null when the answers share nothing. */
+    // AI-generated (Claude Code): scores shared fingerprints over the smaller answer, plus Jaccard overlap;
+    // refactored with Claude Opus 5.5 to name the denominators.
+    /**
+     * The pair's scores and matching blocks, or null when the answers share nothing.
+     *
+     * <p>Similarity divides by the smaller answer, so an answer copied into a longer one still
+     * scores high. Jaccard (shown as "overlap") divides by both answers together.
+     */
     private PairMatch compare(SourceDocument a, Set<Long> hashesA, SourceDocument b, Set<Long> hashesB) {
         Set<Long> shared = new HashSet<>(hashesA);
         shared.retainAll(hashesB);
         if (shared.isEmpty()) {
             return null;
         }
-        double similarity = 100.0 * shared.size() / Math.min(hashesA.size(), hashesB.size());
-        double jaccard = 100.0 * shared.size() / (hashesA.size() + hashesB.size() - shared.size());
+        int smaller = Math.min(hashesA.size(), hashesB.size());
+        int union = hashesA.size() + hashesB.size() - shared.size();
+        double similarity = 100.0 * shared.size() / smaller;
+        double jaccard = 100.0 * shared.size() / union;
         return new PairMatch(a, b, similarity, jaccard, matchFinder.find(a, b, shared));
     }
 
+    // AI-generated (Claude Code): keeps every flagged pair plus the top N per question; refactored with
+    // Claude Opus 5.5 to rename it from worthShowing().
     /** Every flagged pair, plus the most similar few even when none is flagged. */
-    private List<PairMatch> worthShowing(List<PairMatch> pairs) {
+    private List<PairMatch> pairsToShow(List<PairMatch> pairs) {
         List<PairMatch> sorted = new ArrayList<>(pairs);
         sorted.sort(MOST_SIMILAR_FIRST);
         List<PairMatch> shown = new ArrayList<>();
