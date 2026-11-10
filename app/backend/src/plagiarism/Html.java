@@ -87,10 +87,10 @@ final class Html {
     // AI-generated (Claude Code): report stylesheet with light and dark themes.
     private static final String CSS = """
             :root{--bg:#fbfbfa;--surface:#fff;--text:#1d1d1f;--muted:#6b6b70;--border:#e3e3e0;--accent:#2f5fd0;
-            --high:#c0392b;--mid:#b9770e;--low:#7a7a80;--track:#ececea;
+            --high:#c0392b;--mid:#b9770e;--low:#7a7a80;--track:#ececea;--warn:#fdf0d5;
             --r0:#fde7c2;--r1:#cfe6fb;--r2:#d6f0d4;--r3:#f6d4e6;--r4:#e2dafa;--r5:#d3f1ef}
             @media (prefers-color-scheme:dark){:root{--bg:#161618;--surface:#1f1f22;--text:#ececef;--muted:#9a9aa2;
-            --border:#34343a;--accent:#8fb0ff;--high:#ff7b6b;--mid:#f0b45a;--low:#9a9aa2;--track:#2c2c31;
+            --border:#34343a;--accent:#8fb0ff;--high:#ff7b6b;--mid:#f0b45a;--low:#9a9aa2;--track:#2c2c31;--warn:#3d2f12;
             --r0:#4a3a1c;--r1:#1d3a55;--r2:#21422a;--r3:#4a2340;--r4:#342b55;--r5:#1d4643}}
             *{box-sizing:border-box}
             body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -103,10 +103,34 @@ final class Html {
             code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em}
             .muted{color:var(--muted)}
             .note{font-size:.85rem;max-width:80ch}
-            .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+            .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}
             .card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
             .card .value{font-size:1.6rem;font-weight:600;font-variant-numeric:tabular-nums}
             .card .label{color:var(--muted);font-size:.85rem}
+            @media (max-width:640px){.cards{grid-template-columns:1fr}}
+            .card .detail{margin-top:4px;color:var(--text)}
+            .card.warn{background:var(--warn);box-shadow:inset 3px 0 var(--mid)}
+            .info{position:relative;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;
+            margin-left:6px;border:1px solid var(--muted);border-radius:50%;font:italic 600 10px/1 Georgia,serif;
+            vertical-align:1px;cursor:help}
+            .info:focus{outline:2px solid var(--accent);outline-offset:2px}
+            .info .tip{visibility:hidden;position:absolute;z-index:2;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);
+            width:max-content;max-width:220px;padding:6px 9px;border-radius:6px;background:var(--text);color:var(--bg);
+            font:400 .8rem/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+            .info:hover .tip,.info:focus .tip{visibility:visible}
+            .info.wide{vertical-align:middle}
+            .info.wide .tip{top:calc(100% + 8px);bottom:auto;left:0;transform:none;width:min(420px,calc(100vw - 48px));max-width:none}
+            .by-question{margin:-4px 0 16px}
+            .by-question summary{cursor:pointer;color:var(--accent);font-size:.9rem;width:max-content}
+            .summary-wrap{display:inline-block;max-width:100%;overflow-x:auto;margin-top:8px;background:var(--surface);
+            border:1px solid var(--border);border-radius:10px}
+            .summary-wrap .summary{width:auto}
+            .summary th{cursor:default}
+            .summary .meter{width:48px}
+            .meter.checked span{background:var(--accent)}
+            .summary tr.warn td{background:var(--warn)}
+            .summary tr.warn td:first-child{box-shadow:inset 3px 0 var(--mid)}
+            .tag{margin-left:8px;padding:1px 6px;border:1px solid var(--mid);border-radius:4px;font-size:.75rem;font-weight:600}
             .filters{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin:16px 0 8px;font-size:.9rem}
             select{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:2px 6px}
             .table-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px}
