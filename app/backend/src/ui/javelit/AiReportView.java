@@ -31,7 +31,9 @@ public final class AiReportView {
 
     public static String historyLabel(Path file) {
         try {
-            return label(load(file));
+            AiReport report = load(file);
+            return (report.student().isBlank() ? "" : "Student: " + report.student() + " · ")
+                    + label(report);
         } catch (IOException | IllegalArgumentException error) {
             // Never show unvalidated report contents or an exception's local path in a label.
             var folder = file.getParent();

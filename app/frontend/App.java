@@ -455,7 +455,8 @@ public final class App {
         }
     }
 
-    // AI-generated (Claude Code): confirms the template passed its checks and points out pre-filled
+    // AI-generated (Claude Code): confirms the template passed its checks and
+    // points out pre-filled
     // marks, which would block the export unless they equal the grader's marks.
     private static void showTemplateSummary(report.scoresheet.ScoresheetTemplate template, JtContainer container) {
         int rows = template.rows().size();
@@ -864,7 +865,7 @@ public final class App {
             String pairs = ReportFiles.readBounded(report.resolve("pairs.csv"), SETTINGS.reports().previewBytes());
             var flagged = flaggedPairsTable(pairs);
             if (flagged.rowCount() == 0) {
-                Jt.info("No pair reached the configured similarity threshold. This does not establish originality.")
+                Jt.info("No pair reached the configured similarity threshold.")
                         .use(parent);
             } else {
                 Jt.warning(flagged.rowCount() + " pair(s) reached the similarity threshold. Compare their code "
@@ -955,8 +956,7 @@ public final class App {
                 state.put("cancel-scoresheet", true);
                 Jt.rerun();
             }
-            Jt.text("Cancel removes this template selection and preview. The original CSV and saved marks are kept.")
-                    .use(container);
+
         }
         String automaticRun = state.getString("scoresheet-auto-run", "");
         state.remove("scoresheet-auto-run");
@@ -1032,8 +1032,12 @@ public final class App {
 
     private static final int MAX_SCORESHEET_PROBLEMS = 15;
 
-    // AI-generated (Claude Code): pulls the job's Conflict and Error lines out of a failed export's log.
-    /** The reasons a scoresheet export was blocked, without the log's prefixes; empty when none were printed. */
+    // AI-generated (Claude Code): pulls the job's Conflict and Error lines out of a
+    // failed export's log.
+    /**
+     * The reasons a scoresheet export was blocked, without the log's prefixes;
+     * empty when none were printed.
+     */
     static List<String> scoresheetProblems(String error) {
         List<String> problems = new ArrayList<>();
         for (String line : error.lines().toList()) {
@@ -1046,7 +1050,8 @@ public final class App {
         return problems;
     }
 
-    // AI-generated (Claude Code): picks the instruction that fixes the most common blocking reasons.
+    // AI-generated (Claude Code): picks the instruction that fixes the most common
+    // blocking reasons.
     static String scoresheetFix(List<String> problems) {
         List<String> fixes = new ArrayList<>();
         if (problems.stream().anyMatch(p -> p.contains("existing mark"))) {
@@ -1058,7 +1063,8 @@ public final class App {
         if (problems.stream().anyMatch(p -> p.contains("No students matched"))) {
             fixes.add("check that the Username column matches this run's students");
         }
-        String start = fixes.isEmpty() ? "Fix the problems listed below" : "In the template, " + String.join(" and ", fixes);
+        String start = fixes.isEmpty() ? "Fix the problems listed below"
+                : "In the template, " + String.join(" and ", fixes);
         return start + ". Upload the corrected CSV above, then retry the export. No file was written.";
     }
 
@@ -1208,6 +1214,12 @@ public final class App {
             return "Restart the application to load the latest code, then open this report from Saved AI reports in Past gradings. "
                     + "You do not need to generate again or use more Groq quota. If it still cannot open, "
                     + "share the technical details below.";
+        }
+        if (error.contains("HTTP 429")) {
+            return "Student feedback and class review share your Groq limits. Wait for the suggested time shown above, "
+                    + "or wait 1–2 minutes if no time is provided, then click Generate AI report again. "
+                    + "You can keep the same selections. If it still fails, check Limits and Usage in Groq Console; "
+                    + "a daily limit may take longer to reset. Your marks are saved.";
         }
         if (error.contains("json_validate_failed")) {
             return "Groq rejected its generated response because it did not match the report format. "
@@ -1407,7 +1419,8 @@ public final class App {
                     .map(StudentResult::percent).toList());
         }
 
-        // AI-generated (OpenAI Codex): excludes unassessable results before calculating dashboard metrics.
+        // AI-generated (OpenAI Codex): excludes unassessable results before calculating
+        // dashboard metrics.
         public static String overview(List<StudentResult> students, double benchmark) {
             Statistics stats = percentages(students);
             Statistics totals = Statistics.of(students.stream().filter(student -> student.maxTotal() > 0)
@@ -1428,7 +1441,8 @@ public final class App {
                     questionAverages(questions));
         }
 
-        // AI-generated (OpenAI Codex): groups percentage scores and offsets endpoint bars to keep labels visible.
+        // AI-generated (OpenAI Codex): groups percentage scores and offsets endpoint
+        // bars to keep labels visible.
         private static Chart scoreDistribution(List<StudentResult> students) {
             Map<Double, Integer> frequencies = new TreeMap<>();
             for (StudentResult student : students) {
@@ -1504,7 +1518,8 @@ public final class App {
                     questions.isEmpty() ? "No assessable question scores were recorded." : "");
         }
 
-        // AI-generated (OpenAI Codex): builds shared chart options so question labels and percentage data stay aligned.
+        // AI-generated (OpenAI Codex): builds shared chart options so question labels
+        // and percentage data stay aligned.
         private static Map<String, Object> percentageBars(String title, String axisLabel,
                 List<QuestionSummary> questions, List<?> data) {
             Map<String, Object> options = baseChart(title, "");
@@ -1545,7 +1560,8 @@ public final class App {
         }
 
         /**
-         * AI-generated (OpenAI Codex): groups assessable results by question, counting each
+         * AI-generated (OpenAI Codex): groups assessable results by question, counting
+         * each
          * question once per student, for both full-mark counts and average percentages.
          */
         private static List<QuestionSummary> summarizeQuestions(List<StudentResult> students) {
