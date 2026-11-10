@@ -257,14 +257,22 @@ public final class ReportDownloads implements AutoCloseable {
         }
     }
 
+    /* Shared look for download and report links; inline because Jt.html content takes no page stylesheet. */
+    private static final String BUTTON_STYLE = "display:inline-flex;align-items:center;gap:0.4rem;"
+            + "margin:0.15rem 0;padding:0.4rem 0.85rem;border:1px solid #2563eb;border-radius:8px;"
+            + "background:#2563eb;color:#ffffff;font-size:0.95rem;font-weight:500;line-height:1.4;"
+            + "text-decoration:none;cursor:pointer";
+
     private String downloadAnchor(String token, String filename) {
         return "<a href='http://127.0.0.1:" + server.getAddress().getPort()
-                + "/download/" + token + "'>Download " + filename + "</a>";
+                + "/download/" + token + "' style='" + BUTTON_STYLE + "'>"
+                + "<span aria-hidden='true'>&#x2193;</span>Download " + filename + "</a>";
     }
 
     private String reportAnchor(String token) {
         return "<a href='http://127.0.0.1:" + server.getAddress().getPort()
-                + "/plagiarism/" + token + "/index.html' target='_blank' rel='noopener'>Open the full plagiarism report</a>";
+                + "/plagiarism/" + token + "/index.html' target='_blank' rel='noopener' style='" + BUTTON_STYLE + "'>"
+                + "<span aria-hidden='true'>&#x2197;</span>Open the full plagiarism report</a>";
     }
 
     @Override
