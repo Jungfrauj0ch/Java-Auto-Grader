@@ -124,12 +124,6 @@ public final class App {
                         .key("include-similarity")
                         .help("After grading, compare students' code for each question. Similarity needs instructor review.")
                         .use(options.col(0));
-        if (!busy && Boolean.TRUE.equals(state.remove("clear-grading-inputs-when-idle"))) {
-            // Javelit can reset only widgets present in the previous render. Draw the form
-            // once after the worker stops, then clear its uploaders before the next render.
-            state.put("restore-grading-inputs", true);
-            Jt.rerun();
-        }
         inputs.putAll(inputSnapshot(submissions, testers, checkPlagiarism));
 
         var actions = Jt.columns(3).widths(List.of(0.18, 0.18, 0.64)).gap(ColumnsComponent.Gap.SMALL)
@@ -144,7 +138,7 @@ public final class App {
             if (Jt.button("Clear uploads").key("clear-grading-inputs")
                     .help("Remove the selected student submissions and tester files.")
                     .disabled(submissions.isEmpty() && testers.isEmpty()).use(actions.col(1))) {
-                clearGradingInputs(state, inputs, checkPlagiarism, false);
+                clearGradingInputs(state, inputs, checkPlagiarism);
                 Jt.rerun();
             }
         }
@@ -153,7 +147,8 @@ public final class App {
             if (Jt.button("Cancel grading").type("primary").key("cancel-grading").disabled(task.cancellationRequested())
                     .use(actions.col(1))) {
                 task.cancel();
-                clearGradingInputs(state, inputs, checkPlagiarism, true);
+                // The uploads are left untouched, as after a finished batch, so it can be run again.
+                // Javelit's setComponentState cannot put uploaded files back into an uploader.
                 Jt.rerun();
             }
             new GradingStatusUpdate.Builder().key("grading-status-update").noPersist().use();
@@ -249,9 +244,9 @@ public final class App {
         return (List<JtUploadedFile>) values.getOrDefault(key, List.of());
     }
 
-    private static void clearGradingInputs(TypedMap state, TypedMap inputs, boolean similarity, boolean busy) {
+    private static void clearGradingInputs(TypedMap state, TypedMap inputs, boolean similarity) {
         inputs.putAll(inputSnapshot(List.of(), List.of(), similarity));
-        state.put(busy ? "clear-grading-inputs-when-idle" : "restore-grading-inputs", true);
+        state.put("restore-grading-inputs", true);
     }
 
     @SuppressWarnings("unchecked")
@@ -514,7 +509,7 @@ public final class App {
         if (task.cancellationRequested()) {
             state.put("grading-notice", result != null && result.run() != null
                     ? "The batch stopped after marks were saved. You can review those marks below."
-                    : "Grading cancelled. Both input selections have been cleared. Previous saved marks are available in Past gradings.");
+                    : "Grading cancelled. Previous saved marks are available in Past gradings.");
         } else if (task.failure() != null) {
             state.put("grading-error",
                     Objects.toString(task.failure().getMessage(), "The grading process stopped unexpectedly."));
