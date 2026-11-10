@@ -390,7 +390,8 @@ public final class App {
             return "The app could not read or save a file. Close files open in other programs and check that the app's folder "
                     + "allows saving, then retry.";
         }
-        return "Ensure folders are zipped. If it stops again, check the technical details below";
+        return "Open Technical details below to see which file or step failed. Fix or replace that upload, "
+                + "then click Run Batch Grading again. Marks from earlier runs are still in Past gradings.";
     }
 
     private static JtUploadedFile scoresheetTemplateUpload(JtContainer container) {
