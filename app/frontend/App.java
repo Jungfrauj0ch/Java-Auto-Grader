@@ -1334,7 +1334,8 @@ public final class App {
                     .map(StudentResult::percent).toList());
         }
 
-        // AI-generated (OpenAI Codex): excludes unassessable results before calculating dashboard metrics.
+        // AI-generated (OpenAI Codex): excludes unassessable results before calculating
+        // dashboard metrics.
         public static String overview(List<StudentResult> students, double benchmark) {
             Statistics stats = percentages(students);
             Statistics totals = Statistics.of(students.stream().filter(student -> student.maxTotal() > 0)
@@ -1355,7 +1356,8 @@ public final class App {
                     questionAverages(questions));
         }
 
-        // AI-generated (OpenAI Codex): groups percentage scores and offsets endpoint bars to keep labels visible.
+        // AI-generated (OpenAI Codex): groups percentage scores and offsets endpoint
+        // bars to keep labels visible.
         private static Chart scoreDistribution(List<StudentResult> students) {
             Map<Double, Integer> frequencies = new TreeMap<>();
             for (StudentResult student : students) {
@@ -1431,7 +1433,8 @@ public final class App {
                     questions.isEmpty() ? "No assessable question scores were recorded." : "");
         }
 
-        // AI-generated (OpenAI Codex): builds shared chart options so question labels and percentage data stay aligned.
+        // AI-generated (OpenAI Codex): builds shared chart options so question labels
+        // and percentage data stay aligned.
         private static Map<String, Object> percentageBars(String title, String axisLabel,
                 List<QuestionSummary> questions, List<?> data) {
             Map<String, Object> options = baseChart(title, "");
@@ -1472,7 +1475,8 @@ public final class App {
         }
 
         /**
-         * AI-generated (OpenAI Codex): groups assessable results by question, counting each
+         * AI-generated (OpenAI Codex): groups assessable results by question, counting
+         * each
          * question once per student, for both full-mark counts and average percentages.
          */
         private static List<QuestionSummary> summarizeQuestions(List<StudentResult> students) {
