@@ -140,7 +140,9 @@ public final class App {
             Jt.rerun();
         }
         if (!busy) {
-            if (Jt.button("Cancel grading").type("primary").key("clear-grading-inputs")
+            // Secondary style: it only clears the selections, unlike the red Cancel grading shown while running.
+            if (Jt.button("Clear uploads").key("clear-grading-inputs")
+                    .help("Remove the selected student submissions and tester files.")
                     .disabled(submissions.isEmpty() && testers.isEmpty()).use(actions.col(1))) {
                 clearGradingInputs(state, inputs, checkPlagiarism, false);
                 Jt.rerun();
@@ -334,13 +336,17 @@ public final class App {
                             connectedCallback() { this.schedule(); }
                             attributeChangedCallback() { if (this.isConnected) this.schedule(); }
                             disconnectedCallback() { clearTimeout(this.timer); }
-                            schedule() {
+                            // A new tick normally re-renders this element and schedules the next one. Javelit
+                            // drops an update that arrives while it reruns (e.g. after Cancel grading), so
+                            // without a reply the tick is sent again rather than leaving the page stuck.
+                            schedule(delay = 1000) {
                                 clearTimeout(this.timer);
                                 this.timer = setTimeout(() => {
                                     if (this.isConnected) {
                                         window.javelit.sendComponentUpdate(this.getAttribute('component-key'), Date.now());
+                                        this.schedule(3000);
                                     }
-                                }, 1000);
+                                }, delay);
                             }
                         });
                     }
