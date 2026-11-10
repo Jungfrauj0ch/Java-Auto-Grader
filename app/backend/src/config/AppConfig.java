@@ -22,6 +22,26 @@ public final class AppConfig {
         return new AppConfig(props);
     }
 
+    /**
+     * Starter code given to students, one folder per question: {@code plagiarism.template.dir},
+     * else the placeholder folder next to the testers when it exists; "none" turns it off.
+     */
+    public Optional<Path> starterTemplateDir() {
+        String configured = optional("plagiarism.template.dir", "");
+        if (configured.equalsIgnoreCase("none")) {
+            return Optional.empty();
+        }
+        if (!configured.isEmpty()) {
+            return Optional.of(Path.of(configured));
+        }
+        try {
+            Path placeholder = testerSearchDir().resolve(placeholderFolder());
+            return Files.isDirectory(placeholder) ? Optional.of(placeholder) : Optional.empty();
+        } catch (IllegalStateException missingKeys) {
+            return Optional.empty();
+        }
+    }
+
     public Path submissionsDir() {
         return Path.of(required("submissions.dir"));
     }

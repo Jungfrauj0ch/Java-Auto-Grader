@@ -40,24 +40,6 @@ public record PlagiarismSettings(Path outputDir, int kgram, int window, double t
                 threshold,
                 config.positiveInt("plagiarism.min.tokens", 50),
                 config.positiveInt("plagiarism.top", 20),
-                templateDir(config));
-    }
-
-    // AI-generated (Claude Code): uses the configured starter folder, else the placeholder folder, or none.
-    /** {@code plagiarism.template.dir}, else the placeholder folder next to the testers when it exists; "none" turns it off. */
-    private static Path templateDir(AppConfig config) {
-        String configured = config.optional("plagiarism.template.dir", "");
-        if (configured.equalsIgnoreCase("none")) {
-            return null;
-        }
-        if (!configured.isEmpty()) {
-            return Path.of(configured);
-        }
-        try {
-            Path placeholder = config.testerSearchDir().resolve(config.placeholderFolder());
-            return Files.isDirectory(placeholder) ? placeholder : null;
-        } catch (IllegalStateException missingKeys) {
-            return null;
-        }
+                config.starterTemplateDir().orElse(null));
     }
 }
