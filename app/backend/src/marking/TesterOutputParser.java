@@ -28,7 +28,7 @@ public final class TesterOutputParser {
 
     private static final Pattern TEST_HEADER = Pattern.compile("^Test\\s+(\\d+)\\s*:\\s?(.*)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern SCORED_TEST = Pattern.compile("^TC\\s+(\\d+)\\s*:\\s*(-?\\d+(?:\\.\\d+)?)$");
-    private static final Pattern TOTAL_SCORE = Pattern.compile("^Total:\\s*(-?\\d+(?:\\.\\d+)?)\\s*/\\s*-?\\d+(?:\\.\\d+)?$");
+    private static final Pattern TOTAL_SCORE = Pattern.compile("^(?:Total|Score):\\s*(-?\\d+(?:\\.\\d+)?)\\s*/\\s*-?\\d+(?:\\.\\d+)?$");
     private static final Pattern EXPECTED = Pattern.compile("^Expected\\s*:\\|(.*)$");
     private static final Pattern ACTUAL = Pattern.compile("^Actual\\s*:\\|(.*)$");
     private static final Pattern PLAIN_EXPECTED = Pattern.compile("^Expected\\s*:\\s?(.*)$");
@@ -118,7 +118,7 @@ public final class TesterOutputParser {
         }
     }
 
-    /** Accept a final numeric score, a Total:n/max line, or a CSV summary. */
+    /** Accept a final numeric score, a Total:n/max or Score:n/max line, or a CSV summary. */
     private static OptionalDouble readReportedScore(String line) {
         if (NUMBER.matcher(line).matches()) {
             return finiteScore(line);
@@ -162,14 +162,15 @@ public final class TesterOutputParser {
         return line.equals("Passed") || line.equals("PASS");
     }
 
-    /** CSV summaries have an empty identity cell, component marks and their total. */
+    /** Accept a comma-prefixed score, or component marks followed by their checked total. */
     private static OptionalDouble csvScore(String line) {
         if (!line.startsWith(",")) {
             return OptionalDouble.empty();
         }
         String[] cells = line.substring(1).split(",", -1);
-        if (cells.length < 2) {
-            return OptionalDouble.empty();
+        if (cells.length == 1) {
+            String score = cells[0].trim();
+            return NUMBER.matcher(score).matches() ? finiteScore(score) : OptionalDouble.empty();
         }
         double sum = 0;
         for (int i = 0; i < cells.length; i++) {

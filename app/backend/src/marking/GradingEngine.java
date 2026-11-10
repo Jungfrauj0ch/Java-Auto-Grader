@@ -143,7 +143,8 @@ public final class GradingEngine {
         if (execution.status() == ExecutionStatus.COMPLETED && output.finished() && !incompleteTests) {
             double reported = output.reportedScore().getAsDouble();
             double awarded = MarkMath.round(MarkMath.clamp(reported, 0, max));
-            if (!output.componentScores() && Math.abs(reported - passed * perTest) > MarkMath.EPSILON) {
+            if (!output.componentScores() && !output.testCases().isEmpty()
+                    && Math.abs(reported - passed * perTest) > MarkMath.EPSILON) {
                 remarks.add(REVIEW_PREFIX + "tester reported " + MarkMath.format(reported) + " but "
                         + passed + " test(s) printed Passed");
             }
@@ -151,7 +152,9 @@ public final class GradingEngine {
                 remarks.add(REVIEW_PREFIX + "reported score " + MarkMath.format(reported)
                         + " is outside 0.." + MarkMath.format(max) + ", clamped");
             }
-            remarks.add(0, passed + "/" + cases.size() + " tests passed");
+            remarks.add(0, output.testCases().isEmpty()
+                    ? "Tester reported " + MarkMath.format(reported) + "/" + MarkMath.format(max)
+                    : passed + "/" + cases.size() + " tests passed");
             return result(spec, max, awarded, GradeStatus.forScore(awarded, max), cases, remarks, raw);
         }
 

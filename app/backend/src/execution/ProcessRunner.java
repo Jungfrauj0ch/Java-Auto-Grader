@@ -35,7 +35,8 @@ public class ProcessRunner {
     private static final Map<Process, Set<ProcessHandle>> ACTIVE_PROCESS_TREES = new ConcurrentHashMap<>();
 
     static {
-        // Java runs this thread during JVM shutdown to stop tracked compilers and testers.
+        // Java runs this thread during JVM shutdown to stop tracked compilers and
+        // testers.
         Thread shutdownCleanup = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -232,7 +233,10 @@ public class ProcessRunner {
         return cancellation;
     }
 
-    /* Keeps a bounded prefix while continuing to read all output, so the child cannot block on a full pipe. */
+    /*
+     * Keeps a bounded prefix while continuing to read all output, so the child
+     * cannot block on a full pipe.
+     */
     private static final class ProcessOutput {
         private static final int BUFFER_SIZE = 8192;
         private static final int MAX_OUTPUT_BYTES = 1_000_000;
@@ -297,6 +301,7 @@ public class ProcessRunner {
         }
 
         private static boolean waitForThread(Thread thread) {
+            // join waits for the reader to finish before its captured output is used.
             boolean interrupted = Thread.interrupted();
             long start = System.nanoTime();
             try {
