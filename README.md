@@ -117,8 +117,8 @@ minimum student-written tokens (50) and the fingerprint size; reports go to `out
 | 5   | Marking engine + analytics               | Kellysia   | `marking`, `analytics`                |
 | 6   | Report + configuration + main controller | Tristan    | `report`, `config`, `grader`          |
 | -   | Javelit frontend                         | Swee Min   | `app/frontend/App.java`, `ui.javelit` |
-| -   | Code similarity                          | -          | `plagiarism`                          |
-| -   | AI review assistant (Groq)               | -          | `ai`                                  |
+| -   | Code similarity                          | Eileen          | `plagiarism`                          |
+| -   | AI review assistant (Groq)               | Tristan         | `ai`                                  |
 
 Shared data types live in `model`. `ExecutionResult` / `ExecutionStatus` are the contract
 between execution (module 4) and marking (module 5).
@@ -276,53 +276,40 @@ Use the grade export from eLearn (Brightspace). The template is checked on uploa
 - Graded students with no template row are skipped and listed. No rows are added.
 - Any conflict stops the export, and no file is written. The reasons are shown above the technical details.
 
-## Tests
-
-Plain-Java test suites (no extra libraries) live in `app/backend/test`; each `*Test` class is its own
-entry point. Run them from the project folder:
-
-| Command (macOS / Linux) | Windows | Runs |
-| --- | --- | --- |
-| `sh tools/test.sh` | `tools\test.bat` | unit tests, then end-to-end tests |
-| `sh tools/test.sh unit` | `tools\test.bat unit` | unit tests only (seconds) |
-| `sh tools/test.sh e2e` | `tools\test.bat e2e` | end-to-end tests only (about a minute) |
-
-- **Unit tests** check one part each against the IS442 exam rules: tester output parsing, marks
-  and penalties, the 20-mark scheme read from `data/Tester-Files`, folder and header checks
-  (rules 8 and 9), compiling and running testers (rule 7, timeouts, crashes), ZIP extraction,
-  statistics and the course scoresheet template.
-- **`e2e.SampleBatchE2ETest`** grades the six sample submissions through `UploadedGradingJob`,
-  compares `scores.csv` with `app/backend/test/resources/groundtruth.txt`, then fills
-  `IS442-ScoreSheet.csv` through `ScoresheetJob`.
-- **`e2e.ExamRulesE2ETest`** breaks one exam rule at a time in copies of a full-marks submission
-  (compile error, infinite loop, missing file, folder not renamed, missing header, stale `.class`)
-  and checks that only the affected marks change.
-
 ## Project layout
 
 ```
-compile.bat / .sh     run compile.bat
-run.bat / .sh         compile, then start the Javelit app
+compile.bat / .sh        compile the backend into app/backend/classes
+run.bat / .sh            compile, then start the Javelit app
 app/
-  backend/src/        backend packages
-    model/            shared types (Submission, Anomaly, ExecutionResult)
-    config/           AppConfig
-    loader/           zip extraction
-    validation/       arrangement, structure checks, header fixes and naming
-    compile/          tester discovery
-    execution/        TestExecutor + ProcessTestExecutor
-    marking/          mark calculations and result storage
-    analytics/        summary statistics for the dashboard
-    grader/           GradingPipeline controller and the upload grading job
-    report/           arrangement report, run diagnostics and course scoresheet export
-    plagiarism/       token similarity and side-by-side HTML reports
-    ai/               optional AI review, provider boundary and separate report storage
-    csv/              raw CSV syntax
-    filesystem/       file listing helpers
-    ui/javelit/       frontend services (no Javelit dependency)
-  backend/config/     app.properties
-  frontend/           App.java (the Javelit pages), compact-head.html and folder-upload.html
-lib/javelit.jar       Javelit 0.86.0 with its bundled dependencies
-data/                 sample submissions and testers, starter code, robustness fixtures
-output/               created while running (git-ignored)
+  backend/
+    src/                 backend packages
+      model/             shared types (Submission, Anomaly, ExecutionResult)
+      config/            AppConfig
+      loader/            zip extraction
+      validation/        arrangement, structure checks, header fixes and naming
+      compile/           tester discovery and compilation
+      execution/         TestExecutor + ProcessTestExecutor
+      marking/           mark calculations and result storage
+      analytics/         summary statistics for the dashboard
+      grader/            GradingPipeline controller and the upload grading job
+      report/            arrangement report
+        diagnostics/     run diagnostics
+        scoresheet/      course scoresheet export
+      plagiarism/        token similarity and side-by-side HTML reports
+      ai/                optional AI review, provider boundary and separate report storage
+      csv/               raw CSV syntax
+      filesystem/        file listing helpers
+      ui/javelit/        frontend services (no Javelit dependency)
+    config/              app.properties
+  frontend/              App.java (the Javelit pages), compact-head.html and folder-upload.html
+lib/javelit.jar          Javelit 0.86.0 with its bundled dependencies
+data/
+  Tester-Files/          official tester files
+  student-submission/    sample student submission ZIPs
+  RenameToYourUsername/  starter code
+  dummy/                 robustness fixtures
+  IS442-ScoreSheet.csv   sample course scoresheet template
+CS102 G1 Group 7 JAVA Autograder.pdf   project document
+output/                  created while running (git-ignored)
 ```
