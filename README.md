@@ -276,28 +276,6 @@ Use the grade export from eLearn (Brightspace). The template is checked on uploa
 - Graded students with no template row are skipped and listed. No rows are added.
 - Any conflict stops the export, and no file is written. The reasons are shown above the technical details.
 
-## Tests
-
-Plain-Java test suites (no extra libraries) live in `app/backend/test`; each `*Test` class is its own
-entry point. Run them from the project folder:
-
-| Command (macOS / Linux) | Windows | Runs |
-| --- | --- | --- |
-| `sh tools/test.sh` | `tools\test.bat` | unit tests, then end-to-end tests |
-| `sh tools/test.sh unit` | `tools\test.bat unit` | unit tests only (seconds) |
-| `sh tools/test.sh e2e` | `tools\test.bat e2e` | end-to-end tests only (about a minute) |
-
-- **Unit tests** check one part each against the IS442 exam rules: tester output parsing, marks
-  and penalties, the 20-mark scheme read from `data/Tester-Files`, folder and header checks
-  (rules 8 and 9), compiling and running testers (rule 7, timeouts, crashes), ZIP extraction,
-  statistics and the course scoresheet template.
-- **`e2e.SampleBatchE2ETest`** grades the six sample submissions through `UploadedGradingJob`,
-  compares `scores.csv` with `app/backend/test/resources/groundtruth.txt`, then fills
-  `IS442-ScoreSheet.csv` through `ScoresheetJob`.
-- **`e2e.ExamRulesE2ETest`** breaks one exam rule at a time in copies of a full-marks submission
-  (compile error, infinite loop, missing file, folder not renamed, missing header, stale `.class`)
-  and checks that only the affected marks change.
-
 ## Project layout
 
 ```
