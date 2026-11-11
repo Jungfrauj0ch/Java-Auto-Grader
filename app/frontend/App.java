@@ -598,11 +598,16 @@ public final class App {
     }
 
     private static void showBusy(GradingTask.Status status) {
+        showBusy(progressText(status), status.done(), status.total(), JtContainer.MAIN);
+    }
+
+    /** Spinner and status text, plus a bar when total is positive. */
+    private static void showBusy(String text, int done, int total, JtContainer parent) {
         String bar = "";
-        if (status.counted()) {
-            int percent = (int) Math.round(100.0 * Math.min(status.done(), status.total()) / status.total());
-            bar = "<div role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"" + status.total()
-                    + "\" aria-valuenow=\"" + status.done() + "\" aria-label=\"" + escapeHtml(status.message()) + "\""
+        if (total > 0) {
+            int percent = (int) Math.round(100.0 * Math.min(done, total) / total);
+            bar = "<div role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"" + total
+                    + "\" aria-valuenow=\"" + done + "\" aria-label=\"" + escapeHtml(text) + "\""
                     + " style=\"height:8px;border-radius:4px;background:#e2e8f0;overflow:hidden\">"
                     + "<div style=\"height:100%;width:" + percent
                     + "%;background:#2563eb;transition:width 0.4s\"></div></div>";
@@ -619,8 +624,8 @@ public final class App {
                         @media (prefers-reduced-motion:reduce) { .grading-spinner { animation:none; } }
                     </style>
                     <span class="grading-spinner" aria-hidden="true"></span>
-                    <strong>""" + escapeHtml(progressText(status)) + "</strong></div>" + bar + "</div>")
-                .width("stretch").use();
+                    <strong>""" + escapeHtml(text) + "</strong></div>" + bar + "</div>")
+                .width("stretch").use(parent);
     }
 
     static boolean containsTesterSource(List<JtUploadedFile> testers) {
@@ -1119,6 +1124,10 @@ public final class App {
     }
 
     private static void showAiReview(Path folder, String csv, GradingRun run, JtContainer parent) {
+        AiGeneration generation = (AiGeneration) Jt.sessionState().get("ai-generation");
+        boolean generating = generation != null && !generation.done();
+        // Drawn before any early return so a tick in flight always reaches a known component.
+        new GradingStatusUpdate.Builder().active(generating).key("ai-status-update").noPersist().use(parent);
         Jt.header("AI Code Review Assistant").use(parent);
         Jt.text("Evaluate code quality").use(parent);
         var setup = Jt.columns(2).key("ai-setup").use(parent);
@@ -1184,29 +1193,46 @@ public final class App {
         String selection = selectionKey(folder, mode, student, question, context);
         if (!selection.equals(state.getString("ai-selection", ""))) {
             state.put("ai-selection", selection);
-            clearState(state, "ai-error", "ai-active-report");
+            clearState(state, "ai-error", "ai-active-report", "ai-notice");
         }
+        collectAiGeneration(state, generation, selection);
         String sharedData = mode.equals("student")
                 ? "this question's available Java code, test results and assessment context"
                 : "class grading summaries and assessment context";
         Jt.text("Generate sends " + sharedData + " to Groq. Each request uses your Groq quota.").use(parent);
         var actions = Jt.columns(2).key("ai-actions").use(parent);
-        if (Jt.button("Generate AI report").type("primary").key("ai-generate-button").use(actions.col(0))) {
-            clearState(state, "ai-error", "ai-active-report");
-            try {
-                String response = runAi(folder, mode, student, question, context);
-                openGeneratedAiReport(folder, response, state);
-            } catch (IOException e) {
-                state.put("ai-error", e.getMessage());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                state.put("ai-error", "AI generation interrupted. Saved grades remain available.");
-            }
+        if (Jt.button("Generate AI report").type("primary").key("ai-generate-button").disabled(generating)
+                .use(actions.col(0))) {
+            clearState(state, "ai-error", "ai-active-report", "ai-notice");
+            // Freeze the inputs; the worker thread has no Javelit context.
+            String aiMode = mode, aiStudent = student, aiQuestion = question, aiContext = context;
+            generation = new AiGeneration(folder, selection, SETTINGS.aiTimeoutSeconds(),
+                    () -> runAi(folder, aiMode, aiStudent, aiQuestion, aiContext));
+            state.put("ai-generation", generation);
+            Jt.rerun();
         }
-        if (Jt.button("Clear review").type("primary").key("cancel-ai-review")
+        if (generating) {
+            if (Jt.button("Cancel review").type("primary").key("stop-ai-review")
+                    .help("Stop waiting for Groq. A request Groq already received still counts towards your quota.")
+                    .disabled(generation.cancellationRequested()).use(actions.col(1))) {
+                generation.cancel();
+            }
+            // Groq gives no progress for one request, so the bar shows time used against the timeout.
+            if (generation.cancellationRequested()) {
+                showBusy("Cancelling the AI review...", 0, 0, parent);
+            } else {
+                long elapsed = Math.min(generation.elapsedSeconds(), generation.timeoutSeconds());
+                showBusy("Generating the AI report with Groq... " + elapsed + " s (stops after "
+                        + generation.timeoutSeconds() + " s)", (int) elapsed, (int) generation.timeoutSeconds(), parent);
+            }
+        } else if (Jt.button("Clear review").type("primary").key("cancel-ai-review")
                 .help("Clear the open report and error message. Saved reports are available in history.")
                 .use(actions.col(1))) {
-            clearState(state, "ai-error", "ai-active-report");
+            clearState(state, "ai-error", "ai-active-report", "ai-notice");
+        }
+        String notice = state.getString("ai-notice", "");
+        if (!notice.isEmpty()) {
+            Jt.info(notice).use(parent);
         }
         String error = state.getString("ai-error", "");
         if (!error.isEmpty()) {
@@ -1215,6 +1241,33 @@ public final class App {
         String active = state.getString("ai-active-report", "");
         if (!active.isEmpty()) {
             showAiReport(folder, active, parent);
+        }
+    }
+
+    /** Moves a finished AI request's outcome into session state, once. */
+    private static void collectAiGeneration(TypedMap state, AiGeneration generation, String selection) {
+        if (generation == null || !generation.done() || state.get("collected-ai-generation") == generation) {
+            return;
+        }
+        state.put("collected-ai-generation", generation);
+        if (generation.cancellationRequested()) {
+            state.put("ai-notice", "The AI review was cancelled. No report was opened.");
+            return;
+        }
+        if (generation.failure() instanceof InterruptedException) {
+            state.put("ai-error", "AI generation interrupted. Saved grades remain available.");
+        } else if (generation.failure() != null) {
+            state.put("ai-error", String.valueOf(generation.failure().getMessage()));
+        } else if (!generation.selection().equals(selection)) {
+            // The selection changed while waiting; don't show this report under a different student or question.
+            state.put("ai-notice", "The AI report for your previous selection is ready. "
+                    + "Open it from Saved AI reports.");
+        } else {
+            try {
+                openGeneratedAiReport(generation.run(), generation.response(), state);
+            } catch (IOException e) {
+                state.put("ai-error", e.getMessage());
+            }
         }
     }
 
@@ -1290,7 +1343,7 @@ public final class App {
             TypedMap state = Jt.sessionState();
             String selected = statefulSelectbox("Choose a report", reports, historyKey)
                     .formatFunction(value -> AiReportView.historyLabel(Path.of(value))).use(history);
-            if (Jt.button("Open saved report").key("ai-open-report").disabled(selected == null).use(history)) {
+            if (Jt.button("Open saved report").type("primary").key("ai-open-report").disabled(selected == null).use(history)) {
                 state.remove(activeKey);
                 loadAiReport(run, selected);
                 state.put(activeKey, selected);
@@ -1366,7 +1419,7 @@ public final class App {
                     .collect(java.util.stream.Collectors.joining("\n"));
             TypedMap state = Jt.sessionState();
             String draftKey = "feedback-draft-" + scope;
-            if (Jt.button("Compile selected feedback").key("feedback-compile-" + scope)
+            if (Jt.button("Compile selected feedback").type("primary").key("feedback-compile-" + scope)
                     .disabled(selected.isEmpty()).use(panel)) {
                 state.put(draftKey, FeedbackEmail.body(run.runId(), student, selected));
                 state.put(draftKey + "-selection", selection);
