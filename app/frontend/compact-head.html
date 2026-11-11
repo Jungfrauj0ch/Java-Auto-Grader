@@ -57,18 +57,30 @@
     var css = ".tooltip-content{white-space:normal;width:max-content;max-width:280px;"
         + "line-height:1.4;text-align:left;left:-4px;transform:none}"
         + ".tooltip-content::after{left:12px}";
+    // Expander headers also live in shadow DOM. Match the final container key so
+    // dated reports nested inside the email panel keep their ordinary styling.
+    var feedbackCss = "details{border:1px solid #60a5fa;border-left:4px solid #2563eb}"
+        + "summary{background-color:#2563eb;padding:14px 16px}"
+        + "summary:hover{background-color:#1d4ed8}"
+        + "summary:focus-visible{outline:2px solid #bfdbfe;outline-offset:-3px}"
+        + "summary .markdown-content,summary .markdown-content p{color:#fff;font-weight:650}"
+        + "summary .chevron{color:#fff}"
+        + ".content-wrapper{border-top-color:#93c5fd}";
     var define = customElements.define.bind(customElements);
     customElements.define = function (name, element, options) {
-      if (name === "jt-tooltip" && typeof CSSStyleSheet === "function") {
+      if ((name === "jt-tooltip" || name === "jt-expander") && typeof CSSStyleSheet === "function") {
         var connected = element.prototype.connectedCallback;
         element.prototype.connectedCallback = function () {
           if (connected) connected.call(this);
           var root = this.shadowRoot;
-          if (root && !root.wrapFixApplied && "adoptedStyleSheets" in root) {
+          var containerKey = (this.getAttribute("data-container") || "").split(",").pop();
+          var feedbackPanel = name === "jt-expander" && containerKey.includes("feedback-email-panel_");
+          if (root && !root.gradingStyleApplied && "adoptedStyleSheets" in root
+              && (name === "jt-tooltip" || feedbackPanel)) {
             var sheet = new CSSStyleSheet();
-            sheet.replaceSync(css);
+            sheet.replaceSync(feedbackPanel ? feedbackCss : css);
             root.adoptedStyleSheets = root.adoptedStyleSheets.concat(sheet);
-            root.wrapFixApplied = true;
+            root.gradingStyleApplied = true;
           }
         };
       }

@@ -46,8 +46,7 @@ Remove-Variable aiCredential
 The hidden prompt keeps the key out of your shell history. The key lives only in that
 terminal session. When you are done, close the terminal or clear the variable
 (`unset GROQ_API_KEY` / `Remove-Item Env:GROQ_API_KEY`). Never put the key in
-`app.properties`, a script or GitHub. See [docs/GROQ_EVALUATION.md](docs/GROQ_EVALUATION.md)
-for the full walkthrough.
+`app.properties`, a script or GitHub.
 
 ## Using the app
 
@@ -58,11 +57,13 @@ The sidebar has two pages:
   keep helper files beside their tester classes. Leave **Check code similarity** on or off, then click **Run Batch Grading**.
 - **Past gradings**: allow users to view historical runs.
 
-In **Past gradings**, open **Prepare feedback email** to choose a student and select AI
+The **AI review** tab contains **Prepare feedback email** in both **Run grading** (after
+grading completes) and **Past gradings**. **Saved AI reports** is also available in
+**Past gradings → AI review**. Open **Prepare feedback email** to choose a student and select AI
 feedback from their saved reports. Compile the selected notes, review/edit the recipient,
 subject and message, then open a draft in your email app. The message includes only question/part
 labels and selected advice. Sending happens in the email app; no email credentials are needed
-by the grader. A text download is available if the email app cannot open the complete draft.
+by the grader. Copy the message if the email app cannot open the complete draft.
 
 A run's results have four tabs:
 
@@ -323,7 +324,5 @@ app/
   frontend/           App.java (the Javelit pages), compact-head.html and folder-upload.html
 lib/javelit.jar       Javelit 0.86.0 with its bundled dependencies
 data/                 sample submissions and testers, starter code, robustness fixtures
-docs/                 AI review guide, Groq evaluation, presentation guide, dependency
-                      inventory, and the 22 October readiness review (a historical snapshot)
 output/               created while running (git-ignored)
 ```

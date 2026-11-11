@@ -136,7 +136,8 @@ public final class App {
             Jt.rerun();
         }
         if (!busy) {
-            // Red, like Cancel grading and Clear review, since it discards the selected uploads.
+            // Red, like Cancel grading and Clear review, since it discards the selected
+            // uploads.
             if (Jt.button("Clear uploads").type("primary").key("clear-grading-inputs")
                     .help("Remove the selected student submissions and tester files.")
                     .disabled(submissions.isEmpty() && testers.isEmpty()).use(actions.col(1))) {
@@ -145,18 +146,22 @@ public final class App {
             }
         }
         if (busy) {
-            // The button comes first so this same pass already shows "Cancelling". No Jt.rerun() here:
-            // restarting mid-render while the results tabs are on screen makes Javelit's page drop an
+            // The button comes first so this same pass already shows "Cancelling". No
+            // Jt.rerun() here:
+            // restarting mid-render while the results tabs are on screen makes Javelit's
+            // page drop an
             // update ("Nested container not found") and can freeze it half drawn.
             if (Jt.button("Cancel grading").type("primary").key("cancel-grading").disabled(task.cancellationRequested())
                     .use(actions.col(1))) {
                 task.cancel();
-                // The uploads are left untouched, as after a finished batch, so it can be run again.
+                // The uploads are left untouched, as after a finished batch, so it can be run
+                // again.
                 // Javelit's setComponentState cannot put uploaded files back into an uploader.
             }
             showBusy(task.status());
         }
-        // Drawn on every pass, idle when not busy: if it disappeared when a batch finished, a tick
+        // Drawn on every pass, idle when not busy: if it disappeared when a batch
+        // finished, a tick
         // already in flight would reach the server for a component it no longer knows
         // ("Received update for unknown component").
         new GradingStatusUpdate.Builder().active(busy).key("grading-status-update").noPersist().use();
@@ -184,7 +189,7 @@ public final class App {
                 String summary = runSummary(Path.of(latest));
                 Jt.success(summary.isEmpty() ? "Grading is complete." : "Grading complete: " + summary + ".").use();
             }
-            showRunResults(Path.of(latest), previous);
+            showRunResults(Path.of(latest), previous, false);
         } else {
             showHint("No batch has been graded in this session. Previous marks are available under Past gradings.",
                     JtContainer.MAIN);
@@ -662,9 +667,7 @@ public final class App {
             if (selected == null) {
                 return;
             }
-            showRunResults(Path.of(selected), true);
-            showAiHistory(Path.of(selected), JtContainer.MAIN);
-            showFeedbackEmail(Path.of(selected), JtContainer.MAIN);
+            showRunResults(Path.of(selected), true, true);
         } catch (IOException | IllegalArgumentException e) {
             showError("Saved results could not be opened.",
                     "Try loading the saved results again, or return to Run grading to create a new batch.",
@@ -712,7 +715,7 @@ public final class App {
         return summary;
     }
 
-    private static void showRunResults(Path folder, boolean showSummary) {
+    private static void showRunResults(Path folder, boolean showSummary, boolean showSavedAiHistory) {
         LAST_SHOWN_RUN.set(folder.toAbsolutePath().normalize().toString());
         // Javelit inserts layout keys into CSS selectors without escaping Windows path
         // separators.
@@ -775,6 +778,10 @@ public final class App {
                     e.getMessage(), marks);
         }
         showSavedPlagiarism(folder, tabs.tab(2));
+        if (showSavedAiHistory) {
+            showAiHistory(folder, tabs.tab(3));
+        }
+        showFeedbackEmail(folder, tabs.tab(3));
     }
 
     /**
@@ -902,7 +909,8 @@ public final class App {
             Jt.html(DOWNLOADS.reportLink(report)).use(parent);
         } catch (IOException | IllegalArgumentException e) {
             showError("The saved code similarity report could not be opened.",
-                    "Choose another saved run, or run this batch again with Check code similarity turned on.", e.getMessage(),
+                    "Choose another saved run, or run this batch again with Check code similarity turned on.",
+                    e.getMessage(),
                     parent);
         }
     }
@@ -1126,7 +1134,8 @@ public final class App {
     private static void showAiReview(Path folder, String csv, GradingRun run, JtContainer parent) {
         AiGeneration generation = (AiGeneration) Jt.sessionState().get("ai-generation");
         boolean generating = generation != null && !generation.done();
-        // Drawn before any early return so a tick in flight always reaches a known component.
+        // Drawn before any early return so a tick in flight always reaches a known
+        // component.
         new GradingStatusUpdate.Builder().active(generating).key("ai-status-update").noPersist().use(parent);
         Jt.header("AI Code Review Assistant").use(parent);
         Jt.text("Evaluate code quality").use(parent);
@@ -1217,13 +1226,15 @@ public final class App {
                     .disabled(generation.cancellationRequested()).use(actions.col(1))) {
                 generation.cancel();
             }
-            // Groq gives no progress for one request, so the bar shows time used against the timeout.
+            // Groq gives no progress for one request, so the bar shows time used against
+            // the timeout.
             if (generation.cancellationRequested()) {
                 showBusy("Cancelling the AI review...", 0, 0, parent);
             } else {
                 long elapsed = Math.min(generation.elapsedSeconds(), generation.timeoutSeconds());
                 showBusy("Generating the AI report with Groq... " + elapsed + " s (stops after "
-                        + generation.timeoutSeconds() + " s)", (int) elapsed, (int) generation.timeoutSeconds(), parent);
+                        + generation.timeoutSeconds() + " s)", (int) elapsed, (int) generation.timeoutSeconds(),
+                        parent);
             }
         } else if (Jt.button("Clear review").type("primary").key("cancel-ai-review")
                 .help("Clear the open report and error message. Saved reports are available in history.")
@@ -1259,7 +1270,8 @@ public final class App {
         } else if (generation.failure() != null) {
             state.put("ai-error", String.valueOf(generation.failure().getMessage()));
         } else if (!generation.selection().equals(selection)) {
-            // The selection changed while waiting; don't show this report under a different student or question.
+            // The selection changed while waiting; don't show this report under a different
+            // student or question.
             state.put("ai-notice", "The AI report for your previous selection is ready. "
                     + "Open it from Saved AI reports.");
         } else {
@@ -1343,7 +1355,8 @@ public final class App {
             TypedMap state = Jt.sessionState();
             String selected = statefulSelectbox("Choose a report", reports, historyKey)
                     .formatFunction(value -> AiReportView.historyLabel(Path.of(value))).use(history);
-            if (Jt.button("Open saved report").type("primary").key("ai-open-report").disabled(selected == null).use(history)) {
+            if (Jt.button("Open saved report").type("primary").key("ai-open-report").disabled(selected == null)
+                    .use(history)) {
                 state.remove(activeKey);
                 loadAiReport(run, selected);
                 state.put(activeKey, selected);
@@ -1358,7 +1371,10 @@ public final class App {
         }
     }
 
-    /** Select saved advice for one student without changing reports or making another AI request. */
+    /**
+     * Select saved advice for one student without changing reports or making
+     * another AI request.
+     */
     private static void showFeedbackEmail(Path folder, JtContainer parent) {
         var panel = Jt.expander("Prepare feedback email").key("feedback-email-panel").use(parent);
         try {
@@ -1382,39 +1398,45 @@ public final class App {
                         .use(panel);
             }
             if (reports.isEmpty()) {
-                Jt.info("Generate student feedback in AI review first. Saved student feedback will appear here.")
+                Jt.info("^Generate student feedback in AI review above first. Saved student feedback will appear here.")
                         .use(panel);
                 return;
             }
-            Jt.text("Select advice from this student's saved reports, then compile and review an email draft. "
-                    + "Only the question or part and AI feedback are included.").use(panel);
+            Jt.text("Select advice from this student's saved reports, then compile and review an email draft. ")
+                    .use(panel);
             List<String> students = run.students().stream().map(StudentResult::username)
                     .filter(studentsWithFeedback::contains).toList();
             String runKey = UUID.nameUUIDFromBytes(folder.toAbsolutePath().normalize().toString()
                     .getBytes(StandardCharsets.UTF_8)).toString();
             String student = statefulSelectbox("Select student", students, "feedback-student-" + runKey).use(panel);
-            if (student == null) { return; }
-            String scope = UUID.nameUUIDFromBytes((runKey + "\n" + student).getBytes(StandardCharsets.UTF_8)).toString();
+            if (student == null) {
+                return;
+            }
+            String scope = UUID.nameUUIDFromBytes((runKey + "\n" + student).getBytes(StandardCharsets.UTF_8))
+                    .toString();
             List<FeedbackEmail.Note> selected = new ArrayList<>();
             var date = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss", Locale.ENGLISH)
                     .withZone(ZoneId.systemDefault());
             for (var entry : reports.entrySet()) {
                 List<FeedbackEmail.Note> notes = entry.getValue();
-                if (!notes.getFirst().student().equals(student)) { continue; }
+                if (!notes.getFirst().student().equals(student)) {
+                    continue;
+                }
                 String reportKey = UUID.nameUUIDFromBytes(entry.getKey().getBytes(StandardCharsets.UTF_8)).toString();
                 var reportPanel = Jt.expander(date.format(notes.getFirst().generatedAt()) + " · "
                         + notes.size() + " feedback note(s)").key("feedback-report-" + reportKey).use(panel);
                 for (int i = 0; i < notes.size(); i++) {
                     FeedbackEmail.Note note = notes.get(i);
                     if (Boolean.TRUE.equals(Jt.checkbox(note.label() + " — Feedback " + (i + 1))
-                            .value(false).key("feedback-note-" + reportKey + "-" + i).use(reportPanel))) {
+                            .value(true).key("feedback-note-" + reportKey + "-" + i).use(reportPanel))) {
                         selected.add(note);
                     }
                     Jt.text(note.advice()).use(reportPanel);
                 }
             }
             Jt.text(selected.size() + " feedback note(s) selected.").use(panel);
-            // Include the advice in the selection signature so a changed report cannot leave a stale draft.
+            // Include the advice in the selection signature so a changed report cannot
+            // leave a stale draft.
             String selection = selected.stream().map(note -> note.id() + "\n" + note.label() + "\n" + note.advice())
                     .collect(java.util.stream.Collectors.joining("\n"));
             TypedMap state = Jt.sessionState();
@@ -1425,7 +1447,9 @@ public final class App {
                 state.put(draftKey + "-selection", selection);
                 state.put(draftKey + "-revision", UUID.randomUUID().toString());
             }
-            if (!state.containsKey(draftKey)) { return; }
+            if (!state.containsKey(draftKey)) {
+                return;
+            }
             if (!selection.equals(state.getString(draftKey + "-selection", ""))) {
                 Jt.info("The feedback selection changed. Compile it again to update the email draft.").use(panel);
                 return;
@@ -1440,7 +1464,7 @@ public final class App {
     }
 
     private static void showFeedbackDraft(StudentResult student, String runId, String initialBody,
-                                         String revision, JtContainer parent) throws IOException {
+            String revision, JtContainer parent) throws IOException {
         Jt.subheader("Review email draft").use(parent);
         Jt.text("Check the recipient and advice before sending. The address comes from saved grading details.")
                 .use(parent);
@@ -1450,10 +1474,13 @@ public final class App {
                 .key("feedback-subject-" + revision).use(parent);
         String body = Jt.textArea("Email message").value(initialBody).height(320)
                 .key("feedback-body-" + revision).use(parent);
-        if (recipient == null || subject == null || body == null) { return; }
+        if (recipient == null || subject == null || body == null) {
+            return;
+        }
         try {
             String mailto = FeedbackEmail.mailto(recipient, subject, body);
-            // A link styled like the download button: a Javelit button reruns on the server, which cannot
+            // A link styled like the download button: a Javelit button reruns on the
+            // server, which cannot
             // open mailto. Jt.html drops <style> blocks, so the style must be inline.
             Jt.html("<a href=\"" + escapeHtml(mailto) + "\" style=\"" + ReportDownloads.BUTTON_STYLE + "\">"
                     + "<span aria-hidden=\"true\">&#x2709;</span>Open email draft</a>").use(parent);
@@ -1461,9 +1488,7 @@ public final class App {
             Jt.warning(e.getMessage()).use(parent);
         }
         Jt.text("Your email app opens the draft; you review and send it there. If it does not open or the message "
-                + "is incomplete, copy the message above or download the draft below.").use(parent);
-        Jt.html(DOWNLOADS.textLink("To: " + recipient + "\nSubject: " + subject + "\n\n" + body,
-                "feedback-email.txt", "text/plain")).use(parent);
+                + "is incomplete, copy the message above.").use(parent);
     }
 
     private static void openAiReport(Path run, String file, TypedMap state) throws IOException {
