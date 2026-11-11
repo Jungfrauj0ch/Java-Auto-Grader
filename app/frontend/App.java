@@ -4,11 +4,13 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.*;
 import java.util.*;
 
 import ai.AiReport;
 import ai.AiTask;
+import ai.FeedbackEmail;
 import analytics.Statistics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.javelit.components.layout.ColumnsComponent;
@@ -642,6 +644,7 @@ public final class App {
             }
             showRunResults(Path.of(selected), true);
             showAiHistory(Path.of(selected), JtContainer.MAIN);
+            showFeedbackEmail(Path.of(selected), JtContainer.MAIN);
         } catch (IOException | IllegalArgumentException e) {
             showError("Saved results could not be opened.",
                     "Try loading the saved results again, or return to Run grading to create a new batch.",
@@ -1285,6 +1288,111 @@ public final class App {
             showError("Saved AI reports could not be opened.",
                     "Choose a report from this grading run and try again.", e.getMessage(), history);
         }
+    }
+
+    /** Select saved advice for one student without changing reports or making another AI request. */
+    private static void showFeedbackEmail(Path folder, JtContainer parent) {
+        var panel = Jt.expander("Prepare feedback email").key("feedback-email-panel").use(parent);
+        try {
+            GradingRun run = new ResultStore(folder.getParent()).load(folder);
+            Map<String, List<FeedbackEmail.Note>> reports = new LinkedHashMap<>();
+            Set<String> studentsWithFeedback = new HashSet<>();
+            int unreadable = 0;
+            for (String file : savedAiReports(folder)) {
+                try {
+                    List<FeedbackEmail.Note> notes = FeedbackEmail.notes(Path.of(file), run);
+                    if (!notes.isEmpty()) {
+                        reports.put(file, notes);
+                        studentsWithFeedback.add(notes.getFirst().student());
+                    }
+                } catch (IOException | IllegalArgumentException e) {
+                    unreadable++;
+                }
+            }
+            if (unreadable > 0) {
+                Jt.warning(unreadable + " saved report(s) could not be read and are excluded from email selection.")
+                        .use(panel);
+            }
+            if (reports.isEmpty()) {
+                Jt.info("Generate student feedback in AI review first. Saved student feedback will appear here.")
+                        .use(panel);
+                return;
+            }
+            Jt.text("Select advice from this student's saved reports, then compile and review an email draft. "
+                    + "Only the question or part and AI feedback are included.").use(panel);
+            List<String> students = run.students().stream().map(StudentResult::username)
+                    .filter(studentsWithFeedback::contains).toList();
+            String runKey = UUID.nameUUIDFromBytes(folder.toAbsolutePath().normalize().toString()
+                    .getBytes(StandardCharsets.UTF_8)).toString();
+            String student = statefulSelectbox("Select student", students, "feedback-student-" + runKey).use(panel);
+            if (student == null) { return; }
+            String scope = UUID.nameUUIDFromBytes((runKey + "\n" + student).getBytes(StandardCharsets.UTF_8)).toString();
+            List<FeedbackEmail.Note> selected = new ArrayList<>();
+            var date = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm:ss", Locale.ENGLISH)
+                    .withZone(ZoneId.systemDefault());
+            for (var entry : reports.entrySet()) {
+                List<FeedbackEmail.Note> notes = entry.getValue();
+                if (!notes.getFirst().student().equals(student)) { continue; }
+                String reportKey = UUID.nameUUIDFromBytes(entry.getKey().getBytes(StandardCharsets.UTF_8)).toString();
+                var reportPanel = Jt.expander(date.format(notes.getFirst().generatedAt()) + " · "
+                        + notes.size() + " feedback note(s)").key("feedback-report-" + reportKey).use(panel);
+                for (int i = 0; i < notes.size(); i++) {
+                    FeedbackEmail.Note note = notes.get(i);
+                    if (Boolean.TRUE.equals(Jt.checkbox(note.label() + " — Feedback " + (i + 1))
+                            .value(false).key("feedback-note-" + reportKey + "-" + i).use(reportPanel))) {
+                        selected.add(note);
+                    }
+                    Jt.text(note.advice()).use(reportPanel);
+                }
+            }
+            Jt.text(selected.size() + " feedback note(s) selected.").use(panel);
+            // Include the advice in the selection signature so a changed report cannot leave a stale draft.
+            String selection = selected.stream().map(note -> note.id() + "\n" + note.label() + "\n" + note.advice())
+                    .collect(java.util.stream.Collectors.joining("\n"));
+            TypedMap state = Jt.sessionState();
+            String draftKey = "feedback-draft-" + scope;
+            if (Jt.button("Compile selected feedback").key("feedback-compile-" + scope)
+                    .disabled(selected.isEmpty()).use(panel)) {
+                state.put(draftKey, FeedbackEmail.body(run.runId(), student, selected));
+                state.put(draftKey + "-selection", selection);
+                state.put(draftKey + "-revision", UUID.randomUUID().toString());
+            }
+            if (!state.containsKey(draftKey)) { return; }
+            if (!selection.equals(state.getString(draftKey + "-selection", ""))) {
+                Jt.info("The feedback selection changed. Compile it again to update the email draft.").use(panel);
+                return;
+            }
+            StudentResult recipient = run.student(student).orElseThrow();
+            showFeedbackDraft(recipient, run.runId(), state.getString(draftKey),
+                    state.getString(draftKey + "-revision"), panel);
+        } catch (IOException | IllegalArgumentException e) {
+            showError("The feedback email could not be prepared.",
+                    "Check that the saved grading run and student reports can be reopened.", e.getMessage(), panel);
+        }
+    }
+
+    private static void showFeedbackDraft(StudentResult student, String runId, String initialBody,
+                                         String revision, JtContainer parent) throws IOException {
+        Jt.subheader("Review email draft").use(parent);
+        Jt.text("Check the recipient and advice before sending. The address comes from saved grading details.")
+                .use(parent);
+        String recipient = Jt.textInput("To").value(student.details().email()).maxChars(254)
+                .key("feedback-to-" + revision).use(parent);
+        String subject = Jt.textInput("Subject").value("Coding test feedback — " + runId).maxChars(200)
+                .key("feedback-subject-" + revision).use(parent);
+        String body = Jt.textArea("Email message").value(initialBody).height(320)
+                .key("feedback-body-" + revision).use(parent);
+        if (recipient == null || subject == null || body == null) { return; }
+        try {
+            String mailto = FeedbackEmail.mailto(recipient, subject, body);
+            Jt.html("<a href=\"" + escapeHtml(mailto) + "\">Open email draft</a>").use(parent);
+        } catch (IllegalArgumentException e) {
+            Jt.warning(e.getMessage()).use(parent);
+        }
+        Jt.text("Your email app opens the draft; you review and send it there. If it does not open or the message "
+                + "is incomplete, copy the message above or download the draft below.").use(parent);
+        Jt.html(DOWNLOADS.textLink("To: " + recipient + "\nSubject: " + subject + "\n\n" + body,
+                "feedback-email.txt", "text/plain")).use(parent);
     }
 
     private static void openAiReport(Path run, String file, TypedMap state) throws IOException {

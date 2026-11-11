@@ -103,6 +103,28 @@ Student reports, downloads and history labels state the selected question. They 
 assess the whole submission. Review another question by selecting it and clicking
 **Generate AI report** again.
 
+### Compile selected feedback for email
+
+In **Past gradings**, select a grading run and expand **Prepare feedback email**:
+
+1. Choose **Select student**. Only students with saved feedback notes are listed.
+2. Expand the dated reports and tick the individual notes to include. You can combine
+   feedback across several reports for the same student in this run.
+3. Click **Compile selected feedback**. The message contains question/part labels and
+   selected AI advice only; recorded observations, evidence IDs and source code are excluded.
+   Labels come from saved evidence. If the evidence does not identify a specific part,
+   the question or **General feedback** is used instead.
+4. Review/edit **To**, **Subject** and **Email message**. The initial address comes from
+   saved grading details and may be derived from the submission name; confirm it is correct.
+5. Click **Open email draft**, then review and send from your configured email app.
+   If no app opens or a long message is incomplete, copy the message or use
+   **Download feedback-email.txt**.
+
+Changing the selected notes requires compiling again. Recompiling creates a fresh draft
+and replaces edits to the previous draft. Selections and draft edits are temporary browser-session
+state; the original saved reports and marks are unchanged. This feature makes no new AI request,
+needs no email credentials and does not send mail itself.
+
 Changing the run, mode, student, question or context clears the open report and error.
 Each Generate action reads the current evidence and configuration, validates the input,
 requests a report and saves the validated response in one backend operation. Reports
