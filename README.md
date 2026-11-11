@@ -19,6 +19,36 @@ Needs a JDK 21 or newer, with `java` and `javac` on the PATH. Run from the proje
 | Compile and start the app | `run.bat`     | `./run.sh`     |
 | Compile only              | `compile.bat` | `./compile.sh` |
 
+### Setting the Groq API key (optional, for AI review)
+
+Create a key in the [Groq Console](https://console.groq.com/keys). Set it in the terminal
+you will start the app from, then launch the app from that same terminal. An app that is
+already running does not see a key set later, so stop it and start it again.
+
+macOS / Linux (zsh):
+
+```sh
+read -s "GROQ_API_KEY?Groq API key: " && export GROQ_API_KEY
+./run.sh
+```
+
+Under bash, use `read -s -p "Groq API key: " GROQ_API_KEY && export GROQ_API_KEY` instead.
+
+Windows (PowerShell):
+
+```powershell
+$aiCredential = Read-Host "Groq API key" -AsSecureString
+$env:GROQ_API_KEY = [System.Net.NetworkCredential]::new("", $aiCredential).Password
+Remove-Variable aiCredential
+.\run.bat
+```
+
+The hidden prompt keeps the key out of your shell history. The key lives only in that
+terminal session. When you are done, close the terminal or clear the variable
+(`unset GROQ_API_KEY` / `Remove-Item Env:GROQ_API_KEY`). Never put the key in
+`app.properties`, a script or GitHub. See [docs/GROQ_EVALUATION.md](docs/GROQ_EVALUATION.md)
+for the full walkthrough.
+
 ## Using the app
 
 The sidebar has two pages:
