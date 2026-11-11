@@ -117,8 +117,8 @@ minimum student-written tokens (50) and the fingerprint size; reports go to `out
 | 5   | Marking engine + analytics               | Kellysia   | `marking`, `analytics`                |
 | 6   | Report + configuration + main controller | Tristan    | `report`, `config`, `grader`          |
 | -   | Javelit frontend                         | Swee Min   | `app/frontend/App.java`, `ui.javelit` |
-| -   | Code similarity                          | -          | `plagiarism`                          |
-| -   | AI review assistant (Groq)               | -          | `ai`                                  |
+| -   | Code similarity                          | Eileen          | `plagiarism`                          |
+| -   | AI review assistant (Groq)               | Tristan         | `ai`                                  |
 
 Shared data types live in `model`. `ExecutionResult` / `ExecutionStatus` are the contract
 between execution (module 4) and marking (module 5).
@@ -279,28 +279,37 @@ Use the grade export from eLearn (Brightspace). The template is checked on uploa
 ## Project layout
 
 ```
-compile.bat / .sh     run compile.bat
-run.bat / .sh         compile, then start the Javelit app
+compile.bat / .sh        compile the backend into app/backend/classes
+run.bat / .sh            compile, then start the Javelit app
 app/
-  backend/src/        backend packages
-    model/            shared types (Submission, Anomaly, ExecutionResult)
-    config/           AppConfig
-    loader/           zip extraction
-    validation/       arrangement, structure checks, header fixes and naming
-    compile/          tester discovery
-    execution/        TestExecutor + ProcessTestExecutor
-    marking/          mark calculations and result storage
-    analytics/        summary statistics for the dashboard
-    grader/           GradingPipeline controller and the upload grading job
-    report/           arrangement report, run diagnostics and course scoresheet export
-    plagiarism/       token similarity and side-by-side HTML reports
-    ai/               optional AI review, provider boundary and separate report storage
-    csv/              raw CSV syntax
-    filesystem/       file listing helpers
-    ui/javelit/       frontend services (no Javelit dependency)
-  backend/config/     app.properties
-  frontend/           App.java (the Javelit pages), compact-head.html and folder-upload.html
-lib/javelit.jar       Javelit 0.86.0 with its bundled dependencies
-data/                 sample submissions and testers, starter code, robustness fixtures
-output/               created while running (git-ignored)
+  backend/
+    src/                 backend packages
+      model/             shared types (Submission, Anomaly, ExecutionResult)
+      config/            AppConfig
+      loader/            zip extraction
+      validation/        arrangement, structure checks, header fixes and naming
+      compile/           tester discovery and compilation
+      execution/         TestExecutor + ProcessTestExecutor
+      marking/           mark calculations and result storage
+      analytics/         summary statistics for the dashboard
+      grader/            GradingPipeline controller and the upload grading job
+      report/            arrangement report
+        diagnostics/     run diagnostics
+        scoresheet/      course scoresheet export
+      plagiarism/        token similarity and side-by-side HTML reports
+      ai/                optional AI review, provider boundary and separate report storage
+      csv/               raw CSV syntax
+      filesystem/        file listing helpers
+      ui/javelit/        frontend services (no Javelit dependency)
+    config/              app.properties
+  frontend/              App.java (the Javelit pages), compact-head.html and folder-upload.html
+lib/javelit.jar          Javelit 0.86.0 with its bundled dependencies
+data/
+  Tester-Files/          official tester files
+  student-submission/    sample student submission ZIPs
+  RenameToYourUsername/  starter code
+  dummy/                 robustness fixtures
+  IS442-ScoreSheet.csv   sample course scoresheet template
+CS102 G1 Group 7 JAVA Autograder.pdf   project document
+output/                  created while running (git-ignored)
 ```
