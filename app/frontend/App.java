@@ -1453,7 +1453,10 @@ public final class App {
         if (recipient == null || subject == null || body == null) { return; }
         try {
             String mailto = FeedbackEmail.mailto(recipient, subject, body);
-            Jt.html("<a href=\"" + escapeHtml(mailto) + "\">Open email draft</a>").use(parent);
+            // A link styled like the download button: a Javelit button reruns on the server, which cannot
+            // open mailto. Jt.html drops <style> blocks, so the style must be inline.
+            Jt.html("<a href=\"" + escapeHtml(mailto) + "\" style=\"" + ReportDownloads.BUTTON_STYLE + "\">"
+                    + "<span aria-hidden=\"true\">&#x2709;</span>Open email draft</a>").use(parent);
         } catch (IllegalArgumentException e) {
             Jt.warning(e.getMessage()).use(parent);
         }

@@ -258,7 +258,7 @@ public final class ReportDownloads implements AutoCloseable {
     }
 
     /* Shared look for download and report links; inline because Jt.html content takes no page stylesheet. */
-    private static final String BUTTON_STYLE = "display:inline-flex;align-items:center;gap:0.4rem;"
+    public static final String BUTTON_STYLE = "display:inline-flex;align-items:center;gap:0.4rem;"
             + "margin:0.15rem 0;padding:0.4rem 0.85rem;border:1px solid #2563eb;border-radius:8px;"
             + "background:#2563eb;color:#ffffff;font-size:0.95rem;font-weight:500;line-height:1.4;"
             + "text-decoration:none;cursor:pointer";
