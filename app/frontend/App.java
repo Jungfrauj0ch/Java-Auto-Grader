@@ -136,8 +136,8 @@ public final class App {
             Jt.rerun();
         }
         if (!busy) {
-            // Secondary style: it only clears the selections, unlike the red Cancel grading shown while running.
-            if (Jt.button("Clear uploads").key("clear-grading-inputs")
+            // Red, like Cancel grading and Clear review, since it discards the selected uploads.
+            if (Jt.button("Clear uploads").type("primary").key("clear-grading-inputs")
                     .help("Remove the selected student submissions and tester files.")
                     .disabled(submissions.isEmpty() && testers.isEmpty()).use(actions.col(1))) {
                 clearGradingInputs(state, inputs, checkPlagiarism);
@@ -155,8 +155,11 @@ public final class App {
                 // Javelit's setComponentState cannot put uploaded files back into an uploader.
             }
             showBusy(task.status());
-            new GradingStatusUpdate.Builder().key("grading-status-update").noPersist().use();
         }
+        // Drawn on every pass, idle when not busy: if it disappeared when a batch finished, a tick
+        // already in flight would reach the server for a component it no longer knows
+        // ("Received update for unknown component").
+        new GradingStatusUpdate.Builder().active(busy).key("grading-status-update").noPersist().use();
         String gradingError = state.getString("grading-error", "");
         if (!gradingError.isEmpty()) {
             showError("Grading could not be completed.",
@@ -315,14 +318,24 @@ public final class App {
      */
     static final class GradingStatusUpdate extends JtComponent<Long> {
         static final class Builder extends JtComponentBuilder<Long, GradingStatusUpdate, Builder> {
+            private boolean active;
+
+            Builder active(boolean active) {
+                this.active = active;
+                return this;
+            }
+
             @Override
             public GradingStatusUpdate build() {
                 return new GradingStatusUpdate(this);
             }
         }
 
+        private final boolean active;
+
         private GradingStatusUpdate(Builder builder) {
             super(builder, 0L, null);
+            this.active = builder.active;
         }
 
         @Override
@@ -331,7 +344,7 @@ public final class App {
                     <script type="module">
                     if (!customElements.get('grading-status-update')) {
                         customElements.define('grading-status-update', class extends HTMLElement {
-                            static get observedAttributes() { return ['tick']; }
+                            static get observedAttributes() { return ['tick', 'active']; }
                             connectedCallback() { this.schedule(); }
                             attributeChangedCallback() { if (this.isConnected) this.schedule(); }
                             disconnectedCallback() { clearTimeout(this.timer); }
@@ -340,8 +353,9 @@ public final class App {
                             // without a reply the tick is sent again rather than leaving the page stuck.
                             schedule(delay = 1000) {
                                 clearTimeout(this.timer);
+                                if (this.getAttribute('active') !== 'true') return;
                                 this.timer = setTimeout(() => {
-                                    if (this.isConnected) {
+                                    if (this.isConnected && this.getAttribute('active') === 'true') {
                                         window.javelit.sendComponentUpdate(this.getAttribute('component-key'), Date.now());
                                         this.schedule(3000);
                                     }
@@ -356,7 +370,8 @@ public final class App {
         @Override
         protected String render() {
             return "<grading-status-update hidden aria-hidden=\"true\" component-key=\""
-                    + escapeHtml(getInternalKey()) + "\" tick=\"" + currentValue + "\"></grading-status-update>";
+                    + escapeHtml(getInternalKey()) + "\" active=\"" + active + "\" tick=\"" + currentValue
+                    + "\"></grading-status-update>";
         }
 
         @Override
